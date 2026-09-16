@@ -251,11 +251,13 @@ web_worktree() {   # $1 = sha, $2 = 슬롯
 
 # ── up ──────────────────────────────────────────────────────────────────────
 cmd_up() {
-  local slot="" web=0 from="" build="--build"
+  # web 기본이 0 이었습니다. 실제로는 끌 일이 거의 없어서 기본을 켭니다(L-129).
+  local slot="" web=1 from="" build="--build"
   local ref_server="" ref_ai="" ref_web=""
   while [ $# -gt 0 ]; do
     case "$1" in
-      --web)      web=1 ;;
+      --web)      web=1 ;;          # 이제 기본입니다. 남겨 둡니다 -- 문서와 손가락이 기억합니다
+      --no-web)   web=0 ;;
       --no-build) build="--no-build" ;;
       --build)    build="--build" ;;
       --from)     shift; from="$SETS/${1:?세트 이름이 필요합니다}.env"
@@ -328,8 +330,10 @@ cmd_up() {
   # 전부 고정했으면 굽지 않습니다 -- gradle·uv 를 통째로 건너뜁니다.
   if [ "$pinned" = 1 ] && [ -n "$ref_server" ] && [ -n "$ref_ai" ]; then build="--no-build"; fi
 
-  if [ "$web" = 1 ] && [ -z "$ref_web" ]; then
-    warn "web 은 환경마다 node_modules 를 따로 깝니다 (≈770MB)."
+  # 처음 한 번만 말합니다. 매번 띄우니 매번 말하면 안 보게 됩니다.
+  if [ "$web" = 1 ] && [ -z "$ref_web" ] \
+     && ! docker volume inspect "$(slot_proj "$slot")_web_node_modules" >/dev/null 2>&1; then
+    warn "web 의 node_modules 를 이 환경에 처음 깝니다 (≈770MB). 첫 기동만 오래 걸립니다."
   fi
 
   local profile=""
@@ -394,7 +398,7 @@ cmd_ports() {
   say "${c_b}$(slot_name "$n")${c_0}"
   say "  server     http://localhost:$(grep '^PORT_SERVER='   "$f" | cut -d= -f2)"
   say "  ai         http://localhost:$(grep '^PORT_AI='       "$f" | cut -d= -f2)/docs"
-  say "  web        http://localhost:$(grep '^PORT_WEB='      "$f" | cut -d= -f2)   ${c_dim}(--web 로 띄웠을 때)${c_0}"
+  say "  web        http://localhost:$(grep '^PORT_WEB='      "$f" | cut -d= -f2)   ${c_dim}(--no-web 으로 껐으면 없습니다)${c_0}"
   # 🔴 **있지도 않은 주소를 적어 주지 않습니다.** 안쪽 다섯은 기본으로 안 내놓습니다(L-96).
   #    그대로 두면 화면이 「localhost:12104」라고 말하고 **붙으면 아무것도 없습니다.**
   if [ -n "${LAB_EXPOSE_INTERNAL:-}" ]; then
@@ -814,7 +818,7 @@ cmd_help() {
   cat <<'EOF'
 heymoa-lab — heymoa 한 벌을 띄웠다 내립니다. 여러 벌이 동시에 뜹니다.
 
-  ./lab up [N] [server=REF] [ai=REF] [web=REF] [--web] [--from 세트]
+  ./lab up [N] [server=REF] [ai=REF] [web=REF] [--no-web] [--from 세트]
                           띄웁니다. N 을 빼면 빈 자리를 고릅니다
                           REF 는  #210 (PR) · dev (브랜치) · 40자 SHA · local (작업 트리)
                           ref 를 주면 SHA 로 고정하고 ECR 이미지를 씁니다 — 빌드를 건너뜁니다
