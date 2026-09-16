@@ -131,8 +131,14 @@ dc() {   # $1 = slot, 나머지 = compose 인자
   fi
   local dbg=()
   [ -n "${LAB_EXPOSE_INTERNAL:-}" ] && dbg=(-f "$HERE/compose.debug.yml")
+  # 🔴 **프로필은 이 환경의 성질입니다 — 한 군데서만 정합니다.** 예전엔 `up` 만 붙이고
+  #    `restart`·`down` 은 안 붙였습니다. 그래서 `restart` 는 server 만 되살리고
+  #    (바꾼 노브는 ai 것인데) `down` 은 web 컨테이너와 볼륨을 남겼습니다(2026-09-16 실측).
+  #    `up` 이 `.env` 에 적어 두고 여기서 매번 같이 넘깁니다.
+  local prof=() one
+  for one in $(knob_value "$n" LAB_PROFILES); do prof+=(--profile "$one"); done
   docker compose -p "$(slot_proj "$n")" ${pre[@]+"${pre[@]}"} --env-file "$(slot_dir "$n")/.env" \
-    -f "$COMPOSE" ${dbg[@]+"${dbg[@]}"} "$@"
+    -f "$COMPOSE" ${dbg[@]+"${dbg[@]}"} ${prof[@]+"${prof[@]}"} "$@"
 }
 
 live_slots() {
@@ -314,10 +320,27 @@ web_worktree() {   # $1 = sha, $2 = 슬롯
   say "$wt"
 }
 
+# 어떤 노브의 **지금 값**. 슬롯 `.env` 가 먼저고, 없으면 `secrets.env`, 그다음 환경입니다 --
+# `dc()` 가 --env-file 을 그 순서로 깔기 때문입니다.
+knob_value() {   # $1 = slot, $2 = KEY
+  local f v
+  f="$(slot_dir "$1")/.env"
+  if [ -f "$f" ]; then
+    v="$(grep -m1 "^$2=" "$f" 2>/dev/null | cut -d= -f2- || true)"
+    [ -n "$v" ] && { printf '%s' "$v"; return; }
+  fi
+  if [ -f "$HERE/secrets.env" ]; then
+    v="$(grep -m1 "^$2=" "$HERE/secrets.env" 2>/dev/null | cut -d= -f2- || true)"
+    [ -n "$v" ] && { printf '%s' "$v"; return; }
+  fi
+  eval "v=\${$2:-}"
+  printf '%s' "$v"
+}
+
 # ── up ──────────────────────────────────────────────────────────────────────
 cmd_up() {
   # web 기본이 0 이었습니다. 실제로는 끌 일이 거의 없어서 기본을 켭니다(L-129).
-  local slot="" web=1 from="" build="--build"
+  local slot="" web=1 from="" build="--build" real=""
   local ref_server="" ref_ai="" ref_web=""
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -325,6 +348,8 @@ cmd_up() {
       --no-web)   web=0 ;;
       --no-build) build="--no-build" ;;
       --build)    build="--build" ;;
+      --real)     shift; real="${1:?pyannote,soniox,llm 중에서}" ;;
+      --real=*)   real="${1#--real=}" ;;
       --from)     shift; from="$SETS/${1:?세트 이름이 필요합니다}.env"
                   [ -f "$from" ] || die "그런 세트가 없습니다: $1 (./lab sets)" ;;
       server=*)   ref_server="${1#server=}" ;;
@@ -418,10 +443,41 @@ cmd_up() {
     warn "web 의 node_modules 를 이 환경에 처음 깝니다 (≈770MB). 첫 기동만 오래 걸립니다."
   fi
 
-  local profile=""
-  if [ "$web" = 1 ]; then profile="--profile web"; fi
+  # ── 가짜 셋 ──
+  # 기본은 셋 다 가짜입니다. `--real` 로 지목한 것만 프로필에서 빼고 **진짜**를 씁니다.
+  # 🔴 **주소를 안 주고 빼면 아무 데도 안 붙습니다.** 가짜 호스트가 기본값이라
+  #    컨테이너를 지우기만 하면 `fake-pyannote` 라는 없는 이름을 계속 찾습니다.
+  #    그래서 여기서 **먼저 있는지 보고, 없으면 시작을 안 합니다.**
+  local want_fake="fake-model fake-pyannote fake-soniox"
+  local r
+  for r in $(printf '%s' "$real" | tr ',' ' '); do
+    local drop="" need_url="" need_key=""
+    case "$r" in
+      pyannote) drop=fake-pyannote; need_url=PYANNOTE_BASE_URL; need_key=PYANNOTE_API_KEY ;;
+      soniox)   drop=fake-soniox;   need_url=SONIOX_ENDPOINT;   need_key=SONIOX_API_KEY ;;
+      llm)      drop=fake-model;    need_url=GATEWAY_BASE_URL;  need_key=LLM_API_KEY ;;
+      "")       continue ;;
+      *) die "--real 은 pyannote·soniox·llm 중에서입니다 (받은 값: $r)" ;;
+    esac
+    local have_url="" have_key=""
+    have_url="$(knob_value "$slot" "$need_url")"
+    have_key="$(knob_value "$slot" "$need_key")"
+    [ -n "$have_url" ] || die "--real $r 를 하려면 $need_url 이 있어야 합니다.
+     secrets.env 에 넣거나  ./lab set $slot $need_url=<주소>"
+    [ -n "$have_key" ] || warn "$need_key 가 비어 있습니다 — $r 가 인증에서 막힐 수 있습니다."
+    want_fake="$(printf '%s' "$want_fake" | tr ' ' '\n' | grep -vx "$drop" | tr '\n' ' ')"
+    say "  ${c_b}$r${c_0} ${c_dim}→ 진짜${c_0} $have_url"
+  done
+  cmd_set "$slot" "LAB_REAL=${real:-}" >/dev/null
+
+  local profs="$want_fake"
+  if [ "$web" = 1 ]; then profs="$profs web"; fi
+  # 공백을 하나로 눌러 둡니다 — 값이 `.env` 한 줄로 갑니다.
+  profs="$(printf '%s' "$profs" | tr -s ' ' | sed 's/^ //; s/ $//')"
+  cmd_set "$slot" "LAB_PROFILES=$profs" >/dev/null
   # shellcheck disable=SC2086
-  dc "$slot" $profile up -d $build --remove-orphans
+  # shellcheck disable=SC2086
+  dc "$slot" up -d $build --remove-orphans
 
   # 앞단이 떠 있으면 새 환경을 곧바로 붙여 둡니다 -- 안 그러면 502 입니다.
   if [ -n "$(proxy_cid)" ]; then
@@ -559,7 +615,16 @@ cmd_restart() {
   #    큐 이름에 환경을 넣고 재기동했더니 `QueueDoesNotExistException` 으로
   #    exit 1 이었습니다(2026-09-15). 둘 다 **여러 번 돌려도 같은 결과**입니다.
   dc "$n" up -d --no-deps aws-init ai-migrate >/dev/null 2>&1 || true
-  dc "$n" up -d --no-deps --force-recreate "${@:-server}"
+  # 🔴 **기본이 `server` 하나였습니다.** 그런데 `cmd_set` 은 늘 「반영하려면 ./lab restart N」
+  #    이라고 말합니다 -- `LOG_LEVEL`(ai)이나 `PYANNOTE_MODE`(fake-pyannote)를 바꾸고
+  #    시킨 대로 쳐도 **그 컨테이너는 안 건드렸습니다**(2026-09-16 실측: `lab knobs` 가
+  #    잡았습니다). 서비스를 안 대면 compose 에게 맡깁니다 -- **설정이 바뀐 것만**
+  #    저절로 다시 만듭니다. 이름을 대면 그것만 강제로 다시 만듭니다.
+  if [ $# -eq 0 ]; then
+    dc "$n" up -d
+  else
+    dc "$n" up -d --no-deps --force-recreate "$@"
+  fi
 }
 cmd_logs()    { local n="${1:?환경 번호}"; shift; dc "$n" logs --tail 200 "$@" ; }
 cmd_sh()      { local n="${1:?환경 번호}"; local s="${2:-server}"; dc "$n" exec "$s" sh ; }
@@ -576,7 +641,7 @@ cmd_down() {
   #    프로필만 건드리는데 web 은 `profiles: ["web"]` 이라 컨테이너도 볼륨도
   #    그대로 남았습니다 -- 화면은 「볼륨까지 지웁니다」라고 말해 놓고요
   #    (2026-09-16 맥에서 실측: web-1 과 web_node_modules·web_next 가 남았습니다).
-  dc "$n" --profile web down -v --remove-orphans || true
+  dc "$n" down -v --remove-orphans || true
   rm -rf "$(slot_dir "$n")"
   say "${c_g}✓${c_0} 내렸습니다."
 }
@@ -586,6 +651,82 @@ cmd_save() {
   mkdir -p "$SETS"
   sed -n "/^${MARK}\$/,\$p" "$(slot_dir "$n")/.env" | tail -n +2 > "$SETS/$name.env"
   say "${c_g}✓${c_0} $name 으로 저장했습니다 — ./lab up --from $name"
+}
+
+# 🔴 **「넣었다」와 「먹혔다」는 다릅니다.** 오늘까지 조용히 버려진 키를 넷 봤습니다 --
+#    `EXTERNAL_WRITES_ENABLED`(받는 코드 없음) · `CALLBACK_ORIGINS`(이름 불일치) ·
+#    `OTEL_*_EXPORTER`(SDK 가 꺼져 있어 무의미) · `auth.cookie.*`(그런 프로퍼티 없음).
+#    넷 다 **넣으면 들어간 것처럼 보이고 아무 일도 안 일어났습니다.**
+#
+#    대응표를 손으로 적지 않습니다 -- `compose.yml` 이 정본입니다. 거기서
+#    `컨테이너변수: "${노브}"` 줄을 긁어 **어느 서비스의 어느 이름으로 가는지** 뽑고,
+#    도는 컨테이너에 직접 물어서 대조합니다.
+knob_wiring() {   # $1 = 노브 이름 → "서비스<TAB>컨테이너변수" 여러 줄
+  awk -v key="$1" '
+    /^  [a-z][a-z0-9_-]*:[[:space:]]*$/ { svc=$1; sub(/:$/,"",svc); next }
+    match($0, /^      [A-Z][A-Z0-9_]*:/) {
+      var = substr($0, RSTART+6, RLENGTH-7)
+      if ($0 ~ ("[$][{]" key "[:}-]")) print svc "\t" var
+    }
+  ' "$COMPOSE"
+}
+
+cmd_knobs() {
+  local n="${1:?환경 번호}"
+  valid_slot "$n" || die "환경 번호는 1..$MAX_SLOT"
+  local f; f="$(slot_dir "$n")/.env"
+  [ -f "$f" ] || die "$(slot_name "$n") 가 없습니다."
+
+  local seen=0 dead=0 diff=0 unread=0 inset=0
+  say "${c_b}$(slot_name "$n") 의 노브${c_0}"
+  say ""
+  while IFS= read -r line; do
+    case "$line" in
+      "$MARK") inset=1; continue ;;
+      ''|'#'*) continue ;;
+    esac
+    [ "$inset" = 1 ] || continue
+    case "$line" in *=*) ;; *) continue ;; esac
+    local k v; k="${line%%=*}"; v="${line#*=}"
+    case "$k" in LAB_REAL|LAB_PROFILES|SERVER_IMAGE|AI_IMAGE|WEB_SOURCE|LAB_REF_*) continue ;; esac
+    seen=$((seen+1))
+
+    local wiring; wiring="$(knob_wiring "$k")"
+    if [ -z "$wiring" ]; then
+      dead=$((dead+1))
+      printf '  %s✗%s %-28s %s\n' "${c_r}" "${c_0}" "$k" "compose 가 이 이름을 안 읽습니다 — 아무 일도 안 일어납니다"
+      continue
+    fi
+    while IFS=$'\t' read -r svc var; do
+      [ -n "$svc" ] || continue
+      local got
+      got="$(dc "$n" exec -T "$svc" sh -c "printenv \"$var\"; echo ___OK___" 2>/dev/null || true)"
+      case "$got" in
+        *___OK___*) got="$(printf '%s' "$got" | tr -d '\r' | sed '$d')" ;;
+        *) unread=$((unread+1))
+           printf '  %s?%s %-28s %s 를 못 물어봤습니다 (안 떠 있습니다)\n' "${c_y}" "${c_0}" "$k" "$svc"
+           continue ;;
+      esac
+      if [ "$got" = "$v" ]; then
+        printf '  %s✓%s %-28s %s.%s\n' "${c_g}" "${c_0}" "$k" "$svc" "$var"
+      else
+        diff=$((diff+1))
+        printf '  %s✗%s %-28s %s.%s 안에는 %s 입니다 (파일은 %s)\n' "${c_r}" "${c_0}" "$k" "$svc" "$var" "${got:-비어 있음}" "$v"
+        printf '     %s./lab restart %s 를 안 했거나, compose 의 기본값이 이겼습니다%s\n' "$c_dim" "$n" "${c_0}"
+      fi
+    done <<< "$wiring"
+  done < "$f"
+
+  say ""
+  if [ "$seen" = 0 ]; then
+    say "${c_dim}건 노브가 없습니다.${c_0}"
+  elif [ "$((dead+diff))" = 0 ] && [ "$unread" = 0 ]; then
+    say "${c_g}$seen 개 전부 컨테이너 안까지 닿았습니다.${c_0}"
+  else
+    printf '%s%d 개가 안 닿았습니다%s (%s 이름이 죽음, %s 값이 다름, %s 못 물어봄).\n' \
+      "${c_r}" "$((dead+diff))" "${c_0}" "$dead" "$diff" "$unread"
+    exit 1
+  fi
 }
 
 cmd_sets() {
@@ -1009,7 +1150,7 @@ audit_write() {   # $1 = action, $2 = exit, 나머지 = args
 #: 상태를 바꾸는 것만 남깁니다. 읽기만 하는 것(ls·ports·show·logs·doctor·audit)은 안 남깁니다 --
 #  남기면 **기록이 조회로 가득 차서** 「누가 무엇을 바꿨나」가 안 보입니다.
 case "${1:-help}" in
-  up|down|restart|reset|set|unset|proxy)
+  up|down|restart|reset|set|unset|knobs|proxy)
     # 🔴 **감싸지 않고 덫을 놓습니다.** `cmd_x "$@" || c=$?` 로 감싸면
     #    `die` 가 **그 자리에서 exit** 해 버려서 **실패한 것만 기록에 안 남습니다** --
     #    제일 남아야 하는 것이 빠집니다(첫 판이 그랬습니다, 2026-09-15).
@@ -1043,6 +1184,7 @@ case "${1:-help}" in
   reset)  shift; cmd_reset "$@" ;;
   safety)  shift; "$HERE/safety.sh" "$@" ;;
   save)    shift; cmd_save "$@" ;;
+  knobs)   shift; cmd_knobs "$@" ;;
   sets)    shift; cmd_sets "$@" ;;
   help|-h|--help) cmd_help ;;
   *) die "모르는 명령: $1  (./lab help)" ;;

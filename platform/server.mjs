@@ -537,7 +537,7 @@ const server = createServer(async (req, res) => {
     // ⚠️ **화면의 버튼과 이 목록이 같아야 합니다.** 예전에 `smoke` 가 빠져 있어서
     //    「연기」 버튼이 한 번도 동작한 적이 없었습니다(2026-09-15).
     //    `reset` 은 일부러 없습니다 — 데이터를 지우는 것이라 화면에 버튼도 없습니다.
-    if ((m = /^\/api\/env\/([1-9])\/(up|down|restart|set|doctor|safety)$/.exec(p)) && req.method === "POST") {
+    if ((m = /^\/api\/env\/([1-9])\/(up|down|restart|set|unset|knobs|doctor|safety)$/.exec(p)) && req.method === "POST") {
       const slot = m[1], action = m[2];
       if (!isSlot(slot)) return json(res, 400, { error: "환경 번호가 1..9 가 아닙니다" });
       const b = await body(req);
@@ -577,6 +577,15 @@ const server = createServer(async (req, res) => {
           if (isReserved(k)) return json(res, 400, { error: `${k} 는 lab 이 계산합니다` });
         }
         args = ["set", slot, ...pairs.map(([k, v]) => `${k}=${v}`)];
+      } else if (action === "unset") {
+        // 지우는 것도 여럿을 받습니다 — 한 번에 걷어내는 일이 잦습니다.
+        const keys = Array.isArray(b.keys) ? b.keys : [b.key];
+        if (!keys.length || keys.length > 8) return json(res, 400, { error: "지울 것이 없거나 너무 많습니다" });
+        for (const k of keys) {
+          if (!isKey(k)) return json(res, 400, { error: "키가 규칙에 안 맞습니다" });
+          if (isReserved(k)) return json(res, 400, { error: `${k} 는 lab 이 계산합니다` });
+        }
+        args = ["unset", slot, ...keys];
       } else if (action === "restart") {
         args = ["restart", slot];
         if (b.service !== undefined) {
@@ -613,6 +622,13 @@ const server = createServer(async (req, res) => {
       const service = url.searchParams.get("service");
       if (service && !isService(service)) return json(res, 400, { error: "모르는 서비스입니다" });
       const project = `heymoa-env-${String(slot).padStart(3, "0")}`;
+      // 🔴 **내려간 환경의 로그를 달라고 하면 없다고 말합니다.** 예전엔 그대로 docker 를
+      //    불러서 `couldn't find env file` 을 내고 스트림을 닫았고, 브라우저의
+      //    EventSource 는 닫힌 스트림을 **자동으로 다시 붙습니다** -- 그 둘이 물려
+      //    같은 오류가 끝없이 찍혔습니다(2026-09-16 실측: env-002 를 내린 뒤).
+      if (!existsSync(join(ENVS, `env-${String(slot).padStart(3, "0")}`, ".env"))) {
+        return json(res, 404, { error: `env-00${slot} 가 없습니다 (내려갔습니다)` });
+      }
       const args = ["compose", "-p", project, "--env-file",
         join(ENVS, `env-${String(slot).padStart(3, "0")}`, ".env"),
         "-f", join(ROOT, "compose.yml"), "logs", "--tail", "300", "-f"];

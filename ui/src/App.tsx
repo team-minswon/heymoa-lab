@@ -24,6 +24,9 @@ export default function App() {
   const [job, setJob] = React.useState<number | null>(null);
   const [lines, setLines] = React.useState<Line[]>([]);
   const [pick, setPick] = React.useState("");   // "" = 환경 전체
+  // 작업 출력을 보고 있을 때의 이름. 🔴 **없으면 제목이 거짓말을 합니다** —
+  // 진단 결과를 띄워 놓고 「env-001 · 전체 로그」라고 적혀 있었습니다.
+  const [jobLabel, setJobLabel] = React.useState<string | null>(null);
   const es = React.useRef<EventSource | null>(null);
 
   const confirm = React.useCallback(<T,>(spec: Omit<AskSpec<T>, "resolve">) =>
@@ -51,8 +54,13 @@ export default function App() {
   const append = (l: Line) => setLines((p) => [...p.slice(-4000), l]);
 
   const tailLogs = React.useCallback((slot: number, service: string) => {
-    es.current?.close();
-    setLines([]); setPick(service);
+    es.current?.close(); es.current = null;
+    setLines([]); setPick(service); setJobLabel(null);
+    // 🔴 **내려간 환경에는 안 붙습니다.** 붙으면 404 하나 받고 끊기고 다시 붙습니다.
+    if (!state.slots.some((e) => e.slot === slot)) {
+      setLines([{ text: `env-00${slot} 는 내려갔습니다.`, kind: "meta" }]);
+      return;
+    }
     const src = new EventSource(`/api/env/${slot}/logs${service ? `?service=${encodeURIComponent(service)}` : ""}`);
     es.current = src;
     src.addEventListener("line", (e) => {
@@ -62,13 +70,20 @@ export default function App() {
       const { who, text } = splitLine(raw);
       append({ who, text, kind: /ERROR|Exception|✗|실패/.test(text) ? "err" : /WARN|⚠|경고/.test(text) ? "warn" : undefined });
     });
-    src.onerror = () => append({ text: "— 로그 연결이 끊겼습니다 —", kind: "meta" });
-  }, []);
+    // 🔴 **EventSource 는 끊기면 알아서 다시 붙습니다.** 없는 환경을 보고 있으면
+    //    그 재접속이 영원히 돌면서 같은 오류를 쌓습니다 -- 끊기면 **닫습니다.**
+    //    한 번만 말하고, 다시 붙는 것은 사람이 다른 것을 고를 때입니다.
+    src.onerror = () => {
+      src.close();
+      if (es.current === src) es.current = null;
+      append({ text: "— 연결이 끊겼습니다. 다른 컨테이너를 고르면 다시 붙습니다 —", kind: "meta" });
+    };
+  }, [state]);
 
   /** 작업(up·doctor·safety…)의 출력도 **같은 칸**에 흘립니다 — 서랍을 따로 열지 않습니다. */
-  function watchJob(id: string, slot: number | null) {
+  function watchJob(id: string, slot: number | null, label: string) {
     es.current?.close();
-    setJob(slot); setLines([]); setPick("");
+    setJob(slot); setLines([]); setPick(""); setJobLabel(label);
     const src = new EventSource(`/api/job/${id}/stream`);
     es.current = src;
     src.addEventListener("line", (e) => {
@@ -80,15 +95,17 @@ export default function App() {
       const { code } = JSON.parse((e as MessageEvent).data);
       append({ text: code === 0 ? "— 끝났습니다 —" : `— 실패했습니다 (exit ${code}) —`, kind: code === 0 ? "meta" : "err" });
       src.close(); es.current = null; setJob(null); load();
-      // 끝나면 그 환경의 실시간 로그로 넘어갑니다 — 멈춘 화면을 남기지 않습니다.
-      if (code === 0 && slot) setTimeout(() => tailLogs(slot, ""), 400);
+      // 🔴 **자동으로 로그로 넘어가지 않습니다.** 예전엔 400ms 뒤에 전체 로그가 덮어썼는데,
+      //    진단과 안전 검사는 **그 출력을 읽는 것이 목적**이라 볼 수가 없었습니다.
+      //    돌아가는 길은 왼쪽 목록에 늘 있습니다.
+      append({ text: "— 왼쪽에서 「전체」나 컨테이너를 고르면 실시간 로그로 돌아갑니다 —", kind: "meta" });
     });
   }
 
-  async function fire(path: string, body: unknown, slot: number | null) {
+  async function fire(path: string, body: unknown, slot: number | null, label: string) {
     const r = await post(path, body);
     if (isFail(r)) { say(r.title, r.body); return; }
-    watchJob(r.jobId, slot);
+    watchJob(r.jobId, slot, label);
   }
 
   const freeSlot = [...Array(state.maxSlot)].map((_, i) => i + 1)
@@ -144,7 +161,10 @@ export default function App() {
       });
       if (!go) return;
     }
-    fire(`/api/env/${slot}/${a}`, {}, slot);
+    const LABEL: Record<string, string> = {
+      doctor: "진단", safety: "안전 검사", restart: "다시 시작", down: "내리는 중",
+    };
+    fire(`/api/env/${slot}/${a}`, {}, slot, `${env.name} · ${LABEL[a] ?? a}`);
   }
 
   const [, tick] = React.useReducer((n: number) => n + 1, 0);
@@ -180,10 +200,13 @@ export default function App() {
         ) : view?.kind === "new" ? (
           <div className="thin-scroll min-h-0 overflow-y-auto">
             <NewEnvView slot={freeSlot} host={host} busy={job !== null}
-              onUp={(slot, p) => { setView({ kind: "env", slot }); fire(`/api/env/${slot}/up`, { refs: p }, slot); }} />
+              onUp={(slot, p) => {
+                setView({ kind: "env", slot });
+                fire(`/api/env/${slot}/up`, { refs: p }, slot, `env-00${slot} · 조립 중`);
+              }} />
           </div>
         ) : cur ? (
-          <EnvView env={cur} working={job === cur.slot} pick={pick}
+          <EnvView env={cur} working={job === cur.slot} pick={pick} jobLabel={jobLabel}
             onPick={(svc) => tailLogs(cur.slot, svc)} lines={lines}
             onAct={(a) => act(cur.slot, a)} />
         ) : null}

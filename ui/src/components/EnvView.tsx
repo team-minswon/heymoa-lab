@@ -40,10 +40,11 @@ function combo(env: Env, svc: "server" | "ai" | "web") {
 }
 
 export function EnvView({
-  env, working, pick, onPick, lines, onAct,
+  env, working, pick, jobLabel, onPick, lines, onAct,
 }: {
   env: Env; working: boolean;
   pick: string;                       // "" = 전체
+  jobLabel: string | null;            // 작업 출력을 보고 있으면 그 이름
   onPick: (service: string) => void;
   lines: Line[];
   onAct: (a: string) => void;
@@ -161,12 +162,15 @@ export function EnvView({
               <button key={s.name} onClick={() => onPick(s.name)}
                 className={cn("relative grid shrink-0 grid-cols-[10px_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1 border-b border-line-soft px-4 py-2.5 text-left transition-colors",
                   on ? "bg-secondary" : "hover:bg-secondary/45")}>
-                {/* 🔴 **정체색 눈금.** 로그의 앞머리와 **같은 색**입니다 -- 한 번 익히면
-                    로그만 보고도 누구 말인지 압니다(lib/palette.ts 가 이름으로 고정합니다). */}
-                <span className="absolute top-0 bottom-0 left-0 w-[3px]"
-                  style={{ background: identColor(s.name), opacity: on ? 1 : .55 }} />
+                {/* 고른 줄만 강조색 막대. 색 규칙 그대로 -- 강조색은 「고른 것」 전용입니다. */}
+                {on && <span className="absolute top-0 bottom-0 left-0 w-[2px]"
+                  style={{ background: "var(--lab-accent)" }} />}
                 <Dot tone={w.tone} pulse={w.tone === "warn"} />
-                <span className={cn("num truncate text-[13.5px]", on ? "text-ink" : "text-body")}>{s.name}</span>
+                {/* 🔴 **이름이 곧 색입니다.** 로그의 `fake-soniox-1 |` 앞머리와 같은 색이라
+                    한 번 익히면 로그만 보고 누구 말인지 압니다. 점(상태)과는 자리가
+                    달라서 안 섞입니다 -- 색은 「무엇인지」, 점은 「어떤지」입니다. */}
+                <span className="num truncate text-[14px] font-medium"
+                  style={{ color: identColor(s.name), opacity: on ? 1 : .82 }}>{s.name}</span>
                 <span className={cn("num text-[11.5px]",
                   w.tone === "bad" ? "text-bad" : w.tone === "warn" ? "text-warn" : "text-faint")}>{w.t}</span>
                 <span />
@@ -185,9 +189,10 @@ export function EnvView({
         </aside>
 
         <LogPane
-          title={pick ? `${env.name} · ${pick}` : `${env.name} · 전체`}
+          title={jobLabel ?? (pick ? `${env.name} · ${pick}` : `${env.name} · 전체`)}
           lines={lines}
-          live={!working && st !== "idle"} />
+          // 작업 출력은 **실시간이 아닙니다** — 끝난 결과입니다. 배지를 달면 거짓말입니다.
+          live={!jobLabel && !working && st !== "idle"} />
       </div>
     </div>
   );

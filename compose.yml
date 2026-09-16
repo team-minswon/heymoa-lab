@@ -87,6 +87,9 @@ services:
   fake-model:
     logging: *log
     restart: "${LAB_RESTART:-no}"
+    # 기본으로 뜹니다. `./lab up N --real llm` 로 빼면
+    # 이 프로필이 빠지고 그 자리에 **진짜**가 들어갑니다.
+    profiles: ["fake-model"]
     # **이름을 못박습니다.** 안 하면 compose 가 프로젝트마다 다른 이미지 이름을 붙여
     # (`heymoa-env-001-fake-model`) 환경마다 한 번씩 다시 굽고, `--no-build` 로 띄우면
     # "No such image" 로 죽습니다. 가짜는 환경끼리 같은 것을 써도 됩니다.
@@ -109,6 +112,9 @@ services:
   fake-pyannote:
     logging: *log
     restart: "${LAB_RESTART:-no}"
+    # 기본으로 뜹니다. `./lab up N --real pyannote` 로 빼면
+    # 이 프로필이 빠지고 그 자리에 **진짜**가 들어갑니다.
+    profiles: ["fake-pyannote"]
     image: heymoa-lab-fake-pyannote:latest
     build:
       context: ./fake-pyannote
@@ -137,6 +143,9 @@ services:
   fake-soniox:
     logging: *log
     restart: "${LAB_RESTART:-no}"
+    # 기본으로 뜹니다. `./lab up N --real soniox` 로 빼면
+    # 이 프로필이 빠지고 그 자리에 **진짜**가 들어갑니다.
+    profiles: ["fake-soniox"]
     image: heymoa-lab-fake-soniox:latest
     build:
       context: ./fake-soniox
@@ -472,8 +481,6 @@ services:
       server:
         condition: service_healthy
       valkey:
-        condition: service_healthy
-      fake-model:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:8000/health')\""]
