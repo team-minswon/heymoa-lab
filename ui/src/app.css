@@ -1,38 +1,132 @@
 @import "tailwindcss";
+@import "tw-animate-css";
 
-/* 🔴 **다크 하나만 둡니다.** 두 벌을 유지하려니 색 하나 고칠 때마다 두 곳을 고쳐야 했고,
-   실제로 라이트에서만 안 보이는 것을 세 번 놓쳤습니다. 이 화면은 하루 종일 켜 두는
-   계기판이고, 밝은 화면으로 볼 일이 없었습니다. */
+/* 🔴 **이 화면은 다크 하나입니다.** 그런데 `ui/` 의 프리미티브는 제품에서 가져온 것이라
+   `dark:` 가지를 달고 옵니다 — 기본 `dark:` 는 **운영체제 설정**을 보므로, 맥이 라이트면
+   화면은 다크인데 `dark:` 가지만 안 걸려 테두리가 통째로 사라졌습니다.
+   `html.dark` 로 못 박아 **항상 걸리게** 합니다. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ────────────────────────────────────────────────────────────────
+   계기 패널 팔레트. 바탕은 검정이 아니라 **파랑 쪽으로 기운 검정**이고,
+   신호색 셋(초록·호박·주황)만 채도를 가집니다 — 색이 있으면 상태입니다.
+   ──────────────────────────────────────────────────────────────── */
 :root {
-  --bg:#0e1013; --panel:#16191d; --sunk:#1c2026; --line:#262b32; --line2:#1f242a;
-  --ink:#e7eaee; --dim:#8b939d; --faint:#5b636d;
-  --ok:#56c98a; --warn:#e0a83e; --bad:#e2695a; --idle:#3b424a; --accent:#5aa9e6;
+  --lab-ground:#0c0e11;   /* 책상          */
+  --lab-panel:#14171c;    /* 패널 앞면      */
+  --lab-raise:#1b1f26;    /* 떠 있는 것     */
+  --lab-sunk:#0a0c0f;     /* 파인 것(로그·막대 바닥) */
+  --lab-line:#242932;
+  --lab-line-soft:#1a1e25;
+
+  --lab-ink:#e6eaef;
+  --lab-body:#b2bac4;
+  --lab-muted:#8b939e;
+  --lab-faint:#5b636e;
+
+  --lab-ok:#4ec98b;       /* 인광 초록 — 돌고 있음 */
+  --lab-warn:#e2ab43;     /* 호박 — 뜨는 중·주의  */
+  --lab-bad:#e0655a;      /* 멈춤·실패           */
+  --lab-idle:#39404a;     /* 꺼짐               */
+  --lab-accent:#6ba9e0;   /* 링크·고른 것        */
+
+  /* ─ `ui/` 의 프리미티브가 읽는 이름들. 여기가 비어 있어서 지금까지
+       버튼·칩·셀렉트가 **투명한 네모**로 그려졌습니다. ─ */
+  --background: var(--lab-ground);
+  --foreground: var(--lab-ink);
+  --card: var(--lab-panel);
+  --card-foreground: var(--lab-ink);
+  --popover: var(--lab-raise);
+  --popover-foreground: var(--lab-ink);
+  --primary: #e9edf3;
+  --primary-foreground: #10131a;
+  --secondary: #1e232b;
+  --secondary-foreground: var(--lab-ink);
+  --muted: #191d24;
+  --muted-foreground: var(--lab-muted);
+  --accent: #222833;
+  --accent-foreground: var(--lab-ink);
+  --destructive: var(--lab-bad);
+  --border: var(--lab-line);
+  --input: #2b323c;
+  --ring: #4c5a6e;
+
+  --el-hairline: var(--lab-line);
+  --el-muted: var(--lab-muted);
+  --el-success: var(--lab-ok);
+  --el-error: var(--lab-bad);
+  /* 틴트 위에 얹는 글자색. 어두운 바탕에서는 제품과 **반대로 올립니다** —
+     제품 값(#166534·#b91c1c)을 그대로 쓰면 10% 틴트 위에서 안 읽힙니다. */
+  --el-success-strong: #7fdca8;
+  --el-error-strong: #f2938a;
+
   color-scheme: dark;
 }
-@theme inline {
-  --color-bg: var(--bg); --color-panel: var(--panel); --color-sunk: var(--sunk);
-  --color-line: var(--line); --color-line2: var(--line2);
-  --color-ink: var(--ink); --color-dim: var(--dim); --color-faint: var(--faint);
-  --color-ok: var(--ok); --color-warn: var(--warn); --color-bad: var(--bad);
-  --color-idle: var(--idle); --color-accent: var(--accent);
-  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
-  --font-sans: "IBM Plex Sans KR", system-ui, sans-serif;
-  --radius: 0.375rem;
-}
-html, body, #root { height:100% }
-body { background:var(--bg); color:var(--ink); font-family:var(--font-sans); font-size:13px }
-* { box-sizing:border-box }
 
-/* 작은 라벨 — 대문자·자간. 숫자가 주인공이고 라벨은 배경입니다. */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-panel: var(--lab-panel);
+  --color-raise: var(--lab-raise);
+  --color-sunk: var(--lab-sunk);
+  --color-line: var(--lab-line);
+  --color-line-soft: var(--lab-line-soft);
+  --color-ink: var(--lab-ink);
+  --color-body: var(--lab-body);
+  --color-dim: var(--lab-muted);
+  --color-faint: var(--lab-faint);
+  --color-ok: var(--lab-ok);
+  --color-warn: var(--lab-warn);
+  --color-bad: var(--lab-bad);
+  --color-idle: var(--lab-idle);
+  --color-accent-line: var(--lab-accent);
+
+  --radius: 10px;
+  --radius-panel: 14px;
+  --radius-block: 10px;
+  --radius-control: 7px;
+  --radius-chip: 5px;
+
+  --shadow-e3: 0 4px 10px rgb(0 0 0 / .45), 0 20px 56px rgb(0 0 0 / .5);
+
+  --font-sans: "IBM Plex Sans KR", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+html, body, #root { height:100% }
+body {
+  margin:0; background:var(--lab-ground); color:var(--lab-ink);
+  font-family:var(--font-sans); font-size:13px; -webkit-font-smoothing:antialiased;
+}
+* { box-sizing:border-box }
+a { color:inherit }
+
+/* 작은 라벨. 숫자가 주인공이고 라벨은 배경입니다. */
 @utility tag {
-  font-size:10px; letter-spacing:.09em; text-transform:uppercase;
-  color:var(--faint); font-weight:500;
+  font-size:10px; letter-spacing:.085em; text-transform:uppercase;
+  color:var(--lab-faint); font-weight:500; font-family:var(--font-sans);
 }
 /* 값을 세로로 견주려면 숫자 폭이 같아야 합니다. */
 @utility num { font-family:var(--font-mono); font-variant-numeric:tabular-nums }
-@utility card { background:var(--panel); border:1px solid var(--line); border-radius:var(--radius) }
 
-/* 막대 — 사용량이 이 화면의 주인공이라 눈금 없이 굵게 갑니다. */
-@utility track {
-  background:var(--sunk); border-radius:2px; overflow:hidden; position:relative;
+/* 로그 창은 어두운 바탕이라 기본 스크롤바가 흰 막대로 튑니다. */
+@utility thin-scroll {
+  scrollbar-width:thin; scrollbar-color:var(--lab-line) transparent;
 }

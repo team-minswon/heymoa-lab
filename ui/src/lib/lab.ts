@@ -3,6 +3,8 @@ export type Svc = {
   name: string; state: string; status: string | null;
   health: "healthy" | "unhealthy" | "starting" | null;
   oneShot: boolean; optional: boolean; exitCode: string | null;
+  /** 실제로 도는 이미지. **적어 둔 것이 아니라 뜬 것**입니다. */
+  image: string | null;
   mem: string | null; startedAt: string | null;
 };
 export type Reach = { ok: boolean; status?: number; ms?: number; why?: string };

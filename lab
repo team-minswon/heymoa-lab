@@ -379,19 +379,19 @@ cmd_up() {
   # ref 를 하나라도 줬으면 ECR 에서 받습니다 -- 받기 전에 도커를 로그인시킵니다.
   if [ -n "$img_server" ] || [ -n "$img_ai" ]; then ecr_login; fi
   if [ -n "$img_server" ]; then
-    cmd_set "$slot" "SERVER_IMAGE=$img_server" >/dev/null
+    cmd_set "$slot" "SERVER_IMAGE=$img_server" "LAB_REF_SERVER=$ref_server" >/dev/null
     say "  server  ${c_dim}$ref_server →${c_0} ${sha_server:0:12}"
     pinned=1
   fi
   if [ -n "$img_ai" ]; then
-    cmd_set "$slot" "AI_IMAGE=$img_ai" >/dev/null
+    cmd_set "$slot" "AI_IMAGE=$img_ai" "LAB_REF_AI=$ref_ai" >/dev/null
     say "  ai      ${c_dim}$ref_ai →${c_0} ${sha_ai:0:12}"
     pinned=1
   fi
   if [ -n "$sha_web" ]; then
     local sha="$sha_web"
     local wt; wt="$(web_worktree "$sha" "$slot" | tail -n 1)"
-    cmd_set "$slot" "WEB_SOURCE=$wt" >/dev/null
+    cmd_set "$slot" "WEB_SOURCE=$wt" "LAB_REF_WEB=$ref_web" >/dev/null
     say "  web     ${c_dim}$ref_web →${c_0} ${sha:0:12}"
   fi
   # 전부 고정했으면 굽지 않습니다 -- gradle·uv 를 통째로 건너뜁니다.

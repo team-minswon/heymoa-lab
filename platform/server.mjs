@@ -18,6 +18,8 @@
  */
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
+import os from "node:os";
+import { statfs } from "node:fs/promises";
 import { appendFile, readFile, stat, rename } from "node:fs/promises";
 import { statSync } from "node:fs";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -223,6 +225,33 @@ async function ecrTags() {
   return tags;
 }
 
+/** 박스 한 대의 형편. 🔴 **못 읽은 값을 0 으로 내지 않습니다** -- 화면이
+ *  「하나도 안 찼습니다」라고 말하게 됩니다. 못 읽으면 그 칸만 0 이 아니라 total 0 이라
+ *  막대가 아예 안 그려집니다. */
+async function hostInfo() {
+  const mi = await readFile("/proc/meminfo", "utf8").catch(() => "");
+  const mib = (k) => {
+    const m = new RegExp(`^${k}:\\s+(\\d+)`, "m").exec(mi);
+    return m ? Math.round(Number(m[1]) / 1024) : 0;
+  };
+  let disk = { total: 0, used: 0 };
+  try {
+    const st = await statfs("/");
+    const to = (n) => Math.round((Number(n) * Number(st.bsize)) / 1048576);
+    disk = { total: to(st.blocks), used: to(st.blocks - st.bfree) };
+  } catch { /* 못 재면 0 -- 위 주석 그대로 막대가 안 그려집니다 */ }
+  const total = mib("MemTotal"), avail = mib("MemAvailable");
+  const swapT = mib("SwapTotal"), swapF = mib("SwapFree");
+  return {
+    mem: { total, available: avail, used: Math.max(0, total - avail) },
+    swap: { total: swapT, used: Math.max(0, swapT - swapF) },
+    disk,
+    load: os.loadavg().map((n) => Math.round(n * 100) / 100),
+    cpus: os.cpus().length,
+    bootedAt: new Date(Date.now() - os.uptime() * 1000).toISOString(),
+  };
+}
+
 async function refs() {
   const tags = await ecrTags();
   const out = {};
@@ -372,6 +401,9 @@ async function snapshot() {
         oneShot: ONE_SHOT.includes((c.Labels ?? "").match(/com\.docker\.compose\.service=([^,]+)/)?.[1] ?? ""),
         optional: OPTIONAL.includes((c.Labels ?? "").match(/com\.docker\.compose\.service=([^,]+)/)?.[1] ?? ""),
         exitCode: /Exited \((\d+)\)/.exec(c.Status ?? "")?.[1] ?? null,
+        // 🔴 **도는 이미지가 정본입니다.** `.env` 에 적힌 것은 의도일 뿐이라
+        //    `lab up` 이 중간에 실패하면 둘이 갈라집니다.
+        image: c.Image ?? null,
         mem: memByName.get(c.Names) ?? null,
         // 🔴 **`docker ps` 의 ID 는 짧고 `inspect` 의 Id 는 깁니다.** 그대로 맞추면
         //    하나도 안 걸립니다 -- 앞에서부터 같은지로 봅니다.
@@ -498,6 +530,8 @@ const server = createServer(async (req, res) => {
     if (p === "/api/audit") return json(res, 200, await auditTail(200));
 
     if (p === "/api/refs") return json(res, 200, await refs());
+
+    if (p === "/api/host") return json(res, 200, await hostInfo());
 
     let m;
     // ⚠️ **화면의 버튼과 이 목록이 같아야 합니다.** 예전에 `smoke` 가 빠져 있어서
