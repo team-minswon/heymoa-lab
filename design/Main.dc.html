@@ -1,0 +1,158 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
+    :root{
+      --ground:#16181c; --panel:#1d2025; --sunk:#111318;
+      --etch:#2a2e35; --etch2:#22262c;
+      --ink:#e6e8ea; --label:#8b9099; --dim:#5d636c;
+      --ok:#6fbf8b; --warn:#e8a33d; --bad:#e0614f; --off:#3a3f47;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--ground);color:var(--ink);
+      font-family:'IBM Plex Sans',system-ui,sans-serif;font-size:13px;
+      -webkit-font-smoothing:antialiased}
+    a{color:var(--warn);text-decoration:none} a:hover{text-decoration:underline}
+    .m{font-family:'IBM Plex Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+    /* 실크스크린 라벨 — 기계 앞판에 찍힌 글씨. 작고, 자간 넓고, 절대 안 튄다 */
+    .silk{font-size:9px;letter-spacing:.13em;text-transform:uppercase;color:var(--label);
+      font-weight:500}
+    /* 랙 한 칸. 좌우 귀(ear)와 나사 자국까지 — 폭이 **고정**이라 늘어날 수가 없다 */
+    .unit{display:grid;grid-template-columns:24px 1fr 24px;background:var(--panel);
+      border:1px solid var(--etch);border-radius:4px;box-shadow:inset 0 1px 0 #ffffff0a, 0 1px 2px #00000066}
+    .ear{display:flex;flex-direction:column;align-items:center;justify-content:space-between;
+      padding:9px 0;border-right:1px solid var(--etch2)}
+    .ear.r{border-right:0;border-left:1px solid var(--etch2)}
+    .screw{width:7px;height:7px;border-radius:50%;background:var(--sunk);
+      box-shadow:inset 0 1px 1px #00000066,0 1px 0 #ffffff0a;position:relative}
+    .screw::after{content:"";position:absolute;inset:50% 1px auto 1px;height:1px;
+      background:var(--etch);transform:rotate(-32deg)}
+    .lamp{width:8px;height:8px;border-radius:50%;background:var(--off)}
+    .lamp.ok{background:var(--ok);box-shadow:0 0 6px var(--ok)}
+    .lamp.bad{background:var(--bad);box-shadow:0 0 6px var(--bad)}
+    .lamp.warn{background:var(--warn);box-shadow:0 0 6px var(--warn)}
+    /* 세로 계기. 눈금이 바탕에 파여 있고 채운 만큼만 빛난다 */
+    .gauge{width:100%;height:56px;background:var(--sunk);border-radius:2px;position:relative;
+      overflow:hidden;box-shadow:inset 0 1px 2px #00000059}
+    .gauge::before{content:"";position:absolute;inset:0;
+      background:repeating-linear-gradient(to top,transparent 0 10px,#2a2e3599 10px 11px)}
+    .gauge > i{position:absolute;left:0;right:0;bottom:0;display:block;background:var(--ok)}
+    .gauge.w > i{background:var(--warn)} .gauge.h > i{background:var(--bad)}
+    .gauge.n{box-shadow:inset 0 1px 2px #00000059}
+    .col{display:flex;flex-direction:column;align-items:stretch;gap:5px;width:68px}
+    .col .nm{font-size:9px;line-height:1.1;color:var(--dim);text-align:center;
+      overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .col .vl{font-size:10px;text-align:center;color:var(--ink);font-weight:500}
+    .col.off .nm,.col.off .vl{color:var(--off)}
+    .btn{display:inline-flex;align-items:center;justify-content:center;height:26px;padding:0 11px;
+      border:1px solid var(--etch);border-radius:3px;background:var(--sunk);color:var(--ink);
+      font-size:11px;font-weight:500;letter-spacing:.02em}
+    .btn.pri{background:var(--warn);border-color:var(--warn);color:#16181c}
+    .btn.dn{color:var(--bad);border-color:var(--bad)}
+    .rd{font-size:26px;font-weight:600;letter-spacing:-.01em;line-height:1}
+    .rd small{font-size:11px;font-weight:400;color:var(--dim);letter-spacing:.02em}
+  </style>
+</helmet>
+<div style="min-height:900px;background:var(--ground);padding:26px 80px 26px;
+  display:flex;flex-direction:column;gap:14px">
+
+  <div style="display:flex;align-items:flex-end;gap:14px;padding-bottom:12px;
+    border-bottom:1px solid var(--etch)">
+    <div>
+      <div class="m" style="font-size:17px;font-weight:600;letter-spacing:.06em">HEYMOA—LAB</div>
+      <div class="silk" style="margin-top:3px">관제 · 로컬</div>
+    </div>
+    <div style="margin-left:auto;display:flex;align-items:center;gap:12px">
+      <span class="silk">방금 물어봤습니다</span>
+      <span class="btn">↻</span><span class="btn pri">＋ 새 환경</span>
+    </div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--etch);
+    border:1px solid var(--etch);border-radius:3px;overflow:hidden">
+<div style="background:var(--panel);padding:10px 14px"><div class="silk">환경</div><div class="m" style="font-size:19px;font-weight:600;margin-top:2px">3<span style="font-size:10px;font-weight:400;color:var(--dim)"> / 9벌 · 멈춤 1</span></div></div><div style="background:var(--panel);padding:10px 14px"><div class="silk">컨테이너</div><div class="m" style="font-size:19px;font-weight:600;margin-top:2px">19<span style="font-size:10px;font-weight:400;color:var(--dim)"> / 26</span></div></div><div style="background:var(--panel);padding:10px 14px"><div class="silk">밖에서</div><div class="m" style="font-size:19px;font-weight:600;margin-top:2px">4/6<span style="font-size:10px;font-weight:400;color:var(--dim)"> env-003 이 안 답함</span></div></div><div style="background:var(--panel);padding:10px 14px"><div class="silk">램</div><div class="m" style="font-size:19px;font-weight:600;margin-top:2px">2.5<span style="font-size:10px;font-weight:400;color:var(--dim)"> GiB 남음 · 1벌 더</span></div></div></div>
+
+  <div class="unit" style="">
+  <div class="ear"><span class="screw"></span><span class="lamp ok"></span><span class="screw"></span></div>
+  <div>
+    <div style="display:grid;grid-template-columns:186px 1fr;align-items:center;gap:16px;
+      padding:11px 16px;border-bottom:1px solid var(--etch2)">
+      <div>
+        <div class="m" style="font-size:15px;font-weight:600;letter-spacing:.01em">env-001</div>
+        <div class="silk" style="color:var(--ok);margin-top:3px">돌고 있음 · 1시간 49분째</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:30px">
+        <div><div class="silk">컨테이너</div><div class="rd m">8<small> / 8</small></div></div>
+        <div><div class="silk">램</div><div class="rd m">1577<small> MiB</small></div></div>
+        <div><div class="silk">밖에서</div><div class="rd m" style="color:inherit">2/2</div></div>
+        <div style="margin-left:auto;display:flex;gap:6px">
+          <span class="btn">접기</span>
+        </div>
+      </div>
+    </div>
+    <div style="display:flex;align-items:flex-end;gap:6px;padding:14px 16px 12px"><div class="col"><div class="gauge"><i style="height:31%"></i></div><div class="vl m">80</div><div class="nm m">postgres</div></div><div class="col"><div class="gauge"><i style="height:9%"></i></div><div class="vl m">12</div><div class="nm m">valkey</div></div><div class="col"><div class="gauge"><i style="height:15%"></i></div><div class="vl m">61</div><div class="nm m">ministack</div></div><div class="col"><div class="gauge w"><i style="height:82%"></i></div><div class="vl m">993</div><div class="nm m">server</div></div><div class="col"><div class="gauge"><i style="height:52%"></i></div><div class="vl m">312</div><div class="nm m">ai</div></div><div class="col off"><div class="gauge n"></div><div class="vl m" style="color:var(--off)">—</div><div class="nm m">web</div></div><div class="col"><div class="gauge"><i style="height:32%"></i></div><div class="vl m">42</div><div class="nm m">fake-model</div></div><div class="col"><div class="gauge"><i style="height:31%"></i></div><div class="vl m">40</div><div class="nm m">fake-pyannote</div></div><div class="col"><div class="gauge"><i style="height:29%"></i></div><div class="vl m">38</div><div class="nm m">fake-soniox</div></div><div class="col off"><div class="gauge n"></div><div class="vl m" style="color:var(--dim)">done</div><div class="nm m">aws-init</div></div><div class="col off"><div class="gauge n"></div><div class="vl m" style="color:var(--dim)">done</div><div class="nm m">ai-migrate</div></div></div><div style="display:flex;gap:22px;padding:0 16px 14px;align-items:flex-end"><div><div class="silk" style="margin-bottom:4px">화자분리</div><div class="m" style="font-size:12px;color:var(--ink)">succeeded</div></div><div><div class="silk" style="margin-bottom:4px">웹훅유실</div><div class="m" style="font-size:12px;color:var(--ink)">0</div></div><div><div class="silk" style="margin-bottom:4px">시계차</div><div class="m" style="font-size:12px;color:var(--ink)">0</div></div><div><div class="silk" style="margin-bottom:4px">실시간전사</div><div class="m" style="font-size:12px;color:var(--ink)">ok</div></div><div><div class="silk" style="margin-bottom:4px">로그</div><div class="m" style="font-size:12px;color:var(--ink)">INFO</div></div><div><div class="silk" style="margin-bottom:4px">관측</div><div class="m" style="font-size:12px;color:var(--ink)">꺼짐</div></div><div style="margin-left:auto;display:flex;gap:6px"><span class="btn">로그</span><span class="btn">진단</span><span class="btn">안전</span><span class="btn">연기</span><span class="btn">다시</span><span class="btn dn">내리기</span></div></div>
+  </div>
+  <div class="ear r"><span class="screw"></span><span></span><span class="screw"></span></div>
+</div>
+  <div class="unit" style="">
+  <div class="ear"><span class="screw"></span><span class="lamp ok"></span><span class="screw"></span></div>
+  <div>
+    <div style="display:grid;grid-template-columns:186px 1fr;align-items:center;gap:16px;
+      padding:11px 16px;">
+      <div>
+        <div class="m" style="font-size:15px;font-weight:600;letter-spacing:.01em">env-002</div>
+        <div class="silk" style="color:var(--ok);margin-top:3px">돌고 있음 · 12분째</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:30px">
+        <div><div class="silk">컨테이너</div><div class="rd m">9<small> / 9</small></div></div>
+        <div><div class="silk">램</div><div class="rd m">1642<small> MiB</small></div></div>
+        <div><div class="silk">밖에서</div><div class="rd m" style="color:inherit">2/2</div></div>
+        <div style="margin-left:auto;display:flex;gap:6px">
+          <span class="btn">열기</span>
+        </div>
+      </div>
+    </div>
+    
+  </div>
+  <div class="ear r"><span class="screw"></span><span></span><span class="screw"></span></div>
+</div>
+  <div class="unit" style="border-color:#e0614f">
+  <div class="ear"><span class="screw"></span><span class="lamp bad"></span><span class="screw"></span></div>
+  <div>
+    <div style="display:grid;grid-template-columns:186px 1fr;align-items:center;gap:16px;
+      padding:11px 16px;border-bottom:1px solid var(--etch2)">
+      <div>
+        <div class="m" style="font-size:15px;font-weight:600;letter-spacing:.01em">env-003</div>
+        <div class="silk" style="color:var(--bad);margin-top:3px">멈춤 · 3분째</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:30px">
+        <div><div class="silk">컨테이너</div><div class="rd m">7<small> / 8</small></div></div>
+        <div><div class="silk">램</div><div class="rd m">1498<small> MiB</small></div></div>
+        <div><div class="silk">밖에서</div><div class="rd m" style="color:var(--bad)">1/2</div></div>
+        <div style="margin-left:auto;display:flex;gap:6px">
+          <span class="btn">열기</span>
+        </div>
+      </div>
+    </div>
+    <div style="margin:0 16px 14px;padding:8px 10px;border-left:2px solid var(--bad);background:#e0614f14;font-size:11px;color:var(--ink)">server 가 unhealthy 입니다 — 로그에 <b style='font-weight:600'>Started ApplicationKt</b> 가 있으면 앱이 아니라 헬스체크 문제입니다.</div>
+  </div>
+  <div class="ear r"><span class="screw"></span><span></span><span class="screw"></span></div>
+</div>
+
+
+  <div style="margin-top:auto;display:flex;align-items:center;gap:20px;padding-top:12px;
+    border-top:1px solid var(--etch)">
+    <span class="silk">최근</span>
+<span class="m" style="font-size:11px;color:var(--dim)">23:34 <span style="color:var(--ink)">down 2</span> <span style="color:var(--ok)">성공</span></span><span class="m" style="font-size:11px;color:var(--dim)">23:33 <span style="color:var(--ink)">up 2</span> <span style="color:var(--ok)">성공</span></span><span class="m" style="font-size:11px;color:var(--dim)">23:14 <span style="color:var(--ink)">smoke 1</span> <span style="color:var(--bad)">실패 1</span></span><span class="m" style="font-size:11px;color:var(--dim)">21:23 <span style="color:var(--ink)">set 1 ISO_TEST=1</span> <span style="color:var(--warn)">반영 안 됨</span></span>    <span class="silk" style="margin-left:auto">전부 보기 →</span>
+  </div>
+</div>
+</x-dc>
+</body>
+</html>

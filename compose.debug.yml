@@ -1,0 +1,22 @@
+# 안쪽 다섯을 **일부러** 호스트에 내놓습니다. `LAB_EXPOSE_INTERNAL=1` 일 때만 붙습니다.
+#
+# 🔴 **왜 기본이 아닌가.** 내놓는 순간 **다른 환경의 컨테이너가 닿습니다.**
+#    Docker Desktop 에서는 `127.0.0.1` 로 묶어도 막히지 않습니다 -- 아무 네트워크의
+#    busybox 한 대가 `host.docker.internal:12104` 로 **env-001 의 DB 를 그대로
+#    읽었습니다**(2026-09-15, 0.0.0.0 과 127.0.0.1 양쪽에서 확인). compose 네트워크를
+#    갈라 놔도 **호스트가 옆길**입니다.
+#
+#    안 내놓으면 그 길이 없습니다. psql 이 필요하면 `./lab sh N postgres` 로 들어갑니다.
+#
+#      LAB_EXPOSE_INTERNAL=1 ./lab up 1      # 디버깅할 때만
+services:
+  postgres:
+    ports: ["${LAB_BIND_ADDR:-127.0.0.1}:${PORT_POSTGRES}:5432"]
+  valkey:
+    ports: ["${LAB_BIND_ADDR:-127.0.0.1}:${PORT_VALKEY}:6379"]
+  fake-pyannote:
+    ports: ["${LAB_BIND_ADDR:-127.0.0.1}:${PORT_PYANNOTE}:8200"]
+  fake-soniox:
+    ports: ["${LAB_BIND_ADDR:-127.0.0.1}:${PORT_SONIOX}:8300"]
+  ministack:
+    ports: ["${LAB_BIND_ADDR:-127.0.0.1}:${PORT_AWS}:4566"]

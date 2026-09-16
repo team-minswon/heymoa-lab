@@ -1,0 +1,73 @@
+diff --git a/src/main/kotlin/com/heymoa/integration/infra/IntegrationProperties.kt b/src/main/kotlin/com/heymoa/integration/infra/IntegrationProperties.kt
+index 5ed3b901..fe7968c2 100644
+--- a/src/main/kotlin/com/heymoa/integration/infra/IntegrationProperties.kt
++++ b/src/main/kotlin/com/heymoa/integration/infra/IntegrationProperties.kt
+@@ -12,7 +12,18 @@ data class IntegrationProperties(
+ ) {
+     data class EncryptionProperties(val key: String, val salt: String)
+ 
+-    data class StateProperties(val key: String)
++    data class StateProperties(
++        val key: String,
++        /**
++         * nonce 쿠키의 `SameSite`.
++         *
++         * 기본 `Lax` 가 맞다 — 연동 시작과 콜백이 **같은 사이트**이기 때문이다. 프론트가
++         * 다른 사이트에 있을 때만(랩이 Vercel preview 를 백엔드에 붙이는 경우) `None` 이
++         * 필요하고, 그때는 `Secure` 도 같이 켜야 브라우저가 받는다.
++         */
++        val cookieSameSite: String = "Lax",
++        val cookieSecure: Boolean = false,
++    )
+ 
+     data class ProviderProperties(
+         val clientId: String,
+diff --git a/src/main/kotlin/com/heymoa/integration/presentation/api/IntegrationController.kt b/src/main/kotlin/com/heymoa/integration/presentation/api/IntegrationController.kt
+index 1ea8f4f1..10084e81 100644
+--- a/src/main/kotlin/com/heymoa/integration/presentation/api/IntegrationController.kt
++++ b/src/main/kotlin/com/heymoa/integration/presentation/api/IntegrationController.kt
+@@ -117,7 +117,10 @@ class IntegrationController(
+     private fun nonceCookie(name: String, value: String, maxAge: Duration): ResponseCookie =
+         ResponseCookie.from(name, value)
+             .httpOnly(true)
+-            .sameSite("Lax")
++            // 하드코딩이었다. 프론트가 다른 사이트에 있으면 `Lax` 쿠키가 안 실려
++            // 연동 왕복이 **조용히** 깨진다 -- 로그인은 되는데 연동만 안 되는 모양이 된다.
++            .sameSite(properties.state.cookieSameSite)
++            .secure(properties.state.cookieSecure)
+             .path("/v1/integrations")
+             .maxAge(maxAge)
+             .build()
+diff --git a/src/test/kotlin/com/heymoa/integration/presentation/api/IntegrationControllerDocsTest.kt b/src/test/kotlin/com/heymoa/integration/presentation/api/IntegrationControllerDocsTest.kt
+index 8f48e0b1..1b6f0154 100644
+--- a/src/test/kotlin/com/heymoa/integration/presentation/api/IntegrationControllerDocsTest.kt
++++ b/src/test/kotlin/com/heymoa/integration/presentation/api/IntegrationControllerDocsTest.kt
+@@ -28,6 +28,7 @@ import io.mockk.just
+ import io.mockk.verify
+ import jakarta.servlet.http.Cookie
+ import org.hamcrest.Matchers.containsString
++import org.junit.jupiter.api.BeforeEach
+ import org.junit.jupiter.api.Test
+ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest
+ import org.springframework.http.HttpHeaders
+@@ -66,6 +67,20 @@ class IntegrationControllerDocsTest : AbstractDocsTest() {
+     @MockkBean
+     private lateinit var integrationProperties: IntegrationProperties
+ 
++    /**
++     * nonce 쿠키가 `state` 를 읽는다. 목이 그 자리를 안 흉내내면 **500 이 나고**,
++     * 그 실패는 컨트롤러의 결함이 아니라 목의 구멍이다.
++     *
++     * 값은 목이 아니라 **실물**로 준다 — 목의 목은 무엇이 흉내내지고 무엇이 안 되는지를
++     * 읽는 사람이 못 가린다.
++     */
++    @BeforeEach
++    fun `연동 설정을 세운다`() {
++        every { integrationProperties.state } returns IntegrationProperties.StateProperties(
++            key = "docs-state-key",
++        )
++    }
++
+     @Test
+     @WithMockMember
+     fun `연동을 시작하면 provider authorize로 리다이렉트한다`() {

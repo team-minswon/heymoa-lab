@@ -1,0 +1,58 @@
+diff --git a/src/main/resources/application-local.yml b/src/main/resources/application-local.yml
+index f19f20eb..990fb4d8 100644
+--- a/src/main/resources/application-local.yml
++++ b/src/main/resources/application-local.yml
+@@ -1,8 +1,11 @@
++# 이 둘이 파생 값 전부를 정한다 -- CORS 허용 출처 · WebSocket 허용 출처 · 구글 로그인
++# 성공/실패 복귀 주소 · 연동 복귀 주소 · OAuth2 redirect-uri · pyannote webhook 주소.
++# 그래서 랩이 환경마다 다른 주소로 뜰 때 **바꿀 값이 둘뿐이다.**
+ app:
+   web:
+-    base-url: http://localhost:3000
++    base-url: ${APP_WEB_BASE_URL:http://localhost:3000}
+   api:
+-    base-url: http://localhost:8080
++    base-url: ${APP_API_BASE_URL:http://localhost:8080}
+ 
+ spring:
+   datasource:
+@@ -26,11 +29,20 @@ auth:
+   access-token:
+     secret: access-token-jwt-secret-12345678901234567890-!@#$%^&*()
+     cookie:
+-      domain: localhost
++      # 🔴 **포트는 쿠키를 가르지 않는다.** `localhost:12101` 과 `localhost:12201` 은
++      #    브라우저에게 같은 호스트라, 환경 둘을 동시에 열면 뒤에 로그인한 쪽이 앞의
++      #    세션을 덮는다. 환경마다 이름을 갈라 두면 그 충돌이 사라진다.
++      name: ${AUTH_ACCESS_TOKEN_COOKIE_NAME:access_token}
++      domain: ${AUTH_COOKIE_DOMAIN:localhost}
++      # `localhost` 는 http 여도 보안 컨텍스트라 Secure 쿠키가 붙는다. 사설 IP 나
++      # 평문 호스트명으로 열면 안 붙는다 -- 그때 끄는 자리다.
++      secure: ${AUTH_COOKIE_SECURE:true}
+   refresh-token:
+     hash-secret: refresh-token-hash-secret-12345678901234567890-!@#$%^&*()
+     cookie:
+-      domain: localhost
++      name: ${AUTH_REFRESH_TOKEN_COOKIE_NAME:refresh_token}
++      domain: ${AUTH_COOKIE_DOMAIN:localhost}
++      secure: ${AUTH_COOKIE_SECURE:true}
+ 
+ integration:
+   encryption:
+@@ -48,3 +60,16 @@ integration:
+ 
+ internal-api:
+   token: local-internal-api-token
++
++aws:
++  sqs:
++    listener:
++      # 🔴 **기본을 끔으로 둔다.** `SqsMessageListener` 는 `matchIfMissing = true` 라
++      #    아무 설정이 없으면 켜지고, 큐 이름 기본값이 `heymoa-outbound` -- **운영 큐다.**
++      #    로컬이 `~/.aws` 의 진짜 자격을 쥐고 있으면 운영 메시지를 받아 소비하고 지운다.
++      #    큐 왕복을 로컬에서 볼 일이 있으면 그때 명시적으로 켠다.
++      enabled: ${AWS_SQS_LISTENER_ENABLED:false}
++    queues:
++      # 켜더라도 기본 이름이 운영과 겹치지 않게 한다. 오타 방어는 `queue-not-found-strategy: FAIL`.
++      outbound: ${SQS_QUEUE_OUTBOUND:local-outbound}
++      media: ${SQS_QUEUE_MEDIA:local-media}

@@ -1,0 +1,533 @@
+# heymoa 한 벌 = compose 프로젝트 하나. 여러 벌이 한 호스트에서 동시에 뜹니다.
+#
+# **직접 부르지 마세요.** `./lab` 이 프로젝트 이름과 포트를 계산해서 넘깁니다.
+#   ./lab up            빈 자리에 한 벌
+#   ./lab up 2 --web    env-002 로, 프론트까지
+#   ./lab down 2
+#
+# 여러 벌이 안 부딪히는 이유 셋:
+#   ① 프로젝트 이름  compose -p heymoa-env-002 → 네트워크·볼륨·컨테이너 이름이 전부 갈립니다
+#   ② 포트           호스트 포트를 ${PORT_*} 로 뽑았습니다. lab 이 환경 번호로 계산합니다
+#   ③ DB·캐시        환경마다 자기 컨테이너입니다. 공유하는 상태가 없습니다
+#
+# heymoa-ai/infra/compose.pair.yml 을 대체하지 않습니다. 그쪽은 server↔ai 계약을 좁게
+# 보는 자리고, 여기는 web 까지 붙여 사람이 브라우저로 만지는 자리입니다.
+
+# 🔴 **도커 기본 로그는 안 돌아갑니다.** `json-file` 에 옵션이 없으면 **무한히 자랍니다** --
+#    박스에서는 `restart: unless-stopped` 로 몇 주를 떠 있으므로 그동안 계속 쌓입니다.
+#    쟀습니다(2026-09-15): server 혼자 **25분에 1.0 MB** = 약 58 MB/일. 환경 둘이면
+#    한 달에 3.5 GB 입니다. 20 GiB 디스크에서 이건 **「박스가 꽉 찼다」로** 드러납니다 --
+#    로그가 원인이라는 말은 아무 데도 안 나옵니다.
+#    30 MB 면 사고 하나를 되짚기에 충분하고, 그보다 옛것은 어차피 안 봅니다.
+x-log: &log
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    logging: *log
+    # 박스를 껐다 켜면(L-20 「쓸 때만 켠다」) 환경이 **안 돌아옵니다** — 기본이 `no` 입니다.
+    # 박스에서는 `LAB_RESTART=unless-stopped` 로 켭니다.
+    # ⚠️ 노트북 기본을 `no` 로 두는 이유: Docker Desktop 이 뜰 때마다 잊은 랩이 같이 뜨면
+    #    Testcontainers 와 싸웁니다 (L-33).
+    # ⚠️ 그리고 `unless-stopped` 는 **크래시 루프를 가립니다** — 죽고 다시 뜨는 사이에
+    #    `ps` 가 running 으로 보입니다. `lab doctor` 가 재시작 횟수를 봅니다.
+    restart: "${LAB_RESTART:-no}"
+    # server 는 heymoa, ai 는 heymoa_ai 를 씁니다. prod 는 RDS 하나에 database 둘입니다 —
+    # 여기서도 그 모양을 지킵니다. 컨테이너 둘로 가르면 로컬만 다른 세계가 됩니다.
+    image: pgvector/pgvector:pg18
+    environment:
+      POSTGRES_USER: heymoa
+      POSTGRES_PASSWORD: heymoa
+      POSTGRES_DB: heymoa
+    # 🔴 **포트를 안 내놓습니다.** 내놓으면 **다른 환경의 컨테이너가 닿습니다** --
+    #    아무 네트워크의 busybox 한 대가 `host.docker.internal:12104` 로
+    #    **env-001 의 DB 를 그대로 읽었습니다**(2026-09-15).
+    #    `0.0.0.0` 과 `127.0.0.1` **양쪽에서 똑같이** 닿았습니다 -- Docker Desktop 은
+    #    호스트 루프백까지 컨테이너에 이어 줍니다. **묶는 주소로는 못 막습니다.**
+    #    compose 네트워크를 갈라 놔도 **호스트가 옆길**입니다([L-28](결정사항.md#l-28)
+    #    에서 한 번 속았습니다). 안 내놓으면 그 길이 없습니다.
+    #    psql 이 필요하면 `./lab sh 1 postgres`, 정 필요하면 `LAB_EXPOSE_INTERNAL=1`.
+    volumes:
+      - ./init-db.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
+      # 🔴 `/var/lib/postgresql/data` 가 아니다. PG18 이미지의 PGDATA 는
+      #    `/var/lib/postgresql/18/docker` 이고 VOLUME 선언은 `/var/lib/postgresql` 이라,
+      #    /data 에 걸면 **깨끗한 볼륨에서 exit 1 로 죽는다** (2026-09-14 재현).
+      #    이미지가 직접 안내한다 — "place a single mount at /var/lib/postgresql".
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U heymoa -d heymoa"]
+      # 기동 중엔 2초마다, 뜬 뒤엔 30초마다. 안 가르면 헬스체크가 로그를 통째로 덮는다 —
+      # `lab logs ai` 가 187줄 중 187줄이 헬스체크였다 (2026-09-14).
+      interval: 30s
+      start_period: 90s
+      start_interval: 2s
+      timeout: 3s
+      retries: 5
+    mem_limit: 256m
+
+  valkey:
+    logging: *log
+    restart: "${LAB_RESTART:-no}"
+    # 서버의 note-topic 리스너가 기동 때 여기 붙습니다 (APP-533). 없으면 서버가 안 뜹니다.
+    # prod 는 TLS+AUTH 지만 여기는 평문입니다 — application.yml 이 로컬을 평문으로 둡니다.
+    image: valkey/valkey:9.1
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 30s
+      start_period: 30s
+      start_interval: 2s
+      timeout: 2s
+      retries: 5
+    mem_limit: 128m
+
+  # 진짜 모델을 안 부릅니다. heymoa-ai 저장소의 것을 그대로 씁니다.
+  fake-model:
+    logging: *log
+    restart: "${LAB_RESTART:-no}"
+    # **이름을 못박습니다.** 안 하면 compose 가 프로젝트마다 다른 이미지 이름을 붙여
+    # (`heymoa-env-001-fake-model`) 환경마다 한 번씩 다시 굽고, `--no-build` 로 띄우면
+    # "No such image" 로 죽습니다. 가짜는 환경끼리 같은 것을 써도 됩니다.
+    image: heymoa-lab-fake-model:latest
+    build:
+      context: ../heymoa-ai/infra/fake-model
+    environment:
+      DELTAS: "${DELTAS:-1}"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:8100/health')\""]
+      interval: 30s
+      start_period: 60s
+      start_interval: 2s
+      timeout: 3s
+      retries: 5
+    mem_limit: 128m
+
+  # 진짜 화자 분리 업체를 안 부릅니다. 제출 본문의 webhook 주소로 되돌아 칩니다.
+  # 진짜로는 만들 수 없는 상황(웹훅 유실·시계 어긋남·업체 실패)이 여기 노브로 있습니다.
+  fake-pyannote:
+    logging: *log
+    restart: "${LAB_RESTART:-no}"
+    image: heymoa-lab-fake-pyannote:latest
+    build:
+      context: ./fake-pyannote
+    environment:
+      # 아래 server 의 PYANNOTE_WEBHOOK_SECRET 과 같아야 합니다.
+      WEBHOOK_SECRET: "${PYANNOTE_WEBHOOK_SECRET:-local-pyannote-webhook-secret}"
+      DELAY_SECONDS: "${PYANNOTE_DELAY:-3}"
+      SPEAKERS: "${PYANNOTE_SPEAKERS:-2}"
+      MODE: "${PYANNOTE_MODE:-succeeded}"
+      SKEW_SECONDS: "${PYANNOTE_SKEW:-0}"
+      WEBHOOK_DROP: "${PYANNOTE_DROP:-0}"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:8200/health')\""]
+      interval: 30s
+      start_period: 60s
+      start_interval: 2s
+      timeout: 3s
+      retries: 5
+    mem_limit: 128m
+
+  # 진짜 실시간 전사 업체를 안 부릅니다.
+  #
+  # **이게 없으면 실시간 전사 경로를 한 번도 못 돕니다.** `SONIOX_API_KEY` 가 비면 전사가
+  # 통째로 꺼져서, 회의는 끝까지 돌지만 그 길은 안 지납니다 -- 그래서 이 경로의 실패는
+  # 전부 운영에서 처음 만났습니다(재시도 가능한 오류 셋 · 유휴 타임아웃 · 발화 경계).
+  fake-soniox:
+    logging: *log
+    restart: "${LAB_RESTART:-no}"
+    image: heymoa-lab-fake-soniox:latest
+    build:
+      context: ./fake-soniox
+    environment:
+      # ok | error | close | silent | slow
+      MODE: "${SONIOX_MODE:-ok}"
+      # 서버는 error_code 가 아니라 **error_type** 으로 재시도를 정합니다.
+      # 재시도 대상: request_timeout · max_duration_reached · service_unavailable
+      ERROR_TYPE: "${SONIOX_ERROR_TYPE:-service_unavailable}"
+      FIRST_TOKEN_DELAY_SECONDS: "${SONIOX_FIRST_TOKEN_DELAY:-0}"
+      CHUNKS_PER_TOKEN: "${SONIOX_CHUNKS_PER_TOKEN:-5}"
+      TOKENS_PER_UTTERANCE: "${SONIOX_TOKENS_PER_UTTERANCE:-4}"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:8300/healthz')\""]
+      interval: 30s
+      start_period: 60s
+      start_interval: 2s
+      timeout: 3s
+      retries: 5
+    mem_limit: 128m
+
+  # AWS 를 대신합니다. SQS 만 쓰지만 서비스 87개가 한 통에 들어 있어, SES·Secrets Manager 가
+  # 필요해질 때 컨테이너를 안 늘려도 됩니다.
+  #
+  # 이게 없으면 아웃박스가 큐 URL 을 못 찾아 재시도만 쌓고 **초대 메일이 영영 안 갑니다**
+  # (2026-09-14 실제로 재현: `MessagingOperationFailedException`, retry_count 가 오름).
+  ministack:
+    logging: *log
+    restart: "${LAB_RESTART:-no}"
+    image: ministackorg/ministack:1.5.11
+    # **헬스체크를 안 씁니다.** 이미지가 자기 것을 갖고 있고(`_ministack/health`),
+    # 여기 덮어썼더니 컨테이너에 curl 이 없어서 영원히 unhealthy 였습니다 —
+    # 「기본을 이기려다 기본이 하던 일을 부순」 자리입니다.
+    mem_limit: 384m
+
+  # 큐를 만들고 끝납니다. 앱은 큐를 안 만듭니다 (`queue-not-found-strategy: FAIL`).
+  aws-init:
+    logging: *log
+    # 🔴 **ministack 과 같은 이미지를 씁니다.** 예전에는 `amazon/aws-cli:latest` 였는데
+    #    그게 **고유 677 MB** 로 랩 이미지 전체(3.3 GB)의 20% 였습니다 -- 큐 만드는
+    #    호출 여섯 번을 위해서요. ministack 이미지에 `aws` 가 이미 들어 있습니다
+    #    (2026-09-15 컨테이너 안에서 확인). 이미 받은 것을 다시 씁니다.
+    image: ministackorg/ministack:1.5.11
+    depends_on:
+      ministack:
+        condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: lab
+      AWS_SECRET_ACCESS_KEY: lab
+      AWS_REGION: "${AWS_REGION:-ap-northeast-2}"
+      # 🔴 **큐 이름에 환경을 넣습니다.** MiniStack 은 환경마다 따로라 지금은 안 겹치지만,
+      #    `LAB_SQS_ENDPOINT` 를 진짜 AWS 로 돌리는 순간 **두 환경이 같은 큐**를 봅니다 --
+      #    SQS 는 한 메시지를 한 소비자만 주므로 env-002 가 env-001 의 회의 종료를
+      #    **가져가 버리고**, env-001 에서는 아무 일도 안 일어납니다. 오류도 없습니다.
+      #    격리를 한 겹씩 세다 보니 이 겹이 빠져 있었습니다(L-95).
+      SQS_QUEUE_OUTBOUND: "${SQS_QUEUE_OUTBOUND:-lab-outbound-${LAB_ENV}}"
+      SQS_QUEUE_MEDIA: "${SQS_QUEUE_MEDIA:-lab-media-${LAB_ENV}}"
+    entrypoint: ["/bin/sh", "/init/aws-init.sh"]
+    volumes:
+      - ./aws-init.sh:/init/aws-init.sh:ro
+
+  server:
+    logging: *log
+    restart: "${LAB_RESTART:-no}"
+    # 두 길이 있습니다.
+    #   작업 트리를 보려면  → ./lab up            (여기서 굽습니다)
+    #   특정 SHA 를 보려면  → ./lab set 1 SERVER_IMAGE=<레지스트리>/heymoa-server:<sha>
+    # 🔴 **이름이 같으면 서로의 빌드를 씁니다.** `SERVER_CONTEXT` 로 다른 나무를
+    #    구우면 같은 `heymoa-server:local` 태그를 덮어써서, **다른 슬롯이 그걸
+    #    그대로 집어 듭니다** -- env-002 를 워크트리로 띄웠더니 env-001 까지
+    #    옛 콜백을 열고 있었습니다(L-117). `lab` 이 나무마다 다른 태그를 줍니다.
+    image: "${SERVER_IMAGE:-heymoa-server:local}"
+    build:
+      # 🔴 **굽는 나무를 바꿀 수 있어야 합니다.** 기본은 옆 저장소의 작업 트리인데,
+      #    `git worktree` 로 펴 둔 다른 판을 구워 보고 싶을 때가 있습니다 --
+      #    옛 콜백을 되살린 판이 **실제로 도는지**([L-114](결정사항.md#l-114)) 같은 것.
+      #    작업 트리에 안 넣고 봅니다:
+      #      SERVER_CONTEXT=/tmp/heymoa-server-both ./lab up 1
+      context: "${SERVER_CONTEXT:-../heymoa-server}"
+      dockerfile: deploy/app/Dockerfile
+    # 진짜 키를 넣는 자리. 환경 전체가 같이 씁니다. git 에 안 올라갑니다.
+    #
+    # ⚠️ **순서가 뜻이다.** env_file 은 아래 environment 보다 약하다 — environment 에
+    # 적힌 키는 여기서 못 덮는다. 덮어야 하는 키는 environment 에서 `${...}` 로 뽑아 뒀고,
+    # 그건 `./lab set` 이 환경별 .env 에 써서 덮습니다.
+    env_file:
+      - path: ./secrets.env
+        required: false
+    environment:
+      # local 프로필이라 토큰·암호화 키가 전부 application-local.yml 의 가짜입니다.
+      SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE:-local}"
+      # `application-local.yml` 이 리터럴로 갖고 있는데 **env 가 이깁니다**(완화 바인딩).
+      # ai 와 같은 값이어야 합니다 -- 위의 같은 줄을 보세요.
+      INTERNAL_API_TOKEN: "${LAB_INTERNAL_TOKEN:-lab-internal-${LAB_ENV}}"
+      SERVER_PORT: 8080
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/heymoa
+      SPRING_DATASOURCE_USERNAME: heymoa
+      SPRING_DATASOURCE_PASSWORD: heymoa
+      REDIS_HOST: valkey
+      REDIS_PORT: 6379
+      ANALYSIS_AI_BASE_URL: http://ai:8000
+      ANALYSIS_AI_CALLBACK_BASE_URL: http://server:8080
+
+      # application.yml 이 기본값 없이 요구합니다. 진짜 Google 로그인을 볼 거면 secrets.env 에.
+      OAUTH2_GOOGLE_CLIENT_ID: "${OAUTH2_GOOGLE_CLIENT_ID:-dev-google-client}"
+      OAUTH2_GOOGLE_CLIENT_SECRET: "${OAUTH2_GOOGLE_CLIENT_SECRET:-dev-google-secret}"
+
+      # --- 화자 분리 ---
+      # **가짜가 기본이지만 고정은 아닙니다.** 진짜는 webhook 을 되돌려 치므로 우리 주소가
+      # 인터넷에서 닿아야 합니다 — 터널이 선행조건입니다. README 「진짜를 붙이는 순서」.
+      DIARIZATION_PYANNOTE_BASE_URL: "${PYANNOTE_BASE_URL:-http://fake-pyannote:8200/v1}"
+      # 둘 다 비면 조립을 시작조차 안 합니다 (DiarizationProperties.enabled).
+      PYANNOTE_API_KEY: "${PYANNOTE_API_KEY:-local-pyannote-key}"
+      PYANNOTE_WEBHOOK_SECRET: "${PYANNOTE_WEBHOOK_SECRET:-local-pyannote-webhook-secret}"
+      # 제출 본문의 webhook 이 ${app.api.base-url}/v1/webhooks/pyannote 로 조립됩니다.
+      # 컨테이너 안에서 fake-pyannote 가 되돌아 칠 수 있는 주소여야 합니다.
+      # 🔑 **이 둘이 파생 값 전부를 정합니다** — CORS 허용 출처 · WebSocket 허용 출처 ·
+      #    구글 로그인 복귀 주소 · OAuth2 redirect-uri · 연동 복귀 주소 · pyannote webhook.
+      #    `LAB_ORIGIN` 을 주면 셋이 한 주소로 모입니다(앞단 프록시가 가르는 모양).
+      APP_API_BASE_URL: "${LAB_ORIGIN:-${APP_API_BASE_URL:-http://localhost:${PORT_SERVER}}}"
+      APP_WEB_BASE_URL: "${LAB_ORIGIN:-${APP_WEB_BASE_URL:-http://localhost:${PORT_WEB}}}"
+
+      # 🔴 **포트는 쿠키를 가르지 않습니다.** `localhost:12101` 과 `localhost:12201` 은
+      #    브라우저에게 같은 호스트라, 환경 둘을 한 브라우저로 열면 뒤에 로그인한 쪽이
+      #    앞의 세션을 덮습니다. 이름을 환경마다 갈라 둡니다 — web 에도 같은 값을 줍니다.
+      # 기본값을 박아 두면 `lab set` 이 못 덮습니다 -- `${VAR:-기본}` 이어야 노브가 생깁니다.
+      # 🔒 앞에 `__Host-` 를 붙이면 브라우저가 **`Domain` 있는 쿠키를 거부**합니다 —
+      #    형제 환경이 이 이름으로 우리 호스트에 쿠키를 심는 것을 막습니다.
+      #    조건 셋(`Secure`·`Path=/`·`Domain` 없음)은 이미 맞습니다.
+      AUTH_ACCESS_TOKEN_COOKIE_NAME: "${AUTH_ACCESS_TOKEN_COOKIE_NAME:-access_token_${LAB_ENV}}"
+      AUTH_REFRESH_TOKEN_COOKIE_NAME: "${AUTH_REFRESH_TOKEN_COOKIE_NAME:-refresh_token_${LAB_ENV}}"
+      # 🔴 **박스에서는 비웁니다** (`LAB_COOKIE_DOMAIN=`). 형제 서브도메인은 브라우저에게
+      #    같은 사이트라, `.heymoa.app` 을 주면 랩 쿠키가 **운영으로도 갑니다.**
+      #    비우면 host-only 가 되어 그 환경 주소에만 붙습니다.
+      AUTH_COOKIE_DOMAIN: "${LAB_COOKIE_DOMAIN-localhost}"
+      # `localhost` 는 http 여도 보안 컨텍스트라 Secure 쿠키가 붙습니다. 사설 IP 나
+      # 평문 호스트명으로 열 때만 끕니다.
+      AUTH_COOKIE_SECURE: "${LAB_COOKIE_SECURE:-true}"
+
+      # 🔴 **끕니다.** `SqsMessageListener` 는 `matchIfMissing = true` 라 아무 설정이 없으면
+      #    켜지고, 큐 이름 기본값이 `heymoa-outbound` — **운영 큐입니다.** 아래 AWS 자격이
+      #    붙어 있으면 운영 메시지를 받아 소비하고 지웁니다.
+      # 🔒 **이 한 줄이 진짜 방어입니다.** 여기가 ElasticMQ 를 가리키는 한, 자격증명이
+      #    진짜여도 SQS 호출이 운영으로 못 갑니다 — 큐 이름을 바꾸는 것보다 강합니다.
+      SPRING_CLOUD_AWS_SQS_ENDPOINT: "${LAB_SQS_ENDPOINT:-http://ministack:4566}"
+      # spring-cloud-aws 의 클라이언트만 이걸 씁니다. S3·SES 는 raw SDK 라 기본 체인을
+      # 그대로 봅니다 — 그래서 진짜 S3 를 켜도 서로 안 섞입니다.
+      SPRING_CLOUD_AWS_CREDENTIALS_ACCESS_KEY: "lab"
+      SPRING_CLOUD_AWS_CREDENTIALS_SECRET_KEY: "lab"
+      AWS_SQS_LISTENER_ENABLED: "${AWS_SQS_LISTENER_ENABLED:-true}"
+      # 🔴 **큐 이름에 환경을 넣습니다.** MiniStack 은 환경마다 따로라 지금은 안 겹치지만,
+      #    `LAB_SQS_ENDPOINT` 를 진짜 AWS 로 돌리는 순간 **두 환경이 같은 큐**를 봅니다 --
+      #    SQS 는 한 메시지를 한 소비자만 주므로 env-002 가 env-001 의 회의 종료를
+      #    **가져가 버리고**, env-001 에서는 아무 일도 안 일어납니다. 오류도 없습니다.
+      #    격리를 한 겹씩 세다 보니 이 겹이 빠져 있었습니다(L-95).
+      # 🔴 **큐 이름에 환경을 넣습니다.** MiniStack 은 환경마다 따로라 지금은 안 겹치지만,
+      #    `LAB_SQS_ENDPOINT` 를 진짜 AWS 로 돌리는 순간 **두 환경이 같은 큐**를 봅니다 --
+      #    SQS 는 한 메시지를 **한 소비자만** 주므로 env-002 가 env-001 의 회의 종료를
+      #    가져가 버리고, env-001 에서는 **아무 일도 안 일어납니다.** 오류도 없습니다.
+      SQS_QUEUE_OUTBOUND: "${SQS_QUEUE_OUTBOUND:-lab-outbound-${LAB_ENV}}"
+      SQS_QUEUE_MEDIA: "${SQS_QUEUE_MEDIA:-lab-media-${LAB_ENV}}"
+
+      # --- S3 ---
+      # 🔴 비면 조각 적재를 안 하고, 적재를 안 하면 합칠 것이 없어 **화자 분리가 통째로 안 돕니다.**
+      #    MinIO 로는 못 바꿉니다 — 코드에 endpointOverride 가 없습니다. README §진짜 S3.
+      # 🔴 비면 조각 적재를 안 하고, 그래서 **화자 분리가 통째로 안 돕니다.**
+      #    가짜로 못 바꿉니다 — S3 클라이언트 네 곳 어디에도 `endpointOverride` 가 없어서
+      #    SDK 가 무조건 진짜 AWS 를 봅니다. 그래서 **dev 전용 버킷**을 씁니다.
+      #    켤 때는 자격도 같이 켭니다:
+      #      ./lab set 1 AUDIO_S3_BUCKET=heymoa-audio-dev LAB_AWS_DIR=$HOME/.aws
+      AUDIO_S3_BUCKET: "${AUDIO_S3_BUCKET:-}"
+      # 🟢 **버킷 하나를 환경 여럿이 나눠 씁니다.** 환경마다 폴더가 갈리고, 수명주기 규칙
+      #    하나(7일)가 전부에 걸리며, 환경을 내릴 때 이 접두어만 쓸면 됩니다.
+      AUDIO_S3_KEY_PREFIX: "${AUDIO_S3_KEY_PREFIX:-${LAB_ENV}/}"
+      AWS_REGION: "${AWS_REGION:-ap-northeast-2}"
+      AWS_PROFILE: "${AWS_PROFILE:-heymoa}"
+
+      # 🔴 **키와 주소는 한 쌍입니다.** 서버는 키가 비면 **연결 전에 던집니다**
+      #    (SonioxRealtimeTranscriptionClient: `apiKey.isBlank()`). 그래서 가짜를 띄워 놓고
+      #    키를 비워 두면 **가짜에 영영 안 닿습니다** -- 2026-09-15 에 그 상태를 만들었다가 잡았습니다.
+      #    기본 키는 가짜용 더미입니다. 진짜 키를 넣으면 secrets.env 가 둘 다 덮습니다.
+      SONIOX_API_KEY: "${SONIOX_API_KEY:-lab-fake-soniox-key}"
+      # ⚠️ **이름이 길어야 합니다.** Spring 의 relaxed binding 이름 그대로여야
+      #    `application.yml` 을 **안 고치고** 덮습니다 (`transcription.soniox.endpoint`).
+      #    2026-09-15 에 짧은 이름을 쓰려고 yml 에 `${}` 를 넣었다가 되돌렸습니다 --
+      #    **환경변수는 yml 을 원래 이깁니다. 제품 코드를 고칠 이유가 없었습니다.**
+      TRANSCRIPTION_SONIOX_ENDPOINT: "${SONIOX_ENDPOINT:-ws://fake-soniox:8300/transcribe-websocket}"
+      # SES. 끄면 LoggingInvitationEmailSender 가 대신 로그만 찍습니다 —
+      # 저장소가 이미 갖고 있는 「가짜를 프로퍼티로 갈아끼우는」 선례입니다.
+      INVITATION_EMAIL_ENABLED: "${INVITATION_EMAIL_ENABLED:-false}"
+
+      # --- 내보내기 ---
+      # 기본은 아무것도 안 나갑니다. 실측(2026-09-14): 로그 308 B/s vs 트레이스 21.5 KB/s.
+      # 로그는 한도의 0.006% 라 켜도 되고, 트레이스는 70배라 필요할 때만 켭니다.
+      OTEL_SDK_DISABLED: "${OTEL_SDK_DISABLED:-true}"
+      OTEL_LOGS_EXPORTER: "${OTEL_LOGS_EXPORTER:-none}"
+      OTEL_TRACES_EXPORTER: "${OTEL_TRACES_EXPORTER:-none}"
+      # 🔴 **메트릭은 켜지 마세요.** Grafana 무료 티어가 활성 시리즈 10k 이고 넘으면
+      #    **조용히 버려집니다.** `deployment.environment` 를 가르면 시리즈가 환경 수만큼
+      #    곱해져서, 랩이 운영 대시보드를 빈 화면으로 만듭니다.
+      OTEL_METRICS_EXPORTER: "none"
+      # 없으면 운영 트레이스·로그에 섞입니다. 알림 규칙에 environment 필터가 먼저입니다.
+      OTEL_RESOURCE_ATTRIBUTES: "service.namespace=heymoa,deployment.environment=lab-${LAB_ENV}"
+      OTEL_SERVICE_NAME: "heymoa-server"
+      # agent 가 이미지에 구워져 **무조건 로드됩니다**(`-javaagent` 가 ENTRYPOINT 에 박혀
+      # 있어 JAVA_OPTS 로 못 끕니다). 끄는 것은 `OTEL_SDK_DISABLED` 하나뿐이고, 켤 거면
+      # 엔드포인트가 반드시 있어야 합니다 — 없으면 localhost:4318 로 붙다 실패만 찍습니다.
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
+      # 게이트웨이는 grpc 를 안 받습니다.
+      OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf"
+
+      # 🔴 **`-Xmx1g` 는 `mem_limit: 1200m` 안에서 못 섭니다.** 힙 밖이 실측으로
+      #    **515 MiB 이상**입니다(Xmx256m 으로 내려도 RSS 771 MiB). 힙이 한도까지 차면
+      #    1024+515 = 1539 > 1200 이라 **JVM 이 OutOfMemoryError 를 던지기 전에
+      #    커널이 컨테이너를 죽입니다** — 로그에 아무것도 안 남고 그냥 다시 뜹니다.
+      #    한도에서 힙을 역산하게 둡니다. 한도를 바꾸면 힙이 따라옵니다.
+      JAVA_OPTS: "${JAVA_OPTS:--XX:MaxRAMPercentage=45}"
+    volumes:
+      # 🔴 **기본은 자격을 안 넣습니다.** 넣으면 그 자격이 S3 만이 아니라 SQS·SES·
+      #    Secrets Manager 로도 나갑니다 — 코드가 어디로 부를지를 여기서 못 고릅니다.
+      #    진짜 S3 가 필요할 때만 켭니다:
+      #      ./lab set 1 LAB_AWS_DIR=/Users/나/.aws     (호스트의 SSO 자격을 그대로 빌림)
+      #    compose 는 마운트를 조건부로 못 해서, 기본은 **빈 디렉터리**를 겁니다.
+      #    SSO 토큰이 만료되면 호스트에서 `aws sso login --profile heymoa` 를 다시 합니다.
+      - ${LAB_AWS_DIR:-./.no-aws}:/root/.aws:ro
+      # root overlay 를 쓰면 조립 하나가 API 까지 멈춥니다.
+      - diarization_tmp:/var/tmp/diarization
+    ports:
+      - "${LAB_BIND_ADDR:-127.0.0.1}:${PORT_SERVER}:8080"
+      - "${LAB_BIND_ADDR:-127.0.0.1}:${PORT_ACTUATOR}:8081"
+    # 🔴 **앞단이 호스트를 안 지나게 하려는 별명입니다.** Caddy 를 각 환경 네트워크에
+    #    붙이면 이름이 겹칩니다 -- 모든 환경에 `server` 가 있으니까요. 환경 이름을 붙여
+    #    유일하게 만듭니다(`server-env-001`). 이러면 호스트 포트를 안 내놓고도
+    #    앞단이 닿습니다 -- [L-96](결정사항.md#l-96) 이 남긴 자리입니다.
+    networks:
+      default:
+        aliases: ["server-${LAB_ENV}"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      aws-init:
+        condition: service_completed_successfully
+    healthcheck:
+      # 🔴 8081 이 아니다. actuator 를 별도 포트에 두는 것은 **prod 프로필만**이고
+      #    local 프로필은 8080 에 같이 붙는다 (application-prod.yml 의 management.server.port).
+      #    8081 을 치면 영원히 unhealthy 다 — 2026-09-14 실제 기동에서 밟았다.
+      test: ["CMD-SHELL", "curl -sf http://localhost:8080/actuator/health || exit 1"]
+      # gradle 이미지를 처음 띄우면 기동이 길다. start_period 안에서는 실패해도 안 센다.
+      interval: 30s
+      start_period: 180s
+      start_interval: 3s
+      timeout: 3s
+      retries: 5
+    mem_limit: 1200m
+
+  ai-migrate:
+    logging: *log
+    image: "${AI_IMAGE:-heymoa-ai:local}"
+    build:
+      # server 와 같은 이유 -- 다른 판을 구워 볼 수 있게 (L-115).
+      context: "${AI_CONTEXT:-../heymoa-ai}"
+      dockerfile: infra/Dockerfile
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://heymoa:heymoa@postgres:5432/heymoa_ai
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 256m
+
+  ai:
+    logging: *log
+    restart: "${LAB_RESTART:-no}"
+    image: "${AI_IMAGE:-heymoa-ai:local}"
+    build:
+      context: "${AI_CONTEXT:-../heymoa-ai}"
+      dockerfile: infra/Dockerfile
+    env_file:
+      - path: ./secrets.env
+        required: false
+    environment:
+      APP_ENV: local
+      DATABASE_URL: postgresql+psycopg://heymoa:heymoa@postgres:5432/heymoa_ai
+      VALKEY_URL: redis://valkey:6379/0
+      SERVER_BASE_URL: http://server:8080
+      TRUSTED_CALLBACK_ORIGINS: http://server:8080
+      # 🔴 **환경마다 다릅니다.** 같은 값이면 옆 환경의 server 내부 경로를 그대로
+      #    부릅니다 -- 포트가 열려 있으니까요([L-96](결정사항.md#l-96)).
+      #    일부러 환경끼리 붙여 볼 때는 `LAB_INTERNAL_TOKEN` 을 같게 주면 됩니다.
+      INTERNAL_API_TOKEN: "${LAB_INTERNAL_TOKEN:-lab-internal-${LAB_ENV}}"
+      # 진짜 게이트웨이를 안 부릅니다. 진짜 모델을 보려면 이 둘을 바꿉니다.
+      GATEWAY_BASE_URL: "${GATEWAY_BASE_URL:-http://fake-model:8100/v1}"
+      LLM_API_KEY: "${LLM_API_KEY:-dev-test}"
+      LIVE_CONTEXT_ENABLED: "${LIVE_CONTEXT_ENABLED:-true}"
+      # 🔴 **ai 가 api.linear.app·api.github.com 을 직접 부릅니다.** 진짜 계정을 연결하면
+      #    에이전트가 진짜 이슈를 만들고 되돌릴 수 없습니다. 기본이 꺼짐이라 안 적어도
+      #    안전하지만, **여기 적어 두는 이유는 보이게 하려는 것**입니다.
+      EXTERNAL_WRITES_ENABLED: "${EXTERNAL_WRITES_ENABLED:-false}"
+      # Langfuse 를 안 켭니다. 키가 비면 대조 태스크를 아예 안 띄웁니다 —
+      # `test_추적을_안_켜면_대조_태스크를_안_띄운다` 가 그 자리를 지킵니다. 경고가 안 쌓입니다.
+      # 켜면 Langfuse 의 production 라벨을 진짜로 끌어옵니다 → 남이 프롬프트를 고치면
+      # **어제 띄운 환경의 답이 오늘 바뀝니다.** 프롬프트를 볼 때만 켜세요.
+      LANGFUSE_ENVIRONMENT: "${LAB_ENV}"
+      LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+      OTEL_SDK_DISABLED: "${OTEL_SDK_DISABLED:-true}"
+      OTEL_LOGS_EXPORTER: "${OTEL_LOGS_EXPORTER:-none}"
+      OTEL_TRACES_EXPORTER: "${OTEL_TRACES_EXPORTER:-none}"
+      OTEL_METRICS_EXPORTER: "none"
+      OTEL_RESOURCE_ATTRIBUTES: "service.namespace=heymoa,deployment.environment=lab-${LAB_ENV}"
+      OTEL_SERVICE_NAME: "heymoa-ai"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
+      OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf"
+    ports:
+      - "${LAB_BIND_ADDR:-127.0.0.1}:${PORT_AI}:8000"
+    depends_on:
+      ai-migrate:
+        condition: service_completed_successfully
+      server:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      fake-model:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:8000/health')\""]
+      interval: 30s
+      start_period: 120s
+      start_interval: 2s
+      timeout: 3s
+      retries: 5
+    mem_limit: 600m
+
+  web:
+    logging: *log
+    restart: "${LAB_RESTART:-no}"
+    # **기본으로 안 뜹니다.** `./lab up --web` 일 때만.
+    # 프론트의 운영 런타임은 Vercel 이고 `next dev` 는 그 런타임이 아닙니다. 노트북에서는
+    # 값이 있습니다 — 오프라인으로 돌고 cross-origin 이 운영과 같은 모양으로 유지됩니다.
+    # ⚠️ 환경마다 node_modules 를 따로 깝니다(≈770MB). 여러 벌 띄울 거면 빼세요.
+    profiles: ["web"]
+    image: node:22-slim
+    working_dir: /app
+    command: sh -c "corepack enable && pnpm install --frozen-lockfile && pnpm dev"
+    environment:
+      # `LAB_ORIGIN` 이 있으면 같은 출처입니다 — 브라우저가 상대 경로로 부르고 앞단이
+      # 가릅니다. 그러면 CORS·쿠키 조합·WebSocket Origin 이 **한꺼번에** 사라집니다.
+      # 🔴 **반드시 여기서 정합니다.** `heymoa-web/.env.local` 이 개발자 노트북에서
+      #    `NEXT_PUBLIC_API_MOCKING=enabled` 를 켜 두는데, 그 파일이 볼륨으로 같이 올라옵니다.
+      #    안 정해 두면 랩의 web 이 **MSW 목을 보고 돕니다** -- 프론트가 이 환경의 server 를
+      #    아예 안 부르고, `proxy.ts` 의 SSR 갱신 경로도 통째로 건너뜁니다.
+      #    화면은 멀쩡해 보이는데 **아무것도 안 맞물린 상태**입니다 (2026-09-15 실측).
+      NEXT_PUBLIC_API_MOCKING: "${WEB_API_MOCKING:-disabled}"
+      NEXT_PUBLIC_API_SAME_ORIGIN: "${LAB_SAME_ORIGIN:-false}"
+      NEXT_PUBLIC_API_BASE_URL: "${LAB_ORIGIN:-http://localhost:${PORT_SERVER}}"
+      # SSR·proxy 는 상대 경로를 못 씁니다(Node fetch 는 절대 URL 만 받습니다).
+      # 런타임 값이라 빌드에 안 박히고, 컨테이너 이름으로 프록시를 한 번 덜 지납니다.
+      API_ORIGIN: "http://server:8080"
+      # server 와 **같은 값이어야** 합니다. 다르면 web 이 남의 쿠키를 지웁니다.
+      NEXT_PUBLIC_ACCESS_TOKEN_COOKIE_NAME: "${AUTH_ACCESS_TOKEN_COOKIE_NAME:-access_token_${LAB_ENV}}"
+      NEXT_PUBLIC_REFRESH_TOKEN_COOKIE_NAME: "${AUTH_REFRESH_TOKEN_COOKIE_NAME:-refresh_token_${LAB_ENV}}"
+      # 🔴 **`:-` 가 아니라 `-` 입니다.** 한 글자 차이로 갈립니다 --
+      #    `:-` 는 **빈 값을 「안 정한 것」으로 보고 localhost 를 넣습니다.**
+      #    박스에서는 RUNBOOK B-2 가 `LAB_COOKIE_DOMAIN=` (빈 값)을 시킵니다(host-only).
+      #    그때 server 는 `''`, web 은 `localhost` 가 되어 **위 주석이 금지한 상태**가 됩니다.
+      #    2026-09-15 실측으로 잡았습니다.
+      NEXT_PUBLIC_AUTH_COOKIE_DOMAIN: "${LAB_COOKIE_DOMAIN-localhost}"
+      # **빈 자리를 남기지 않습니다.** web 이 읽는 키 여덟 중 이것만 안 정해져 있었습니다.
+      # 지금은 어느 `.env*` 도 이걸 안 쓰지만 그 파일들은 **git 밖이라 기계마다 다릅니다** --
+      # 누가 넣으면 분석 스크립트가 랩에서 살아납니다. 명시해서 그 길을 닫습니다(L-45).
+      VERCEL_ENV: ""
+    volumes:
+      - ../heymoa-web:/app
+      # 호스트의 node_modules(macOS 바이너리)가 컨테이너(리눅스)를 덮지 않게 가립니다.
+      - web_node_modules:/app/node_modules
+    ports:
+      - "${LAB_BIND_ADDR:-127.0.0.1}:${PORT_WEB}:3000"
+    # 🔴 **앞단이 호스트를 안 지나게 하려는 별명입니다.** Caddy 를 각 환경 네트워크에
+    #    붙이면 이름이 겹칩니다 -- 모든 환경에 `web` 가 있으니까요. 환경 이름을 붙여
+    #    유일하게 만듭니다(`web-env-001`). 이러면 호스트 포트를 안 내놓고도
+    #    앞단이 닿습니다 -- [L-96](결정사항.md#l-96) 이 남긴 자리입니다.
+    networks:
+      default:
+        aliases: ["web-${LAB_ENV}"]
+    depends_on:
+      server:
+        condition: service_healthy
+    mem_limit: 2g
+
+volumes:
+  postgres_data:
+  diarization_tmp:
+  web_node_modules:

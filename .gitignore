@@ -1,0 +1,24 @@
+# 환경마다의 상태. lab 이 만듭니다.
+envs/
+
+# 진짜 키. 절대 올리지 않습니다.
+secrets.env
+.env
+.env.secrets
+
+# 프로바이더 바이너리(700MB+)와 상태. 코드만 올립니다.
+**/.terraform/
+**/.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+terraform.tfstate.d/
+*.tfplan
+
+# 누가 무엇을 했나. 기계마다 다릅니다.
+audit.jsonl
+audit.jsonl.1
+proxy/Caddyfile
+
+# 관제 화면의 의존. 150 MB 고 `npm install` 이 다시 만듭니다.
+ui/node_modules/
+__pycache__/

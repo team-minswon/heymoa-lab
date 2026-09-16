@@ -1,0 +1,39 @@
+server · 없으면 안 뜸	ACCESS_TOKEN_SECRET
+server · 없으면 안 뜸	INTEGRATION_OAUTH_STATE_KEY
+server · 없으면 안 뜸	INTEGRATION_TOKEN_ENCRYPTION_KEY
+server · 없으면 안 뜸	INTEGRATION_TOKEN_ENCRYPTION_SALT
+server · 없으면 안 뜸	INTERNAL_API_TOKEN
+server · 없으면 안 뜸	OAUTH2_GITHUB_CLIENT_ID
+server · 없으면 안 뜸	OAUTH2_GITHUB_CLIENT_SECRET
+server · 없으면 안 뜸	OAUTH2_GOOGLE_CLIENT_ID
+server · 없으면 안 뜸	OAUTH2_GOOGLE_CLIENT_SECRET
+server · 없으면 안 뜸	OAUTH2_LINEAR_CLIENT_ID
+server · 없으면 안 뜸	OAUTH2_LINEAR_CLIENT_SECRET
+server · 없으면 안 뜸	REFRESH_TOKEN_HASH_SECRET
+server · prod 에서 더	ANALYSIS_AI_BASE_URL
+server · prod 에서 더	ANALYSIS_AI_CALLBACK_BASE_URL
+server · prod 에서 더	DB_HOST
+server · prod 에서 더	DB_NAME
+server · prod 에서 더	DB_PASSWORD
+server · prod 에서 더	DB_PORT
+server · prod 에서 더	DB_USERNAME
+server · prod 에서 더	REDIS_HOST
+server · prod 에서 더	REDIS_PASSWORD
+ai · 없어도 뜨지만 개발값	DATABASE_URL
+ai · 없어도 뜨지만 개발값	GATEWAY_BASE_URL
+ai · 없어도 뜨지만 개발값	INTERNAL_API_TOKEN
+ai · 없어도 뜨지만 개발값	LANGFUSE_PUBLIC_KEY
+ai · 없어도 뜨지만 개발값	LANGFUSE_SECRET_KEY
+ai · 없어도 뜨지만 개발값	LLM_API_KEY
+ai · 없어도 뜨지만 개발값	SERVER_BASE_URL
+ai · 없어도 뜨지만 개발값	TRUSTED_CALLBACK_ORIGINS
+ai · 없어도 뜨지만 개발값	VALKEY_PASSWORD
+ai · 없어도 뜨지만 개발값	VALKEY_URL
+web · 빌드에 박힘 (다시 빌드해야 바뀜)	NEXT_PUBLIC_ACCESS_TOKEN_COOKIE_NAME
+web · 빌드에 박힘 (다시 빌드해야 바뀜)	NEXT_PUBLIC_API_BASE_URL
+web · 빌드에 박힘 (다시 빌드해야 바뀜)	NEXT_PUBLIC_API_MOCKING
+web · 빌드에 박힘 (다시 빌드해야 바뀜)	NEXT_PUBLIC_API_SAME_ORIGIN
+web · 빌드에 박힘 (다시 빌드해야 바뀜)	NEXT_PUBLIC_AUTH_COOKIE_DOMAIN
+web · 빌드에 박힘 (다시 빌드해야 바뀜)	NEXT_PUBLIC_REFRESH_TOKEN_COOKIE_NAME
+web · 런타임 (다시 띄우면 바뀜)	API_ORIGIN
+web · 런타임 (다시 띄우면 바뀜)	VERCEL_ENV

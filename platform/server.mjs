@@ -1,0 +1,550 @@
+#!/usr/bin/env node
+/**
+ * heymoa-lab 관제 — 랩을 브라우저에서 보고 만지는 자리.
+ *
+ * **의존이 없습니다.** node 내장 모듈만 씁니다 (`node:http`·`node:child_process`).
+ * 이 상자에 이미 node 가 있어야 하는 이유(web)가 있고, 그 위에 npm 트리를 얹지 않습니다 —
+ * 이 서비스가 하는 일의 전부는 `./lab` 을 대신 불러 주고 그 출력을 흘려보내는 것입니다.
+ *
+ * **상태를 따로 안 들고 있습니다.** 무엇이 떠 있나는 도커가 정본이고, 환경별 노브는
+ * `envs/env-00N/.env` 가 정본입니다. 여기서 DB 를 두면 그 둘과 어긋날 자리만 생깁니다.
+ * 남기는 것은 **누가 무엇을 했나** 하나뿐이고 그것만 JSONL 로 덧붙입니다.
+ *
+ * 기본은 **루프백에만 붙습니다.** 이 화면은 환경을 띄우고 내리고 로그를 읽으므로 공개하면
+ * 안 됩니다. SSM 포트 포워딩으로 봅니다 — 그러면 비밀번호를 만들 일도, 흘릴 일도 없습니다.
+ *   aws ssm start-session --target <instance> \
+ *     --document-name AWS-StartPortForwardingSession \
+ *     --parameters '{"portNumber":["7070"],"localPortNumber":["7070"]}'
+ */
+import { createServer } from "node:http";
+import { spawn } from "node:child_process";
+import { appendFile, readFile, stat, rename } from "node:fs/promises";
+import { statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { dirname, extname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { randomUUID } from "node:crypto";
+import { request as httpRequest } from "node:http";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = join(HERE, "..");
+const LAB = join(ROOT, "lab");
+const ENVS = join(ROOT, "envs");
+const AUDIT = join(ROOT, "audit.jsonl");
+
+const PORT = Number(process.env.LAB_PORT ?? 7070);
+const BIND = process.env.LAB_BIND ?? "127.0.0.1";
+const PUBLIC_SUFFIX = process.env.LAB_DOMAIN ?? "";   // 예: lab.heymoa.app
+const MAX_SLOT = 9;
+
+// ── 들어오는 값은 전부 의심한다 ──────────────────────────────────────────────
+// 셸을 아예 안 지납니다 -- `spawn` 에 배열로 넘기므로 값에 `;` 가 있어도 인자 하나입니다.
+// 그래도 슬롯과 키는 여기서 한 번 더 거릅니다. 거르는 자리가 하나여야 빠뜨리지 않습니다.
+/** 뜨는 순서. 화면이 이 순서로 서면 멈춘 자리가 바로 보입니다. */
+/** 한 번 돌고 끝나는 것들. `exited (0)` 이 성공입니다. */
+// `minio-init` 이 있었는데 **그런 서비스가 없습니다** -- MinIO 는 되돌린 안입니다(L-13).
+// 없는 것을 적어 두면 다음 사람이 있다고 믿습니다.
+const ONE_SHOT = ["aws-init", "ai-migrate"];
+// compose 의 `profiles:` 로 가려진 것. **안 떠 있는 게 정상**입니다.
+const OPTIONAL = ["web"];
+
+// ⚠️ **여기에 없는 서비스는 순서가 안 정해집니다.** compose 에 서비스를 더하면
+//    이 줄도 같이 고칩니다 -- `fake-soniox` 를 더하고 여기를 빠뜨렸습니다(2026-09-15).
+const ORDER = ["postgres", "valkey", "ministack", "aws-init", "fake-model", "fake-pyannote",
+  "fake-soniox", "ai-migrate", "server", "ai", "web"];
+
+const isSlot = (v) => /^[1-9]$/.test(String(v)) && Number(v) <= MAX_SLOT;
+const isKey = (v) => /^[A-Z][A-Z0-9_]{0,63}$/.test(String(v));
+const isValue = (v) => typeof v === "string" && v.length <= 512 && !/[\r\n]/.test(v);
+/** 쉘 인자로 나가는 이름이라 **목록으로 막습니다.** 다만 그 목록을 **손으로 안 적습니다** —
+ *  `fake-soniox` 하나를 더하면서 관제의 `ORDER`·로그 탭·이 목록 **셋이 어긋났습니다**
+ *  (2026-09-15). compose 가 정본이니 거기서 읽습니다.
+ *
+ *  YAML 파서를 들이지 않습니다([L-05](../결정사항.md#l-05) 의 의존 0) — `services:` 블록의
+ *  **두 칸 들여쓴 키**만 뽑습니다. 이 파일은 우리가 쓰는 것이라 모양이 흔들리지 않습니다.
+ *  못 읽으면 **빈 목록**입니다: 아무것도 못 고르게 되지, 아무거나 통과시키지 않습니다. */
+function composeServices() {
+  try {
+    const text = readFileSync(join(ROOT, "compose.yml"), "utf8");
+    const body = text.split(/^services:\s*$/m)[1] ?? "";
+    const upTo = body.split(/^[a-z]/m)[0];          // 다음 최상위 키(`volumes:` 등) 앞까지
+    return new Set([...upTo.matchAll(/^ {2}([a-z][a-z0-9_-]*):\s*$/gm)].map((m) => m[1]));
+  } catch {
+    return new Set();
+  }
+}
+const SERVICES = composeServices();
+const isService = (v) => SERVICES.has(v);
+
+/** `lab set` 이 못 바꾸는 것들. lab 쪽에도 같은 방어가 있지만 여기서 먼저 거절합니다. */
+// 🔴 **열거하지 않습니다. `lab` 과 같은 규칙을 씁니다** (`lab`: `PORT_*|LAB_ENV) die`).
+//    예전에는 일곱을 적어 뒀는데 포트가 아홉으로 늘면서 `PORT_AWS`·`PORT_SONIOX` 가
+//    **뚫려 있었습니다** — 화면에서 `PORT_SONIOX=12101`(옆 서비스의 포트)이 통과했습니다.
+//    `lab` 이 잡아서 피해는 없었지만, **반쪽 방어가 완전한 척하는 것**이 더 나쁩니다
+//    (2026-09-15). 열거는 늘어나는 것을 못 따라갑니다.
+const isReserved = (k) => k === "LAB_ENV" || /^PORT_/.test(k);
+
+// ── 감사 기록 ───────────────────────────────────────────────────────────────
+// **누가**는 앞단이 알려줄 때만 압니다. 루프백으로 보면 `local` 입니다.
+// 되돌릴 수 없는 일(내리기)이 여기 안 남으면 나중에 아무도 이유를 못 찾습니다.
+// **자라는 것을 막습니다.** 박스는 오래 떠 있고 기록은 append 만 합니다 --
+// 회전이 없으면 파일이 한없이 커지고, 아래 `/api/audit` 이 **매 요청마다 통째로 읽어서**
+// 조용히 느려집니다. 한 세대만 남깁니다(`audit.jsonl.1`) -- 랩 기록이라 영구 보관이
+// 아니라 **「방금 누가 뭘 내렸나」**를 보는 것이 목적입니다.
+const AUDIT_MAX = 2 * 1024 * 1024;   // 약 1만 줄
+
+// 🔴 **못 남기면 말해야 합니다.** 예전에는 세 군데를 다 삼켰습니다 — 디스크가 차거나
+//    권한이 바뀌면 **기록이 조용히 멈춥니다.** [L-08](../결정사항.md#l-08) 이 이 파일을 만든 이유가
+//    「되돌릴 수 없는 일이 여기 안 남으면 나중에 아무도 이유를 못 찾는다」인데,
+//    그 파일이 안 써지는 것을 아무도 모르면 목적이 통째로 사라집니다(2026-09-15).
+//    쓰기는 여전히 **앱을 안 죽입니다** — 대신 화면에 답니다.
+let auditErr = null;
+
+async function audit(entry) {
+  const line = JSON.stringify({ at: new Date().toISOString(), ...entry });
+  try {
+    const size = await stat(AUDIT).then((s) => s.size).catch(() => 0);
+    if (size + line.length > AUDIT_MAX) await rename(AUDIT, AUDIT + ".1");
+    await appendFile(AUDIT, line + "\n", "utf8");
+    auditErr = null;
+  } catch (e) {
+    auditErr = e?.code ?? String(e?.message ?? e);
+  }
+}
+
+// 회전 직후에는 현재 파일이 짧습니다. 200줄을 채울 때까지만 이전 세대를 이어 붙입니다.
+async function auditTail(n) {
+  const parse = (raw) => raw.trim().split("\n").filter(Boolean)
+    .map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  let rows = parse(await readFile(AUDIT, "utf8").catch(() => ""));
+  if (rows.length < n) {
+    rows = parse(await readFile(AUDIT + ".1", "utf8").catch(() => "")).concat(rows);
+  }
+  return rows.slice(-n).reverse();
+}
+// ── 누가 들어왔나 ──────────────────────────────────────────────────────────
+// 🔴 **이 화면은 버튼 하나로 남의 환경을 내립니다.** 루프백에 묶여 있는 동안에는
+//    「이 노트북 앞에 앉은 사람」이 곧 신원이라 인증이 필요 없었습니다([L-07]).
+//    박스에 올려 밖에서 쓰는 순간 그 전제가 사라지는데, **사라진 것이 안 보입니다** --
+//    `LAB_BIND=0.0.0.0` 한 줄이면 조용히 전원에게 열립니다.
+//    그래서 **묶는 주소와 신원을 한 곳에 묶어** 둡니다. 루프백이 아니면 신원을
+//    요구하고, 없으면 **한 줄도 안 돌려줍니다.** 환경 목록만으로도 어떤 PR 을 누가
+//    보고 있는지가 드러납니다.
+const LOOPBACK = /^(127\.|::1$|localhost$)/;
+// Cloudflare Access 가 붙여 주는 헤더. 앞단을 바꾸면 이 이름만 바꿉니다.
+const ID_HEADER = (process.env.LAB_IDENTITY_HEADER ?? "cf-access-authenticated-user-email").toLowerCase();
+const NEEDS_ID = !LOOPBACK.test(BIND);
+
+const actorOf = (req) =>
+  req.headers[ID_HEADER] ?? req.headers["x-forwarded-user"] ?? req.headers["x-lab-actor"] ?? "local";
+
+// ── lab 을 부른다 ───────────────────────────────────────────────────────────
+const jobs = new Map();   // id -> { args, lines[], done, code, listeners:Set }
+
+// 🔴 **한 환경에 한 작업.** 잠금이 없었더니 `up` 둘과 `restart` 둘을 동시에 던졌을 때
+//    서로 밟아서 **컨테이너가 중복으로 생기고** server 가 `created` 에서 멈췄습니다
+//    (2026-09-15 실측: 11개짜리 환경이 14개로, 4/14 실행). 화면에서 버튼을 두 번
+//    누르기만 해도 납니다. 도커가 정본이라도 **같은 것을 둘이 고치면 정본이 흔들립니다.**
+//    환경을 안 가리는 작업(`ls` 등)은 여기 안 옵니다 -- 슬롯이 없으면 안 잠급니다.
+const busySlot = new Map();   // slot -> jobId
+
+function runLab(args, meta = {}) {
+  const id = randomUUID().slice(0, 8);
+  const job = { id, args, at: Date.now(), lines: [], done: false, code: null, listeners: new Set(), ...meta };
+  jobs.set(id, job);
+
+  if (meta.slot !== undefined) busySlot.set(String(meta.slot), id);
+  const child = spawn(LAB, args, { cwd: ROOT, env: { ...process.env, NO_COLOR: "1" } });
+  const push = (chunk, stream) => {
+    for (const line of chunk.toString().split("\n")) {
+      if (!line) continue;
+      const row = { stream, text: line };
+      job.lines.push(row);
+      // 무한정 쌓으면 긴 빌드 하나가 메모리를 먹습니다. 최근 것만 들고 있습니다.
+      if (job.lines.length > 2000) job.lines.splice(0, job.lines.length - 2000);
+      for (const send of job.listeners) send("line", row);
+    }
+  };
+  child.stdout.on("data", (c) => push(c, "out"));
+  child.stderr.on("data", (c) => push(c, "err"));
+  child.on("close", async (code) => {
+    job.done = true;
+    if (meta.slot !== undefined && busySlot.get(String(meta.slot)) === id) busySlot.delete(String(meta.slot));
+    job.code = code;
+    for (const send of job.listeners) send("done", { code });
+    await audit({ actor: meta.actor ?? "local", action: args[0], args: args.slice(1), exit: code });
+  });
+
+  // 오래된 job 을 흘려보냅니다. 창을 닫아도 기록은 audit.jsonl 에 남습니다.
+  setTimeout(() => jobs.delete(id), 30 * 60_000).unref?.();
+  return job;
+}
+
+/** 결과를 기다려야 하는 조회용. 출력이 작을 때만 씁니다. */
+function labOut(args) {
+  return new Promise((resolve) => {
+    const child = spawn(LAB, args, { cwd: ROOT, env: { ...process.env, NO_COLOR: "1" } });
+    let out = "";
+    child.stdout.on("data", (c) => (out += c));
+    child.stderr.on("data", (c) => (out += c));
+    child.on("close", (code) => resolve({ code, out }));
+  });
+}
+
+// ── 지금 상태 ───────────────────────────────────────────────────────────────
+// 도커에게 묻습니다. 우리가 기억한 것을 돌려주면 실제와 갈라집니다.
+function dockerJson(args) {
+  return new Promise((resolve) => {
+    const child = spawn("docker", args);
+    let out = "";
+    child.stdout.on("data", (c) => (out += c));
+    child.on("close", () => {
+      const rows = [];
+      for (const line of out.split("\n")) {
+        if (!line.trim()) continue;
+        try { rows.push(JSON.parse(line)); } catch { /* 형식이 바뀌면 조용히 건너뛴다 */ }
+      }
+      resolve(rows);
+    });
+    child.on("error", () => resolve([]));
+  });
+}
+
+/**
+ * **컨테이너가 healthy 인 것과 앱이 답하는 것은 다릅니다.**
+ *
+ * 도커의 healthy 는 컨테이너 **안에서** 부른 결과입니다. 밖에서 못 닿는 경우가 따로 있어요 —
+ * 포트 매핑이 틀렸거나, 앞단이 엉뚱한 포트를 보거나, 기동은 끝났는데 포트가 아직 안 열렸거나.
+ * 그래서 관제는 **밖에서 한 번 더** 찔러 봅니다. 사람이 브라우저로 여는 길과 같은 길입니다.
+ */
+function probe(port, path, timeoutMs = 1500) {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const req = httpRequest(
+      { host: "127.0.0.1", port, path, method: "GET", timeout: timeoutMs },
+      (res) => {
+        res.resume();
+        resolve({ ok: res.statusCode >= 200 && res.statusCode < 400, status: res.statusCode, ms: Date.now() - started });
+      },
+    );
+    // `error` 와 `timeout` 을 둘 다 답니다. timeout 만 달면 연결 거부가 영원히 안 끝납니다.
+    req.on("timeout", () => { req.destroy(); resolve({ ok: false, status: null, ms: timeoutMs, why: "응답 없음" }); });
+    req.on("error", (e) => resolve({ ok: false, status: null, ms: Date.now() - started, why: e.code ?? "붙지 못함" }));
+    req.end();
+  });
+}
+
+function readEnvFile(slot) {
+  const f = join(ENVS, `env-${String(slot).padStart(3, "0")}`, ".env");
+  if (!existsSync(f)) return null;
+  const knobs = {}, ports = {};
+  for (const line of readFileSync(f, "utf8").split("\n")) {
+    const m = /^([A-Z][A-Z0-9_]*)=(.*)$/.exec(line.trim());
+    if (!m) continue;
+    if (m[1].startsWith("PORT_")) ports[m[1].slice(5).toLowerCase()] = Number(m[2]);
+    else if (m[1] !== "LAB_ENV") knobs[m[1]] = m[2];
+  }
+  return { ports, knobs };
+}
+
+/** `.env` 가 컨테이너보다 새것인가. 못 재면 `false` -- **모르면 경고하지 않습니다.**
+ *  거짓 경고는 진짜 경고를 안 보게 만듭니다.
+ *
+ *  🔴 **이것이 아는 것은 시각뿐입니다.** 「값이 다르다」가 아니라 「파일이 더 새것이다」입니다.
+ *     노브를 바꿨다 **되돌리면** 파일은 새것인데 도는 값은 같습니다 -- compose 가
+ *     「바뀐 게 없다」며 재생성을 안 하니까요(2026-09-15 실측).
+ *     그래서 화면 문구도 **시각만** 말합니다. 아는 것보다 세게 말하지 않습니다.
+ *
+ *     값까지 대조하려면 compose 변수(`PYANNOTE_MODE`)와 컨테이너 변수(`MODE`) 사이의
+ *     **이름 대응**이 있어야 합니다 -- 그건 `compose.yml` 만 압니다. 필요해지면 그때. */
+function staleKnobs(slot, services) {
+  const f = join(ENVS, `env-${String(slot).padStart(3, "0")}`, ".env");
+  let envAt;
+  try { envAt = statSync(f).mtimeMs; } catch { return false; }
+  // `2026-09-15 03:58:39 +0900 KST` -- 끝의 이름표를 떼야 Date 가 받습니다.
+  const times = services
+    .map((s) => Date.parse(String(s.createdAt ?? "").replace(/\s+[A-Z]{2,5}$/, "")))
+    .filter((t) => Number.isFinite(t));
+  if (!times.length) return false;
+  // ⚠️ **도커는 초 단위, 파일은 밀리초 단위입니다.** 같은 초에 일어나면
+  //    `04:02:16.124 > 04:02:16.000` 이라 **영원히 「안 실림」**이 됩니다 --
+  //    첫 판이 그랬고, 재기동해도 경고가 안 사라졌습니다(2026-09-15).
+  //    거짓 경고는 진짜 경고를 안 보게 만듭니다. 1초를 봐줍니다.
+  return envAt > Math.max(...times) + 1000;
+}
+
+//: 컨테이너가 **언제부터 떠 있나**. `docker ps` 의 `Status` 는 「Up 25 minutes」라
+//  사람이 읽는 말이지 시각이 아닙니다 -- 화면에서 초 단위로 세려면 실제 시각이 필요합니다.
+//  🔴 컨테이너마다 `inspect` 를 부르면 폴링마다 열 번입니다. **한 번에 다 묻습니다.**
+async function startedAt(ids) {
+  if (!ids.length) return new Map();
+  const out = await new Promise((resolve) => {
+    const child = spawn("docker", ["inspect", "--format", "{{.Id}} {{.State.StartedAt}}", ...ids]);
+    let buf = "";
+    child.stdout.on("data", (c) => (buf += c));
+    child.on("close", () => resolve(buf));
+    child.on("error", () => resolve(""));
+  });
+  return new Map(out.split("\n").filter(Boolean).map((l) => {
+    const [id, at] = l.split(" ");
+    return [id, at];
+  }));
+}
+
+async function snapshot() {
+  const ps = await dockerJson(["ps", "-a", "--format", "{{json .}}"]);
+  const stats = await dockerJson(["stats", "--no-stream", "--format", "{{json .}}"]);
+  const memByName = new Map(stats.map((s) => [s.Name, s.MemUsage]));
+  const startedById = await startedAt(ps.map((c) => c.ID).filter(Boolean));
+
+  const slots = [];
+  for (let n = 1; n <= MAX_SLOT; n++) {
+    const dir = join(ENVS, `env-${String(n).padStart(3, "0")}`);
+    if (!existsSync(dir)) continue;
+    const project = `heymoa-env-${String(n).padStart(3, "0")}`;
+    const file = readEnvFile(n);
+    const services = ps
+      .filter((c) => (c.Labels ?? "").includes(`com.docker.compose.project=${project}`))
+      .map((c) => ({
+        name: (c.Labels ?? "").match(/com\.docker\.compose\.service=([^,]+)/)?.[1] ?? c.Names,
+        state: c.State,
+        status: c.Status,
+        createdAt: c.CreatedAt ?? null,
+        health: /\((healthy|unhealthy|starting)\)/.exec(c.Status ?? "")?.[1] ?? null,
+        // **한 번 돌고 끝나는 것들입니다.** 0 으로 끝난 것이 정상인데 `exited` 만 보면
+        // 실패로 읽힙니다 — 화면이 멀쩡한 환경을 「멈춤」이라고 말하게 됩니다.
+        oneShot: ONE_SHOT.includes((c.Labels ?? "").match(/com\.docker\.compose\.service=([^,]+)/)?.[1] ?? ""),
+        optional: OPTIONAL.includes((c.Labels ?? "").match(/com\.docker\.compose\.service=([^,]+)/)?.[1] ?? ""),
+        exitCode: /Exited \((\d+)\)/.exec(c.Status ?? "")?.[1] ?? null,
+        mem: memByName.get(c.Names) ?? null,
+        // 🔴 **`docker ps` 의 ID 는 짧고 `inspect` 의 Id 는 깁니다.** 그대로 맞추면
+        //    하나도 안 걸립니다 -- 앞에서부터 같은지로 봅니다.
+        startedAt: [...startedById].find(([id]) => id.startsWith(c.ID))?.[1] ?? null,
+      }))
+      // **의존 순서로 세웁니다.** 가나다순이면 `ai` 가 맨 위에 오는데, 실제로는 제일
+      // 마지막에 뜹니다 — 뜨는 순서대로 보여야 "어디서 멈췄나"가 눈에 들어옵니다.
+      .sort((a, b) => (ORDER.indexOf(a.name) + 99) % 99 - (ORDER.indexOf(b.name) + 99) % 99);
+
+    // 밖에서 실제로 닿는지. 컨테이너가 돌 때만 찔러 봅니다 — 내려간 환경을 찌르면
+    // 매 폴링마다 1.5초씩 기다리게 됩니다.
+    const anyRunning = services.some((x) => x.state === "running");
+    const reach = anyRunning && file?.ports
+      ? {
+          server: await probe(file.ports.server, "/actuator/health"),
+          ai: await probe(file.ports.ai, "/health"),
+        }
+      : null;
+
+    slots.push({
+      slot: n,
+      reach,
+      name: `env-${String(n).padStart(3, "0")}`,
+      host: PUBLIC_SUFFIX ? `env-${String(n).padStart(3, "0")}.${PUBLIC_SUFFIX}` : null,
+      ports: file?.ports ?? {},
+      knobs: file?.knobs ?? {},
+      // 🔴 **노브 칸은 「적은 것」입니다. 「도는 것」이 아닙니다.**
+      //    바꾸고 다시 안 띄우면 화면은 새 값을, 컨테이너는 옛 값을 들고 있습니다 --
+      //    2026-09-15 실측: 화면 `failed` · 컨테이너 `succeeded`, **아무 표시도 없었습니다.**
+      //    값마다 대조하려면 컨테이너를 다 뒤져야 해서(4초마다) 대신 **시각**을 봅니다:
+      //    `.env` 가 컨테이너 생성보다 새것이면 아직 안 실린 것입니다.
+      //    `restart` 가 컨테이너를 재생성하므로 그때 갱신됩니다.
+      stale: staleKnobs(n, services),
+      services,
+      running: services.filter((s) => s.state === "running").length,
+      total: services.length,
+    });
+  }
+
+  const sets = existsSync(join(ROOT, "sets"))
+    ? readdirSync(join(ROOT, "sets")).filter((f) => f.endsWith(".env")).map((f) => f.slice(0, -4))
+    : [];
+  return { slots, sets, maxSlot: MAX_SLOT, domain: PUBLIC_SUFFIX || null, auditErr };
+}
+
+// ── HTTP ────────────────────────────────────────────────────────────────────
+const json = (res, code, body) => {
+  res.writeHead(code, { "content-type": "application/json; charset=utf-8" });
+  res.end(JSON.stringify(body));
+};
+
+function sse(res) {
+  res.writeHead(200, {
+    "content-type": "text/event-stream; charset=utf-8",
+    "cache-control": "no-cache",
+    connection: "keep-alive",
+    "x-accel-buffering": "no",
+  });
+  return (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+}
+
+async function body(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const c of req) {
+    size += c.length;
+    if (size > 64 * 1024) throw new Error("too large");
+    chunks.push(c);
+  }
+  if (!chunks.length) return {};
+  return JSON.parse(Buffer.concat(chunks).toString());
+}
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url, "http://lab");
+  const p = url.pathname;
+  const actor = actorOf(req);
+
+  // 신원이 필요한데 없으면 **아무것도 안 보여줍니다.** 화면도 상태도 이름이 없으면
+  // 안 줍니다 -- 환경 목록만으로도 어떤 PR 을 누가 보고 있는지가 드러납니다.
+  if (NEEDS_ID && actor === "local") {
+    res.writeHead(403, { "content-type": "text/plain; charset=utf-8" });
+    res.end(`앞단이 신원을 안 실었습니다 (${ID_HEADER}).\n` +
+            "이 주소는 Cloudflare Access 뒤에 있어야 합니다.\n");
+    return;
+  }
+
+  try {
+    // 관제 화면은 `ui/` 에서 **맥에서 빌드해** `dist/` 로 떨어집니다.
+    // 🔴 **박스에는 번들러도 node_modules 도 안 갑니다** — 정적 파일만 갑니다.
+    //    L-30 이 막은 것은 「박스에 빌드 도구를 두는 것」이지 빌드 자체가 아닙니다.
+    //    문서(`docs.html`)는 한 장짜리라 그대로 둡니다 — 빌드할 것이 없습니다.
+    const STATIC = {
+      "/": ["dist/index.html", "text/html; charset=utf-8"],
+      "/index.html": ["dist/index.html", "text/html; charset=utf-8"],
+      "/docs": ["docs.html", "text/html; charset=utf-8"],
+      "/shell.css": ["shell.css", "text/css; charset=utf-8"],
+    };
+    const TYPES = { ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+      ".map": "application/json; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
+    if (STATIC[p] || p.startsWith("/assets/")) {
+      const [file, type] = STATIC[p]
+        // `/assets/` 밑은 이름에 해시가 박혀 있습니다. **`..` 를 막습니다** —
+        // 경로를 그대로 이어 붙이면 `/assets/../../etc/passwd` 가 열립니다.
+        ?? [`dist${p.replace(/\.\.+/g, ".")}`, TYPES[extname(p)] ?? "application/octet-stream"];
+      let body;
+      try { body = await readFile(join(HERE, file)); }
+      catch {
+        // 🔴 **빌드를 안 했으면 그렇다고 말합니다.** 예전이라면 404 평문 「없습니다」가
+        //    떠서 「관제가 죽었나」로 읽혔습니다 — 무엇을 하면 되는지를 적습니다.
+        res.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
+        return res.end(`관제 화면이 아직 안 구워졌습니다 (${file}).\n\n` +
+          `  cd ${HERE}/../ui && npm install && npm run build\n`);
+      }
+      // 해시가 붙은 것만 캐시합니다. 개발 중에 index.html 이 물리면 「왜 안 바뀌지」로
+      // 한참 헤맵니다.
+      res.writeHead(200, { "content-type": type,
+        "cache-control": p.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-store" });
+      return res.end(body);
+    }
+
+    if (p === "/api/state") return json(res, 200, await snapshot());
+
+    if (p === "/api/audit") return json(res, 200, await auditTail(200));
+
+    let m;
+    // ⚠️ **화면의 버튼과 이 목록이 같아야 합니다.** `smoke` 가 빠져 있어서
+    //    「연기」 버튼이 **한 번도 동작한 적이 없었습니다**(2026-09-15).
+    //    `reset` 은 일부러 없습니다 — 데이터를 지우는 것이라 화면에 버튼도 없습니다.
+    if ((m = /^\/api\/env\/([1-9])\/(up|down|restart|set|doctor|safety|smoke)$/.exec(p)) && req.method === "POST") {
+      const slot = m[1], action = m[2];
+      if (!isSlot(slot)) return json(res, 400, { error: "환경 번호가 1..9 가 아닙니다" });
+      const b = await body(req);
+
+      let args;
+      if (action === "up") {
+        args = ["up", slot];
+        if (b.web === true) args.push("--web");
+        if (b.noBuild === true) args.push("--no-build");
+        // 🔴 **조용히 버리지 않습니다.** 예전에는 규칙에 안 맞으면 `--from` 을 그냥 빼고
+        //    **평범한 환경을 띄웠습니다** -- 사람은 세트를 시켰는데 다른 것이 뜨고,
+        //    작업은 성공으로 끝납니다(2026-09-15). 시킨 것과 다른 일을 하려면 말해야 합니다.
+        if (b.from !== undefined) {
+          if (typeof b.from !== "string" || !/^[\w가-힣-]{1,64}$/.test(b.from) || b.from === "..")
+            return json(res, 400, { error: "그런 이름의 세트는 없습니다" });
+          args.push("--from", b.from);
+        }
+      } else if (action === "set") {
+        // 노브 하나가 **키 하나**라는 법이 없습니다. 관측은 `OTEL_SDK_DISABLED` 를
+        // 같이 안 바꾸면 **아무 일도 안 납니다** -- 화면에 죽은 노브가 둘 있었습니다
+        // (2026-09-15). `lab set` 은 원래 여럿을 받으니 여기만 열어 줍니다.
+        const pairs = b.sets && typeof b.sets === "object" ? Object.entries(b.sets)
+                    : [[b.key, b.value]];
+        if (!pairs.length || pairs.length > 8) return json(res, 400, { error: "바꿀 것이 없거나 너무 많습니다" });
+        for (const [k, v] of pairs) {
+          if (!isKey(k) || !isValue(v)) return json(res, 400, { error: "키나 값이 규칙에 안 맞습니다" });
+          if (isReserved(k)) return json(res, 400, { error: `${k} 는 lab 이 계산합니다` });
+        }
+        args = ["set", slot, ...pairs.map(([k, v]) => `${k}=${v}`)];
+      } else if (action === "restart") {
+        args = ["restart", slot];
+        if (b.service !== undefined) {
+          if (!isService(b.service)) return json(res, 400, { error: "모르는 서비스입니다" });
+          args.push(b.service);
+        }
+      } else {
+        args = [action, slot];
+      }
+
+      // 겹치면 **거절합니다.** 큐에 쌓지 않습니다 -- 기다리게 하면 왜 안 도는지가 안 보입니다.
+      const holder = busySlot.get(String(slot));
+      if (holder && !jobs.get(holder)?.done) {
+        return json(res, 409, { error: `env-00${slot} 에 아직 도는 작업이 있습니다`, jobId: holder });
+      }
+      const job = runLab(args, { actor, slot: Number(slot) });
+      return json(res, 202, { jobId: job.id });
+    }
+
+    if ((m = /^\/api\/job\/([0-9a-f]{8})\/stream$/.exec(p))) {
+      const job = jobs.get(m[1]);
+      if (!job) return json(res, 404, { error: "그 작업이 없습니다 (30분이 지났거나 서버가 다시 떴습니다)" });
+      const send = sse(res);
+      send("meta", { args: job.args });
+      for (const line of job.lines) send("line", line);
+      if (job.done) { send("done", { code: job.code }); return res.end(); }
+      job.listeners.add(send);
+      req.on("close", () => job.listeners.delete(send));
+      return;
+    }
+
+    if ((m = /^\/api\/env\/([1-9])\/logs$/.exec(p))) {
+      const slot = m[1];
+      const service = url.searchParams.get("service");
+      if (service && !isService(service)) return json(res, 400, { error: "모르는 서비스입니다" });
+      const project = `heymoa-env-${String(slot).padStart(3, "0")}`;
+      const args = ["compose", "-p", project, "--env-file",
+        join(ENVS, `env-${String(slot).padStart(3, "0")}`, ".env"),
+        "-f", join(ROOT, "compose.yml"), "logs", "--tail", "300", "-f"];
+      if (service) args.push(service);
+
+      const send = sse(res);
+      const child = spawn("docker", args, { cwd: ROOT });
+      const push = (c) => { for (const t of c.toString().split("\n")) if (t) send("line", { text: t }); };
+      child.stdout.on("data", push);
+      child.stderr.on("data", push);
+      // **자식을 반드시 죽입니다.** 안 죽이면 창을 닫을 때마다 `logs -f` 가 하나씩 남습니다.
+      req.on("close", () => child.kill("SIGTERM"));
+      child.on("close", () => res.end());
+      return;
+    }
+
+    if (p === "/api/ports" && url.searchParams.has("slot")) {
+      const slot = url.searchParams.get("slot");
+      if (!isSlot(slot)) return json(res, 400, { error: "환경 번호" });
+      return json(res, 200, await labOut(["ports", slot]));
+    }
+
+    res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }).end("없습니다");
+  } catch (e) {
+    json(res, 500, { error: String(e?.message ?? e) });
+  }
+});
+
+server.listen(PORT, BIND, () => {
+  console.log(`heymoa-lab 관제 → http://${BIND}:${PORT}`);
+  // 🔴 예전엔 「확인하세요」라고 **부탁만** 했습니다. 부탁은 안 지켜집니다 --
+  //    이제 신원이 없으면 403 입니다. 무엇을 요구하는지 여기서 말해 둡니다.
+  if (NEEDS_ID) {
+    console.warn(`⚠ 루프백이 아닙니다. 모든 요청에 \`${ID_HEADER}\` 를 요구합니다 --`);
+    console.warn("  앞단(Cloudflare Access)이 안 실어 주면 화면이 403 만 나옵니다.");
+  }
+});

@@ -1,0 +1,809 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>heymoa-lab · 환경</title>
+<link rel="stylesheet" href="/shell.css">
+<style>
+/* ── 이 페이지만 쓰는 것 ─────────────────────────────────────────────────────
+ * 계기판입니다. 규칙 셋으로 갑니다.
+ *   ① **상태는 크게, 수치는 작게.** 「괜찮나」를 먼저 답하고 「얼마나」는 다음입니다.
+ *   ② **숫자는 눈으로 먼저.** 칸마다 계량기를 깔아 읽기 전에 보이게 합니다.
+ *   ③ **바뀐 것은 말해 준다.** 4초마다 다시 그리는데 조용히 바뀌면 안 읽힙니다.
+ */
+
+/* ── 맨 위 요약 ──────────────────────────────────────────────────────────── */
+.sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 1px; background: var(--line); border: 1px solid var(--line);
+  border-radius: var(--r-md); overflow: hidden; margin: 0 0 var(--s4) }
+.sum > div { background: var(--surface); padding: var(--s3) var(--s4) }
+.sum dt { font-size: var(--t-xs); letter-spacing: .1em; text-transform: uppercase;
+  color: var(--ink-3); margin: 0 0 3px; font-weight: 700 }
+.sum dd { margin: 0; font-family: var(--mono); font-size: 20px; font-weight: 650;
+  font-variant-numeric: tabular-nums; line-height: 1.15; letter-spacing: -.02em }
+.sum dd small { font-size: var(--t-sm); color: var(--ink-3); font-weight: 400; letter-spacing: 0 }
+.sum dd.warn { color: var(--busy) } .sum dd.bad { color: var(--fail) }
+.sum .sub { font-size: var(--t-xs); color: var(--ink-3); font-family: var(--mono); margin-top: 4px }
+.sum .wide { grid-column: span 2 }
+/* 🔴 좁으면 칸이 둘뿐이라 **span 2 가 빈 칸을 남깁니다** — 앞의 셋이 2+1 로 차고
+   넷째가 두 칸을 찾아 다음 줄로 내려가면서 오른쪽에 구멍이 생겼습니다(375px 확인).
+   좁을 땐 안 펼칩니다. 막대는 한 칸 폭에서도 읽힙니다. */
+@media (max-width: 560px) { .sum .wide { grid-column: auto } }
+
+/* 램 띠 — 요약 안에 들어가 맥락을 갖습니다. 예전엔 페이지 맨 위에 혼자 있었습니다. */
+.mem-bar { height: 8px; display: flex; gap: 1px; border-radius: 99px;
+  overflow: hidden; background: var(--sunk); margin: 8px 0 0 }
+.mem-seg { transition: width .5s cubic-bezier(.4,0,.2,1) }
+.mem-legend { display: flex; flex-wrap: wrap; gap: 2px var(--s3); margin-top: 6px;
+  font-size: var(--t-xs); font-family: var(--mono); color: var(--ink-3) }
+.mem-legend i { width: 7px; height: 7px; border-radius: 2px; display: inline-block; margin-right: 5px }
+
+/* ── 환경 카드 ───────────────────────────────────────────────────────────── */
+.env { background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--r-md); box-shadow: var(--shadow); overflow: hidden;
+  margin: 0 0 var(--s3) }
+.env.is-fail { border-color: color-mix(in srgb, var(--fail) 42%, var(--line)) }
+.env.is-busy { border-color: color-mix(in srgb, var(--busy) 38%, var(--line)) }
+
+.env-hd { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3);
+  padding: var(--s3) var(--s4) }
+.env-title { font-family: var(--mono); font-size: 17px; font-weight: 700; letter-spacing: -.02em }
+.env-up { font-family: var(--mono); font-size: var(--t-xs); color: var(--ink-3);
+  font-variant-numeric: tabular-nums }
+.env-url { font-family: var(--mono); font-size: var(--t-sm); color: var(--ink-2) }
+.env-url:hover { color: var(--run) }
+.acts { display: flex; gap: var(--s1); margin-left: auto; flex-wrap: wrap }
+
+/* 진행 띠는 카드 **맨 위 테두리 자리**에 둡니다 — 어느 카드가 일하는지 한눈에 */
+.env > .bar { border-radius: 0; height: 3px }
+
+/* ── 서비스 격자 ─────────────────────────────────────────────────────────── */
+.svcs { display: grid; grid-template-columns: repeat(auto-fill, minmax(214px, 1fr));
+  gap: 1px; background: var(--line-2); border-top: 1px solid var(--line-2) }
+.svc { background: var(--surface); padding: 9px var(--s3);
+  display: grid; grid-template-columns: 9px minmax(0,1fr) auto; align-items: center;
+  gap: var(--s2); min-width: 0 }
+.svc i { width: 8px; height: 8px; border-radius: 50%; background: var(--idle);
+  transition: background .3s }
+/* `nowrap` 만 있고 `overflow` 가 없으면 **긴 이름이 값 위에 그려집니다** --
+   `fake-pyannote`·`fake-soniox` 가 그랬습니다 (2026-09-15 화면에서 확인).
+   이름은 잘리고, 값은 자기 폭을 지킵니다. */
+.svc .nm { font-family: var(--mono); font-size: var(--t-md); font-weight: 500;
+  min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.svc .st { font-family: var(--mono); font-size: var(--t-xs); color: var(--ink-3);
+  white-space: nowrap; font-variant-numeric: tabular-nums; text-align: right }
+.svc .st b { font-weight: 650; color: var(--ink-2) }
+.svc.run i  { background: var(--run) }
+.svc.busy i { background: var(--busy); animation: pulse 1.1s ease-in-out infinite }
+.svc.fail i { background: var(--fail) }
+.svc.fail   { background: var(--fail-w) }
+.svc.fail .nm { color: var(--fail) }
+.svc.done   { opacity: .5 }
+.svc.done i { background: transparent; border: 1px solid var(--ink-3) }
+/* 정점이 한도에 붙은 것. 빨강이 아니라 **주의**입니다 — 아직 안 죽었습니다 */
+.svc.tight .st b { color: var(--busy) }
+
+/* ── 밖에서 닿나 ─────────────────────────────────────────────────────────── */
+.reach { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); align-items: center;
+  padding: var(--s2) var(--s4); border-top: 1px solid var(--line-2);
+  font-family: var(--mono); font-size: var(--t-sm); color: var(--ink-3) }
+.reach .lbl { font-family: var(--sans); font-size: var(--t-xs); letter-spacing: .1em;
+  text-transform: uppercase; font-weight: 700 }
+.reach .ok { color: var(--run); font-weight: 650 }
+.reach .no { color: var(--fail); font-weight: 650 }
+/* ⚠️ `em` 에 이미 「안내 상자」 꼴이 걸려 있습니다(호박색 바탕 + 12/16 여백).
+   그대로 쓰면 **누를 수 있는 것처럼** 보입니다 — 이건 단추가 아니라 **단서**입니다.
+   조용하되 안 묻히게: 바탕은 빼고 색만 남깁니다. */
+.reach .note { font-style: normal; background: none; border: 0; padding: 0; margin-left: 5px;
+  color: var(--busy); font-size: var(--t-xs); opacity: .85 }
+
+/* ── 노브 ────────────────────────────────────────────────────────────────── */
+.knobs { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center;
+  padding: var(--s3) var(--s4); border-top: 1px solid var(--line-2);
+  background: color-mix(in srgb, var(--surface-2) 45%, transparent) }
+.knob { display: flex; align-items: center; gap: 6px; background: var(--surface);
+  border: 1px solid var(--line); border-radius: var(--r-sm); padding: 3px 5px 3px 9px }
+/* 🔴 **기본값이 아닌 것만 눈에 띄어야 합니다.** 다섯이 전부 같은 모양이면
+   「무엇을 만졌더라」를 매번 다시 읽어야 합니다. 만진 것만 테두리를 세웁니다. */
+.knob.set { border-color: color-mix(in srgb, var(--alt) 55%, var(--line));
+  background: color-mix(in srgb, var(--alt) 8%, var(--surface)) }
+.knob.set label { color: var(--alt) }
+.knob label { color: var(--ink-3); font-family: var(--mono); font-size: var(--t-xs) }
+.knob select { font: inherit; font-size: var(--t-sm); font-family: var(--mono);
+  background: transparent; color: var(--ink); border: 0; cursor: pointer;
+  border-bottom: 1px dashed var(--line); padding: 1px 2px }
+.knob select:focus-visible { outline: 2px solid var(--run); outline-offset: 1px }
+
+.hint { padding: var(--s2) var(--s4); font-size: var(--t-sm); color: var(--busy);
+  border-top: 1px solid var(--line-2) }
+.hint code { background: var(--surface-2); padding: 1px 5px; border-radius: 2px }
+.hint.warn { color: var(--busy) }
+
+/* 오래된 값임을 **눈에 보이게**. 숫자만 보면 늘 그럴듯합니다. */
+.brand #fresh { margin-left: var(--s2) }
+.stale { color: var(--fail); font-weight: 600 }
+
+/* ── 로그 서랍 ────────────────────────────────────────────────────────────── */
+#drawer { position: fixed; inset: auto 0 0 0; height: min(58vh, 480px);
+  background: var(--surface); border-top: 1px solid var(--line);
+  display: none; flex-direction: column; z-index: 40; box-shadow: var(--shadow-lift);
+  animation: slideup .26s cubic-bezier(.2,.7,.3,1) }
+@keyframes slideup { from { transform: translateY(100%) } }
+@media (prefers-reduced-motion: reduce) { #drawer { animation: none } }
+#drawer.on { display: flex }
+#drawer .hd { display: flex; align-items: center; gap: var(--s2);
+  padding: var(--s2) var(--s4); border-bottom: 1px solid var(--line) }
+#drawer .hd b { font-family: var(--mono); font-size: var(--t-md) }
+.tabs { display: flex; gap: 2px; overflow-x: auto }
+.tab { font: inherit; font-family: var(--mono); font-size: var(--t-sm); cursor: pointer;
+  background: transparent; border: 1px solid transparent; border-radius: var(--r-sm);
+  padding: 3px 9px; color: var(--ink-3) }
+.tab:hover { color: var(--ink) }
+.tab.on { background: var(--surface-2); border-color: var(--line); color: var(--ink) }
+#log { flex: 1; overflow: auto; margin: 0; padding: var(--s3) var(--s4);
+  background: var(--sunk); font-family: var(--mono); font-size: 11.5px;
+  line-height: 1.7; white-space: pre-wrap; word-break: break-all }
+#log .err { color: var(--fail) }
+#log .warn { color: var(--busy) }
+#log .meta { color: var(--ink-3) }
+
+details.audit summary { cursor: pointer; padding: var(--s3) var(--s4);
+  font-weight: 600; color: var(--ink-2) }
+.audit table { font-family: var(--mono); font-size: var(--t-sm) }
+.audit td.ok { color: var(--run) } .audit td.no { color: var(--fail) }
+
+/* 🔴 서랍은 `fixed` 라 **본문 위에 얹힙니다.** 페이지가 길면 마지막 카드가
+   그 밑에 깔려서 안 보입니다 -- 열려 있는 동안만 아래를 비워 둡니다. */
+body.drawer .page { padding-bottom: calc(min(58vh, 480px) + var(--s5)) }
+
+@media (max-width: 640px) {
+  .sum dd { font-size: 17px }
+  .env-hd { padding: var(--s3) }
+  .acts { margin-left: 0; width: 100% }
+}
+
+/* 🔴 **`alert`·`confirm`·`prompt` 를 안 씁니다.** 이 화면을 품는 창(데스크톱 앱의
+   브라우저 칸, iframe, 자동화 도구)은 그것들을 **보여주지 않고 즉시 되돌립니다** --
+   `confirm` 은 1ms 만에 `false`, `prompt` 는 `null` 입니다(2026-09-15 실측).
+   그래서 「새 환경」과 「내리기」는 **누를 때마다 아무 일도 안 났고 아무 말도 없었습니다.**
+   `alert` 로 내던 오류도 같이 사라져서 왜 안 되는지도 안 보였습니다.
+   `<dialog>` 는 그냥 DOM 이라 품는 창이 못 막습니다 -- 포커스 가두기·esc·backdrop 도 공짜입니다. */
+#ask { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface);
+  color: var(--ink); padding: 0; max-width: 460px; width: calc(100% - var(--s5));
+  box-shadow: 0 24px 60px rgb(0 0 0 / .35) }
+#ask::backdrop { background: rgb(0 0 0 / .5) }
+#ask .hd { padding: var(--s4) var(--s4) 0; font-weight: 650; font-size: var(--t-lg) }
+#ask .bd { padding: var(--s3) var(--s4); color: var(--ink-2); font-size: var(--t-sm);
+  white-space: pre-wrap; line-height: 1.55; max-height: 50vh; overflow-y: auto }
+#ask .bd b { color: var(--ink); font-weight: 600 }
+#ask .ft { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2);
+  padding: var(--s3) var(--s4); border-top: 1px solid var(--line-2); background: var(--sunk) }
+@media (max-width: 460px) { #ask .ft { flex-direction: column-reverse } #ask .ft .btn { width: 100% } }
+</style>
+
+<nav class="nav">
+  <span class="brand">heymoa-lab <small id="where">관제</small>
+    <small id="fresh" class="faint" title="마지막으로 관제에 물어본 때">아직 못 물어봤습니다</small></span>
+  <div class="nav-links">
+    <a href="/" aria-current="page">환경</a>
+    <a href="/docs">문서</a>
+  </div>
+  <div class="spacer"></div>
+  <button class="btn btn-sm btn-ghost" id="refresh" title="다시 읽기">↻</button>
+  <button class="btn btn-sm btn-primary" id="new">＋ 새 환경</button>
+</nav>
+
+<div class="page">
+  <dl class="sum" id="sum">
+    <!-- 🔴 **첫 화면이 빈 화면이었습니다.** 도커에 묻고 나서야 그릴 게 생기는데
+         그동안 아무것도 없어서 「환경이 없나?」로 읽혔습니다. 뼈대를 먼저 둡니다. -->
+    <div><dt>환경</dt><dd class="sk">·</dd></div>
+    <div><dt>컨테이너</dt><dd class="sk">·</dd></div>
+    <div><dt>밖에서</dt><dd class="sk">·</dd></div>
+    <div class="wide"><dt>램</dt><dd class="sk">·</dd></div>
+  </dl>
+
+  <div id="auditerr" class="note bad" hidden style="margin-bottom:var(--s3)"></div>
+  <div id="envs">
+    <div class="env"><div class="env-hd">
+      <span class="env-title sk">env-000</span><span class="pill sk">·········</span>
+    </div><div class="svcs">
+      <div class="svc"><i></i><span class="nm sk">········</span><span class="st sk">····</span></div><div class="svc"><i></i><span class="nm sk">········</span><span class="st sk">····</span></div><div class="svc"><i></i><span class="nm sk">········</span><span class="st sk">····</span></div><div class="svc"><i></i><span class="nm sk">········</span><span class="st sk">····</span></div><div class="svc"><i></i><span class="nm sk">········</span><span class="st sk">····</span></div><div class="svc"><i></i><span class="nm sk">········</span><span class="st sk">····</span></div>
+    </div></div>
+  </div>
+
+  <details class="card audit" style="margin-top:var(--s5)">
+    <summary>운영 기록 <span id="lastact" class="faint" style="font-family:var(--mono);font-size:var(--t-sm);font-weight:400"></span></summary>
+    <div class="scroll" style="border:0;border-top:1px solid var(--line-2);border-radius:0">
+      <table><tbody id="audit"></tbody></table>
+    </div>
+  </details>
+</div>
+
+<div id="drawer">
+  <div class="hd">
+    <b id="dtitle">로그</b>
+    <div class="tabs" id="dtabs"></div>
+    <div class="spacer"></div>
+    <button class="btn btn-sm btn-ghost" id="dclose">닫기 <kbd>esc</kbd></button>
+  </div>
+  <pre id="log"></pre>
+</div>
+
+<dialog id="ask">
+  <div class="hd"></div>
+  <div class="bd"></div>
+  <div class="ft"></div>
+</dialog>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const MEM_TOTAL = Number(new URLSearchParams(location.search).get("mem") ?? 4096);
+// 🔴 **정점으로 셉니다.** 1344 였는데 그건 `docker stats` 의 **지금 쓰는 양**이었습니다.
+//    `memory.peak` 으로 재니 1796 입니다(L-84). **컨테이너는 정점에서 죽습니다** --
+//    현재값으로 세면 화면이 「한 벌 더 들어갑니다」라고 해 놓고 **기동에서 터집니다.**
+//    화면에 같은 수가 셋(1344 · 1403 · 지금값) 있었습니다. 하나로 맞췄습니다.
+const ENV_MiB = 1796;   // 2026-09-15 memory.peak 실측 (전 스택, web 제외)
+let state = { slots: [], sets: [], domain: null, maxSlot: 9 };
+let stream = null, streamSlot = null;
+/** 지금 무슨 일이 도는 슬롯. 카드 꼭대기의 **흐르는 띠**가 이걸 봅니다 --
+ *  몇 분 걸리는 일(`up`·`restart`)에 화면이 가만히 있으면 멈춘 줄 압니다. */
+const jobs = new Set();
+/** 처음 보는 슬롯만 **들어오는 동작**을 줍니다. 매번 주면 4초마다 화면이 들썩입니다. */
+const seen = new Set();
+
+/** 노브는 자유 입력이 아니라 고른 값입니다 — 오타 하나가 환경을 조용히 죽입니다. */
+const KNOBS = [
+  { key: "PYANNOTE_MODE",         label: "화자분리",   opts: ["succeeded", "failed", "status_only"] },
+  { key: "PYANNOTE_DROP",         label: "웹훅유실",   opts: ["0", "1"] },
+  { key: "PYANNOTE_SKEW",         label: "시계차",     opts: ["0", "299", "1200"] },
+  { key: "SONIOX_MODE",           label: "실시간전사", opts: ["ok", "error", "close", "silent"] },
+  { key: "LOG_LEVEL",             label: "로그",       opts: ["INFO", "DEBUG", "WARNING"] },
+  // 🔴 **exporter 만 바꾸면 아무 일도 안 납니다.** `OTEL_SDK_DISABLED` 가 기본 `true` 라
+  //    끈 채로 「otlp」 를 골라도 조용히 아무것도 안 나갑니다 — 화면에 **죽은 노브가 둘**
+  //    있었습니다(2026-09-15). 한 노브가 세 키를 같이 씁니다.
+  //    메트릭은 여기 없습니다: compose 에 `none` 이 박혀 있고, 그건 [L-16] 이 일부러 그런 것입니다.
+  { key: "관측", label: "관측", opts: ["꺼짐", "로그", "로그+트레이스"],
+    sets: {
+      "꺼짐":        { OTEL_SDK_DISABLED: "true",  OTEL_LOGS_EXPORTER: "none", OTEL_TRACES_EXPORTER: "none" },
+      "로그":        { OTEL_SDK_DISABLED: "false", OTEL_LOGS_EXPORTER: "otlp", OTEL_TRACES_EXPORTER: "none" },
+      "로그+트레이스": { OTEL_SDK_DISABLED: "false", OTEL_LOGS_EXPORTER: "otlp", OTEL_TRACES_EXPORTER: "otlp" },
+    },
+    // 지금 값이 무엇인지 되읽는 법. 셋을 보고 하나로 접습니다.
+    read: (k) => k.OTEL_SDK_DISABLED === "false"
+      ? (k.OTEL_TRACES_EXPORTER === "otlp" ? "로그+트레이스" : "로그") : "꺼짐",
+  },
+];
+
+//: `123MiB / 512MiB` → 24. 한도를 못 읽으면 0 입니다 -- **모르는 것을 위험으로도,
+//  안전으로도 답하지 않습니다.** 0 은 「표시 안 함」이지 「괜찮음」이 아닙니다.
+const memPct = (s) => {
+  const m = /^([\d.]+)\s*([KMG]i?B)\s*\/\s*([\d.]+)\s*([KMG]i?B)/i.exec(s ?? "");
+  if (!m) return 0;
+  const to = (v, u) => u.toUpperCase().startsWith("G") ? v * 1024
+    : u.toUpperCase().startsWith("K") ? v / 1024 : v;
+  const lim = to(parseFloat(m[3]), m[4]);
+  return lim ? to(parseFloat(m[1]), m[2]) * 100 / lim : 0;
+};
+
+const memMiB = (s) => {
+  const m = /^([\d.]+)\s*([KMG]i?B)/i.exec(s ?? "");
+  if (!m) return 0;
+  const v = parseFloat(m[1]), u = m[2].toUpperCase();
+  return u.startsWith("G") ? v * 1024 : u.startsWith("K") ? v / 1024 : v;
+};
+
+/** `982.6MiB / 1.172GiB` → `{used: 982, limit: 1200}`.
+ *  🔴 **단위를 섞어 보여 주면 못 견줍니다.** 한 줄은 MiB, 다음 줄은 GiB 라
+ *  어느 쪽이 큰지 눈으로 안 잡혔습니다. 한 단위로 맞춥니다. */
+function memPair(str) {
+  const m = /^([\d.]+)\s*([KMG]i?B)\s*\/\s*([\d.]+)\s*([KMG]i?B)/i.exec(str ?? "");
+  if (!m) return null;
+  const to = (v, u) => u.toUpperCase().startsWith("G") ? v * 1024
+    : u.toUpperCase().startsWith("K") ? v / 1024 : v;
+  return { used: Math.round(to(parseFloat(m[1]), m[2])), limit: Math.round(to(parseFloat(m[3]), m[4])) };
+}
+
+/** 얼마나 떠 있었나. **초는 1분 미만일 때만** 보여 줍니다 — 그 뒤로는 소음입니다. */
+function fmtUptime(iso) {
+  if (!iso) return "";
+  const sec = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
+  if (!Number.isFinite(sec) || sec < 0) return "";
+  if (sec < 60) return `${sec}초`;
+  const m = Math.floor(sec / 60), h = Math.floor(m / 60), d = Math.floor(h / 24);
+  if (d >= 1) return `${d}일 ${h % 24}시간`;
+  if (h >= 1) return `${h}시간 ${m % 60}분`;
+  return `${m}분`;
+}
+
+/** 이 환경이 **언제부터** 서 있나 = 도는 것 중 제일 오래된 것.
+ *  제일 늦게 뜬 것을 쓰면 `restart` 한 번에 uptime 이 0 이 됩니다 -- 환경은 안 내렸는데요. */
+const envUptime = (e) => e.services
+  .filter((s) => s.state === "running" && s.startedAt)
+  .map((s) => s.startedAt).sort()[0] ?? null;
+
+/** 🔴 **4초마다 다시 그리는데 조용히 바뀝니다.** 무엇이 달라졌는지 안 보이면
+ *  화면을 계속 쳐다봐도 모릅니다. 값에 이름표(`data-v`)를 달아 두고
+ *  이전 판과 다른 칸만 잠깐 밝힙니다 -- 첫 그림에서는 **안 밝힙니다**(전부 새것이라). */
+const prevVals = new Map();
+function flashChanged(root) {
+  const first = prevVals.size === 0;
+  for (const el of root.querySelectorAll("[data-v]")) {
+    const k = el.dataset.v, now = el.textContent;
+    if (!first && prevVals.has(k) && prevVals.get(k) !== now) el.classList.add("changed");
+    prevVals.set(k, now);
+  }
+}
+
+/** 한 번 돌고 끝난 것(`exited 0`)은 실패가 아닙니다 — 마이그레이션과 큐 준비가 그것입니다. */
+/** 🔴 **일부러 안 띄운 것도 실패가 아닙니다.** `web` 은 `profiles: ["web"]` 이라
+ *  `--web` 일 때만 뜹니다. 한 번 띄웠다 내리면 `exited` 로 남는데, 그걸 실패로 세면
+ *  **환경 전체가 「멈춤」**이 됩니다 — 돌고 있는데요 (2026-09-15 화면에서 확인).
+ *  같은 화면의 위쪽 막대는 초록이라 **스스로 모순된 상태**였습니다. */
+const failed = (s) => s.health === "unhealthy"
+  || (s.state === "exited" && !(s.oneShot && s.exitCode === "0") && !s.optional);
+const done   = (s) => s.oneShot && s.state === "exited" && s.exitCode === "0";
+
+function envState(e) {
+  if (!e.total) return "idle";
+  if (e.services.some(failed)) return "fail";
+  if (e.services.some((s) => s.health === "starting" || s.state === "created")) return "busy";
+  // **셈에서 빼는 것 둘**: 한 번 돌고 끝난 것, 그리고 일부러 안 띄운 것.
+  // `failed()` 에서만 빼면 「멈춤」은 면해도 **「뜨는 중」에 영원히 머뭅니다** —
+  // 내려 둔 web 이 영영 `running` 이 안 되니까요 (2026-09-15 화면에서 확인).
+  const counted = e.services.filter((s) => !done(s) && !(s.optional && s.state !== "running"));
+  return counted.length > 0 && counted.every((s) => s.state === "running") ? "run" : "busy";
+}
+const LABEL = { run: "돌고 있음", busy: "뜨는 중", fail: "멈춤", idle: "내려감" };
+
+/** 맨 위 요약. **「괜찮나」를 네 칸으로 먼저 답합니다** — 그 뒤에 카드를 봅니다.
+ *  예전엔 초록 막대 하나가 페이지 꼭대기에 맥락 없이 떠 있었습니다. */
+function drawSummary() {
+  const colors = ["--run", "--alt", "--busy", "--fail"];
+  let used = 0, bars = "", legend = "";
+  state.slots.forEach((e, i) => {
+    const mb = e.services.reduce((a, s) => a + memMiB(s.mem), 0);
+    if (mb <= 0) return;
+    used += mb;
+    const c = `var(${colors[i % colors.length]})`;
+    bars += `<div class="mem-seg" style="width:${((mb / MEM_TOTAL) * 100).toFixed(1)}%;background:${c}"></div>`;
+    legend += `<span><i style="background:${c}"></i>${e.name} <b data-v="mem-${e.slot}">${Math.round(mb)}</b> MiB</span>`;
+  });
+  const free = MEM_TOTAL - used;
+  const more = Math.max(0, Math.floor((free - 450) / ENV_MiB));
+
+  const up = state.slots.filter((e) => envState(e) === "run").length;
+  const bad = state.slots.filter((e) => envState(e) === "fail").length;
+  const busy = state.slots.filter((e) => envState(e) === "busy").length;
+  // 한 번 돌고 끝난 것과 일부러 안 띄운 것은 **분모에서 뺍니다** — 안 그러면
+  // 멀쩡한 환경이 영원히 `8/11` 로 보입니다.
+  const counted = state.slots.flatMap((e) => e.services.filter((x) => !done(x) && !(x.optional && x.state !== "running")));
+  const running = counted.filter((x) => x.state === "running").length;
+
+  // 밖에서 닿는지 — 카드마다 흩어져 있던 것을 **한 수로** 모읍니다.
+  const probes = state.slots.flatMap((e) => e.reach ? [e.reach.server, e.reach.ai] : []).filter(Boolean);
+  const okProbes = probes.filter((r) => r.ok).length;
+
+  $("#sum").innerHTML = `
+    <div><dt>환경</dt>
+      <dd data-v="s-env">${state.slots.length}<small> / ${state.maxSlot}벌</small></dd>
+      <div class="sub">${up ? `도는 중 ${up}` : "도는 것 없음"}${busy ? ` · 뜨는 중 ${busy}` : ""}${bad ? ` · 멈춤 ${bad}` : ""}</div></div>
+    <div><dt>컨테이너</dt>
+      <dd class="${running < counted.length ? "warn" : ""}" data-v="s-ctr">${running}<small> / ${counted.length}</small></dd>
+      <div class="sub">한 번짜리·미기동 제외</div></div>
+    <div><dt>밖에서</dt>
+      <dd class="${probes.length && okProbes < probes.length ? "bad" : ""}" data-v="s-reach">${probes.length ? `${okProbes}/${probes.length}` : "—"}</dd>
+      <div class="sub">${probes.length ? "밖에서 찔러 본 결과" : "도는 환경이 없습니다"}</div></div>
+    <div class="wide"><dt>램</dt>
+      <dd class="${more ? "" : "warn"}" data-v="s-mem">${(free / 1024).toFixed(1)}<small> GiB 남음 / ${(MEM_TOTAL / 1024).toFixed(0)} · ${more}벌 더</small></dd>
+      <div class="mem-bar">${bars || ""}</div>
+      <div class="mem-legend">${legend || "아무것도 안 돌고 있습니다"}</div></div>`;
+}
+
+/**
+ * **컨테이너가 healthy 인 것과 앱이 답하는 것은 다릅니다.**
+ * 도커는 컨테이너 **안에서** 부릅니다. 이 줄은 관제가 **밖에서** 찔러 본 결과 —
+ * 사람이 브라우저로 여는 길과 같습니다. 포트 매핑이 틀리면 초록인데 안 열립니다.
+ */
+function reachRow(e) {
+  if (!e.reach) return "";
+  // 🔴 **`ai 200` 은 「ai 가 괜찮다」가 아닙니다.** `/health` 가 `{"status":"ok"}`
+  //    **리터럴**이라 DB 가 죽어도 200 입니다(L-87 에서 postgres 를 세워 확인).
+  //    `./lab doctor` 는 그 말을 하는데 **화면은 안 했습니다** -- 화면이 더 자주 보는
+  //    쪽이라 더 나쁩니다. 같은 사실에 두 답이 있으면 안심하는 쪽을 믿습니다.
+  const NOTE = { ai: "살아있음만" };
+  const one = (name, r) => r
+    ? `<span>${name} <b class="${r.ok ? "ok" : "no"}">${r.ok ? `${r.status} · ${r.ms}ms` : (r.why ?? r.status ?? "못 닿음")}</b>` +
+      `${r.ok && NOTE[name] ? `<em class="note">${NOTE[name]}</em>` : ""}</span>`
+    : "";
+  const bad = [e.reach.server, e.reach.ai].some((r) => r && !r.ok);
+  return `<div class="reach"><span class="lbl">밖에서</span>
+    ${one("server", e.reach.server)}${one("ai", e.reach.ai)}
+    ${bad ? '<span class="no">컨테이너는 초록인데 밖에서 안 닿습니다 — 포트 매핑을 보세요</span>' : ""}</div>`;
+}
+
+function envCard(e) {
+  const st = envState(e);
+  const addr = e.host ? `https://${e.host}` : `http://localhost:${e.ports.server ?? ""}`;
+
+  const svcs = e.services.map((s) => {
+    // 🔴 **「안 띄운 것」이 주황이었습니다.** `web` 은 `--web` 일 때만 뜨는데,
+    //    안 띄우면 `exited` 라 「뜨는 중」으로 칠해졌습니다 -- 영영 안 뜰 텐데요.
+    //    실패도 아니고 기다릴 것도 아닙니다. **꺼둔 것**은 꺼둔 색으로 둡니다.
+    const cls = done(s) ? "done"
+      : failed(s) ? "fail"
+      : (s.optional && s.state !== "running") ? "done"
+      : s.state === "running" ? (s.health === "starting" ? "busy" : "run") : "busy";
+    // 🔴 화면과 CLI 가 **다른 말을 하고 있었습니다.** `./lab doctor` 는 85% 에서
+    //    경고하는데 화면은 `960.6MiB / 1.172GiB`(80%)를 아무 표시 없이 그렸습니다.
+    //    같은 사실에 두 답이 있으면 **사람은 안심하는 쪽을 믿습니다.**
+    const pct = memPct(s.mem);
+    const tight = pct >= 85 ? " tight" : "";
+    const pair = memPair(s.mem);
+    // 칸 바탕에 계량기를 깝니다 — **숫자를 읽기 전에 눈이 먼저 압니다.**
+    const meter = pair ? ` meter${pct >= 85 ? " hot" : pct >= 70 ? " warn" : ""}` : "";
+    const fill = pair ? ` style="--fill:${Math.min(100, pct).toFixed(0)}%"` : "";
+    const val = done(s) ? "끝남"
+      : pair ? `<b data-v="m-${e.slot}-${s.name}">${pair.used}</b> / ${pair.limit}<span class="faint"> MiB</span>`
+      : (s.state === "exited" && s.optional ? "안 띄움" : s.state);
+    return `<div class="svc ${cls}${tight}${meter}"${fill} title="${s.status ?? ""}">
+      <i></i><span class="nm">${s.name}</span><span class="st">${val}</span></div>`;
+  }).join("");
+
+  // 밟았던 것을 화면이 먼저 말합니다. 로그를 읽고 알아내게 하지 않습니다.
+  let hint = "";
+  const server = e.services.find((s) => s.name === "server");
+  if (server?.health === "unhealthy")
+    hint = "server 가 unhealthy 입니다 — 로그에 <code>Started ApplicationKt</code> 가 있으면 앱이 아니라 헬스체크 문제입니다.";
+  else if (e.services.some((s) => s.name === "postgres" && failed(s)))
+    hint = "postgres 가 죽었습니다 — PG18 의 마운트 자리는 <code>/var/lib/postgresql</code> 입니다.";
+  else if (st !== "idle" && !e.knobs.AUDIO_S3_BUCKET)
+    hint = "AUDIO_S3_BUCKET 이 비어 화자 분리가 <b>조용히</b> 안 됩니다.";
+
+  const knobs = KNOBS.map((k) => {
+    const cur = k.read ? k.read(e.knobs) : (e.knobs[k.key] ?? k.opts[0]);
+    // 🔴 다섯이 전부 같은 모양이면 **무엇을 만졌는지** 매번 다시 읽어야 합니다.
+    const touched = cur !== k.opts[0] ? " set" : "";
+    return `<span class="knob${touched}"><label for="k-${e.slot}-${k.key}">${k.label}</label>
+      <select id="k-${e.slot}-${k.key}" data-slot="${e.slot}" data-key="${k.key}">
+        ${k.opts.map((o) => `<option ${o === cur ? "selected" : ""}>${o}</option>`).join("")}
+      </select></span>`;
+  }).join("");
+
+  const upAt = envUptime(e);
+  // 이 환경이 지금 무슨 일을 하는 중인가. 있으면 카드 꼭대기에 **흐르는 띠**를 답니다.
+  const working = jobs.has(e.slot);
+
+  return `<div class="env is-${st}${e.__new ? " enter" : ""}" data-slot="${e.slot}">
+    ${working ? `<div class="bar busy"><i></i></div>` : ""}
+    <div class="env-hd">
+      <span class="env-title">${e.name}</span>
+      <span class="pill ${st}"><i></i>${LABEL[st]}</span>
+      ${upAt ? `<span class="env-up" data-up="${upAt}" title="제일 오래 떠 있는 컨테이너 기준">${fmtUptime(upAt)}째</span>` : ""}
+      ${(st === "run" || st === "busy") ? `<a class="env-url" href="${addr}" target="_blank" rel="noopener">${addr.replace(/^https?:\/\//, "")} ↗</a>
+        <button class="btn btn-sm btn-ghost" data-copy="${addr}" title="주소 복사">⧉</button>` : ""}
+      <div class="acts">
+        <button class="btn btn-sm btn-ghost" data-act="logs"    data-slot="${e.slot}">로그</button>
+        <button class="btn btn-sm btn-ghost" data-act="doctor"  data-slot="${e.slot}">진단</button>
+        <button class="btn btn-sm" data-act="safety"  data-slot="${e.slot}" title="운영을 건드릴 길이 아직 막혀 있나">안전</button>
+        <button class="btn btn-sm" data-act="smoke"   data-slot="${e.slot}" title="이 버전 조합이 맞물리나">연기</button>
+        <button class="btn btn-sm" data-act="restart" data-slot="${e.slot}">다시</button>
+        <button class="btn btn-sm btn-danger" data-act="down" data-slot="${e.slot}">내리기</button>
+      </div>
+    </div>
+    <div class="svcs">${svcs || '<div class="svc"><i></i><span class="nm">컨테이너 없음</span></div>'}</div>
+    ${st !== "idle" ? reachRow(e) : ""}
+    <div class="knobs">${knobs}</div>
+    ${e.stale ? `<div class="hint warn">⚠ 노브 파일이 <b>마지막 기동보다 새것</b>입니다.
+       바꾼 것이 있으면 <b>다시</b> 를 눌러야 실립니다.</div>` : ""}
+    ${e.knobs.OTEL_SDK_DISABLED === "false" && !e.knobs.OTEL_EXPORTER_OTLP_ENDPOINT
+      ? `<div class="hint warn">⚠ 관측을 켰는데 <b>보낼 곳이 없습니다</b> —
+         <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> 가 비면 SDK 가 기동에서 던지고
+         <b>아무것도 안 나갑니다</b>. 앱은 멀쩡해 보입니다.</div>` : ""}
+    ${hint ? `<div class="hint">⚠ ${hint}</div>` : ""}
+  </div>`;
+}
+
+function draw() {
+  $("#where").textContent = state.domain ?? "관제 · 로컬";
+  // 기록이 안 써지고 있으면 **그것부터** 말합니다 — 이 화면에서 한 일이 안 남습니다.
+  const ab = $("#auditerr");
+  if (ab) {
+    ab.hidden = !state.auditErr;
+    ab.textContent = state.auditErr
+      ? `⚠ 운영 기록을 못 남기고 있습니다 (${state.auditErr}) — 여기서 한 일이 audit.jsonl 에 안 들어갑니다.`
+      : "";
+  }
+  drawSummary();
+  const box = $("#envs");
+  // 🔴 **다시 그리면 포커스가 사라집니다.** `innerHTML` 이 통째로 갈아엎으니
+  //    누르던 버튼이 문서에서 없어지고 포커스가 `body` 로 떨어집니다 —
+  //    **키보드로는 아무것도 못 씁니다**(2026-09-15 실측: 5초 뒤 activeElement=BODY).
+  //    무엇에 있었는지 적어 뒀다가 같은 자리에 돌려놓습니다.
+  //    요소에 안정된 이름이 있습니다 — 셀렉트는 `id`, 버튼은 `data-act`+`data-slot`.
+  //    추측하지 않고 그걸로 되찾습니다.
+  const keep = document.activeElement;
+  const spot = keep && box.contains(keep)
+    ? (keep.id ? `#${CSS.escape(keep.id)}`
+       : keep.dataset.act ? `[data-act="${keep.dataset.act}"][data-slot="${keep.dataset.slot}"]`
+       : null)
+    : null;
+  for (const e of state.slots) { e.__new = !seen.has(e.slot); seen.add(e.slot); }
+  box.innerHTML = state.slots.length
+    ? state.slots.map(envCard).join("")
+    : `<div class="card"><div class="empty">
+         <p style="margin:0 0 var(--s2)">띄워둔 환경이 없습니다.</p>
+         <p class="faint" style="margin:0;font-size:var(--t-sm)">
+           「＋ 새 환경」을 누르면 한 벌이 섭니다 — 첫 기동은 몇 분 걸립니다(gradle·uv 빌드).<br>
+           전부 가짜로 돌고 밖으로 아무것도 안 나갑니다.</p>
+       </div></div>`;
+  // 같은 자리가 아직 있으면 돌려놓습니다. 없으면 **아무것도 안 합니다** —
+  // 엉뚱한 곳에 포커스를 주면 다음 Enter 가 딴 일을 합니다.
+  if (spot) box.querySelector(spot)?.focus({ preventScroll: true });
+  flashChanged(document);
+}
+
+/** uptime 은 **초마다 흐릅니다.** 4초 폴링에 맡기면 멈춘 시계처럼 보입니다 --
+ *  다시 그리지 않고 그 글자만 바꿉니다(포커스도 스크롤도 안 건드립니다). */
+setInterval(() => {
+  for (const el of document.querySelectorAll("[data-up]")) {
+    const t = fmtUptime(el.dataset.up);
+    if (t) el.textContent = `${t}째`;
+  }
+}, 1000);
+
+let lastOk = 0;
+
+/** 마지막으로 **물어본 것이 언제인가.** 화면에 있는 것이 지금인지 옛날인지를
+ *  사람이 알 길이 이것뿐입니다 — 숫자만 보면 늘 그럴듯합니다. */
+function drawFresh() {
+  const el = $("#fresh");
+  if (!el) return;
+  const age = lastOk ? Math.round((Date.now() - lastOk) / 1000) : null;
+  el.textContent = age === null ? "아직 못 물어봤습니다"
+    : age < 10 ? "방금" : `${age}초 전`;
+  el.className = age !== null && age < 10 ? "faint" : "stale";
+}
+setInterval(drawFresh, 1000);
+
+async function load() {
+  try {
+    state = await (await fetch("/api/state")).json();
+    lastOk = Date.now();
+    draw(); drawFresh();
+    const rows = await (await fetch("/api/audit")).json();
+    // 접힌 채로도 **마지막 한 줄**은 보입니다 -- 열어야만 보이는 기록은 안 봅니다.
+    const last = rows[0];
+    $("#lastact").textContent = last
+      ? ` · 마지막 ${last.action} ${(last.args ?? []).join(" ")} — ${last.exit === 0 ? "성공" : "실패"} (${last.at.slice(11, 16)})`
+      : " · 아직 없습니다";
+    $("#audit").innerHTML = rows.slice(0, 40).map((r) =>
+      `<tr><td>${r.at.slice(5, 19).replace("T", " ")}</td><td>${r.actor ?? ""}</td>
+       <td>${r.action} ${(r.args ?? []).join(" ")}</td>
+       <td class="${r.exit === 0 ? "ok" : "no"}">${r.exit === 0 ? "성공" : "실패 " + r.exit}</td></tr>`).join("");
+  } catch {
+    // 🔴 **조용히 삼키면 빈 화면이 남습니다.** 관제가 재시작 중일 때 정확히 그 모양이고,
+    //    「환경이 없나?」로 읽힙니다 — 실제로는 못 물어본 것입니다.
+    $("#envs").innerHTML = `<div class="card"><div class="empty">
+      <p style="margin:0 0 var(--s2);color:var(--fail)">관제에 못 물어봤습니다.</p>
+      <p class="faint" style="margin:0;font-size:var(--t-sm)">
+        환경이 없는 것이 아니라 <b>확인을 못 한 것</b>입니다 —
+        관제가 재시작 중일 수 있습니다. 4초마다 다시 봅니다.</p>
+    </div></div>`;
+  }
+}
+
+// ── 로그 서랍 ────────────────────────────────────────────────────────────────
+function openDrawer(title) {
+  $("#dtitle").textContent = title; $("#log").textContent = "";
+  $("#drawer").classList.add("on"); document.body.classList.add("drawer");
+}
+function closeDrawer() {
+  $("#drawer").classList.remove("on"); document.body.classList.remove("drawer");
+  stream?.close(); stream = null;
+}
+
+function append(text, cls) {
+  const el = $("#log");
+  // 위로 올려 읽는 중이면 따라가지 않습니다. **붙기 전에** 의도를 읽습니다.
+  const follow = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+  const span = document.createElement("span");
+  span.className = cls ?? (/ERROR|Exception|✗|실패/.test(text) ? "err"
+    : /WARN|⚠|경고/.test(text) ? "warn" : "");
+  span.textContent = text + "\n";
+  el.appendChild(span);
+  while (el.childNodes.length > 4000) el.removeChild(el.firstChild);
+  if (follow) el.scrollTop = el.scrollHeight;
+}
+
+function tailLogs(slot, service) {
+  stream?.close(); streamSlot = slot;
+  openDrawer(`env-00${slot} · ${service ?? "전체"}`);
+  // 🔴 **목록을 손으로 적지 않습니다.** 예전에는 일곱을 박아 뒀는데, `fake-soniox` 를
+  //    더하고 **여기를 빼먹었습니다** — 관제의 `ORDER` 에서 이미 한 번 같은 일이 났고
+  //    이것이 두 번째입니다(2026-09-15). 도커가 정본이니 **도는 것에서 뽑습니다.**
+  //    한 번 돌고 끝난 것(`aws-init`·`ai-migrate`)은 뺍니다 — 볼 로그가 없습니다.
+  const live = (state.slots.find((e) => e.slot === Number(slot))?.services ?? [])
+    .filter((x) => x.state === "running").map((x) => x.name);
+  $("#dtabs").innerHTML = ["전체", ...live]
+    .map((s) => { const v = s === "전체" ? "" : s;
+      return `<button class="tab ${v === (service ?? "") ? "on" : ""}" data-svc="${v}">${s}</button>`; }).join("");
+  stream = new EventSource(`/api/env/${slot}/logs${service ? `?service=${encodeURIComponent(service)}` : ""}`);
+  stream.addEventListener("line", (e) => append(JSON.parse(e.data).text));
+  stream.onerror = () => append("— 로그 연결이 끊겼습니다 —", "meta");
+}
+
+function watchJob(id, title, onDone, slot) {
+  if (slot != null) { jobs.add(Number(slot)); draw(); }
+  stream?.close(); openDrawer(title); $("#dtabs").innerHTML = "";
+  stream = new EventSource(`/api/job/${id}/stream`);
+  stream.addEventListener("line", (e) => { const d = JSON.parse(e.data); append(d.text, d.stream === "err" ? "err" : null); });
+  stream.addEventListener("done", (e) => {
+    const { code } = JSON.parse(e.data);
+    append(code === 0 ? "— 끝났습니다 —" : `— 실패했습니다 (exit ${code}) —`, code === 0 ? "meta" : "err");
+    stream.close(); stream = null;
+    if (slot != null) jobs.delete(Number(slot));
+    load();
+    if (code === 0) onDone?.();
+  });
+}
+
+/** 서랍 안에 **누를 것**을 답니다. `lab` 의 출력은 터미널용이라
+ *  「반영하려면 ./lab restart 1」 이라고 말하는데, **여기엔 그 버튼이 있습니다.**
+ *  화면에서 시작한 일을 터미널로 넘기지 않습니다(2026-09-15). */
+function offer(label, fn) {
+  const b = document.createElement("button");
+  b.className = "btn btn-sm"; b.textContent = label;
+  b.style.cssText = "margin:var(--s2) 0 0";
+  b.addEventListener("click", () => { b.disabled = true; fn(); });
+  $("#log").appendChild(b);
+  $("#log").scrollTop = $("#log").scrollHeight;
+}
+
+// ── 묻기 ─────────────────────────────────────────────────────────────────────
+/** 고르게 합니다. 고른 값이 나오고, 그만두면 `null` 입니다.
+ *  `confirm` 과 달리 **「예/아니오」가 아니라 할 일을 그대로 적을 수 있습니다** --
+ *  예전엔 취소를 눌러도 web 만 빠지고 환경은 떴습니다. */
+function ask({ title, body, choices }) {
+  const d = $("#ask");
+  d.querySelector(".hd").textContent = title;
+  d.querySelector(".bd").innerHTML = body;
+  const ft = d.querySelector(".ft");
+  ft.innerHTML = "";
+  return new Promise((resolve) => {
+    let picked = null;
+    for (const c of choices) {
+      const b = document.createElement("button");
+      b.className = "btn" + (c.kind ? ` btn-${c.kind}` : "");
+      b.textContent = c.label;
+      b.addEventListener("click", () => { picked = c.value; d.close(); });
+      ft.appendChild(b);
+    }
+    // esc 와 backdrop 도 그만두기입니다 -- 위험한 쪽이 기본이 되면 안 됩니다.
+    d.addEventListener("close", () => resolve(picked), { once: true });
+    d.showModal();
+    // 🔴 **위험한 쪽에 포커스를 두지 않습니다.** 마지막 버튼을 잡게 했더니 「내립니다」가
+    //    잡혀서 **엔터 한 번에 환경이 날아갑니다.** 으뜸이 있으면 으뜸, 없으면 맨 앞(안전한 쪽).
+    (ft.querySelector(".btn-primary") ?? ft.firstElementChild)?.focus();
+  });
+}
+
+/** 알립니다. 오류가 **어디에도 안 보이는 것**이 지금까지의 병이었습니다. */
+const say = (title, body = "") => ask({ title, body, choices: [{ label: "확인", value: true }] });
+
+async function post(path, body) {
+  // 🔴 **모든 응답이 JSON 이라고 믿지 않습니다.** 404 는 평문 `없습니다` 를 냅니다 —
+  //    `r.json()` 이 거기서 던지면 **아무 일도 안 일어난 것처럼 보입니다.**
+  //    「연기」 버튼이 그래서 조용히 죽어 있었습니다(2026-09-15,
+  //    콘솔에만 `Uncaught (in promise) SyntaxError` 가 있었습니다).
+  let r, text;
+  try {
+    r = await fetch(path, { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify(body ?? {}) });
+    text = await r.text();
+  } catch (e) {
+    say("관제에 못 물어봤습니다", `${e.name} — 관제가 떠 있나요?`);
+    return null;
+  }
+  let j = null;
+  try { j = JSON.parse(text); } catch { /* 평문일 수 있습니다 */ }
+  if (!r.ok) { say(`실패했습니다 (${r.status})`, j?.error ?? text.trim().slice(0, 300) ?? ""); return null; }
+  return j ?? {};
+}
+
+// ── 이벤트 ───────────────────────────────────────────────────────────────────
+document.addEventListener("click", async (ev) => {
+  const t = ev.target.closest("[data-act],[data-svc],[data-copy],#new,#refresh,#dclose");
+  if (!t) return;
+
+  if (t.dataset.copy) {
+    navigator.clipboard?.writeText(t.dataset.copy);
+    const old = t.textContent; t.textContent = "✓";
+    setTimeout(() => { t.textContent = old; }, 900);
+    return;
+  }
+  if (t.id === "refresh") return load();
+  if (t.id === "dclose") return closeDrawer();
+  if (t.dataset.svc !== undefined) return tailLogs(streamSlot, t.dataset.svc || null);
+
+  if (t.id === "new") {
+    const free = [...Array(state.maxSlot)].map((_, i) => i + 1)
+      .find((n) => !state.slots.some((e) => e.slot === n));
+    if (!free) return say("자리가 없습니다", `${state.maxSlot}벌이 다 찼습니다. 하나 내리고 다시 누르세요.`);
+    // 세 갈래를 **그대로 버튼으로** 냅니다. y/n 을 타이핑하게 하던 자리입니다 --
+    // 고를 것이 셋인데 입력칸 하나로 받으면 오타가 곧 다른 일입니다.
+    const web = await ask({
+      title: `env-00${free} 를 띄웁니다`,
+      body: `프론트(web)까지 같이 띄울지 고르세요.\n\n` +
+        `web 은 <b>1,152 MiB</b> 로 시작해 자랍니다(상한 2,048).\n` +
+        `환경 전체는 <b>${ENV_MiB.toLocaleString()} MiB</b> 입니다(정점, web 제외).`,
+      choices: [
+        { label: "그만두기", value: null },
+        { label: "web 없이", value: false },
+        { label: "web 까지", value: true, kind: "primary" },
+      ],
+    });
+    if (web === null) return;
+    const j = await post(`/api/env/${free}/up`, { web });
+    if (j) watchJob(j.jobId, `env-00${free} 띄우는 중`, null, free);
+    return;
+  }
+
+  const { act, slot } = t.dataset;
+  if (act === "logs") return tailLogs(slot, null);
+  if (act === "down") {
+    // 되돌릴 수 없습니다. **무엇을 잃는지**를 적습니다 — "정말?" 만 물으면 아무도 안 읽습니다.
+    const go = await ask({
+      title: `env-00${slot} 을 내립니다`,
+      body: `같이 사라지는 것:\n` +
+        `· postgres 볼륨 (회의·전사·분석 전부)\n· 녹음 조각과 합본 임시 파일\n` +
+        `· 큐에 남아 있던 메시지\n· 이 환경의 노브 설정\n\n<b>되돌릴 수 없습니다.</b>`,
+      choices: [
+        { label: "그만두기", value: false },
+        { label: "내립니다", value: true, kind: "danger" },
+      ],
+    });
+    if (!go) return;
+  }
+  const j = await post(`/api/env/${slot}/${act}`);
+  if (j) watchJob(j.jobId, `env-00${slot} · ${act}`, null, slot);
+});
+
+document.addEventListener("change", async (ev) => {
+  const sel = ev.target.closest("select[data-key]");
+  if (!sel) return;
+  const { slot, key } = sel.dataset;
+  const spec = KNOBS.find((k) => k.key === key);
+  // 여러 키를 쓰는 노브는 한 번에 보냅니다 — 작업이 하나여야 재기동도 한 번입니다.
+  const body = spec?.sets ? { sets: spec.sets[sel.value] } : { key, value: sel.value };
+  const j = await post(`/api/env/${slot}/set`, body);
+  if (!j) return;
+  // 노브는 **다시 띄워야 반영됩니다.** 그 버튼이 이 화면에 있으니 여기서 내밉니다.
+  watchJob(j.jobId, `env-00${slot} · ${key}=${sel.value}`, () => {
+    offer("지금 다시 띄우기", async () => {
+      const r = await post(`/api/env/${slot}/restart`);
+      if (r) watchJob(r.jobId, `env-00${slot} · restart`, null, slot);
+    });
+  });
+});
+
+// 서랍이 화면의 절반을 덮습니다. 닫는 길이 버튼 하나뿐이면 매번 마우스를 찾게 됩니다.
+document.addEventListener("keydown", (ev) => {
+  // 대화상자가 esc 를 이미 먹었습니다. 여기서 또 받으면 **서랍까지 같이 닫힙니다.**
+  if ($("#ask").open) return;
+  if (ev.key === "Escape" && $("#drawer").classList.contains("on")) closeDrawer();
+});
+
+load();
+// 도커가 정본이라 주기적으로 다시 묻습니다. **사람이 만지는 중에는 방해하지 않습니다.**
+// 로그 서랍만 막아 뒀었는데, 그러면 **노브를 쓸 수가 없습니다** — 드롭다운을 열고
+// 4초만 생각하면 다시 그려지면서 닫힙니다(2026-09-15 실측).
+// 열려 있는 `<select>` 는 못 알아냅니다(브라우저가 안 알려줍니다). 포커스로 갈음합니다.
+// 🔴 **서랍이 열렸다고 폴링을 멈추면 안 됩니다.** 멈추면 카드가 **얼어붙은 채로**
+//    살아 있는 것처럼 보입니다 — 관제를 죽여도 「● 돌고 있음」이었고, 노브는
+//    몇 분 전에 되돌린 값을 그대로 보여줬습니다(2026-09-15 실측).
+//    서랍은 `#dlog` 이고 카드는 `#envs` 라 **다시 그려도 서로 안 건드립니다.**
+//    멈출 이유는 하나뿐입니다: 사람이 `<select>` 를 만지는 중([L-57](결정사항.md#l-57)).
+const busy = () => document.activeElement?.tagName === "SELECT"
+  && $("#envs").contains(document.activeElement);
+setInterval(() => { if (!busy()) load(); }, 4000);
+</script>

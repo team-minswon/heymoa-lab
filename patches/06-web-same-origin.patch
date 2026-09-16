@@ -1,0 +1,175 @@
+diff --git a/lib/api/fetcher.ts b/lib/api/fetcher.ts
+index 5d816fd..832b83b 100644
+--- a/lib/api/fetcher.ts
++++ b/lib/api/fetcher.ts
+@@ -1,3 +1,4 @@
++import { apiBaseUrl } from "@/lib/api/origin";
+ import { isRefreshTokenDead } from "@/lib/auth/refresh-failure";
+ import {
+   isSessionExpired,
+@@ -13,8 +14,6 @@ type ApiFetchOptions = RequestInit & {
+   skipAuthRefresh?: boolean;
+ };
+ 
+-const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
+-
+ let refreshPromise: Promise<void> | null = null;
+ 
+ export function buildUrl(path: string, params?: Record<string, unknown>) {
+diff --git a/lib/api/origin.ts b/lib/api/origin.ts
+new file mode 100644
+index 0000000..15cb441
+--- /dev/null
++++ b/lib/api/origin.ts
+@@ -0,0 +1,41 @@
++/**
++ * 백엔드 주소를 어디서 읽나. **브라우저와 서버가 다릅니다.**
++ *
++ * `NEXT_PUBLIC_*`은 빌드 때 문자열로 박히므로 배포 하나가 백엔드 하나에 묶입니다.
++ * 그것이 랩(환경을 여러 벌 띄우는 자리)에서 걸립니다 — 환경마다 빌드를 새로 할 수는 없습니다.
++ *
++ * 그래서 길을 둘로 둡니다.
++ *
++ * | | 값 | 무엇이 되나 |
++ * |---|---|---|
++ * | **교차 출처** (지금 운영) | `NEXT_PUBLIC_API_BASE_URL=https://api.heymoa.app` | 절대 URL로 부릅니다 |
++ * | **같은 출처** (랩) | `NEXT_PUBLIC_API_SAME_ORIGIN=true` | 상대 경로로 부르고 앞단 프록시가 가릅니다 |
++ *
++ * 같은 출처로 두면 **네 가지가 한꺼번에 사라집니다** — CORS 사전 요청, 쿠키의
++ * `SameSite`·`Secure`·`Domain` 조합, WebSocket `Origin` 검사, 그리고 환경마다 달라지는
++ * 백엔드 주소를 빌드에 박는 일.
++ */
++
++/** 브라우저가 쓰는 값. 비어 있으면 상대 경로가 되어 같은 출처로 나갑니다. */
++export const apiBaseUrl = sameOrigin() ? "" : (process.env.NEXT_PUBLIC_API_BASE_URL ?? "");
++
++function sameOrigin() {
++  return process.env.NEXT_PUBLIC_API_SAME_ORIGIN === "true";
++}
++
++/**
++ * **서버에서 부를 때는 상대 경로를 못 씁니다.** Node의 `fetch`는 절대 URL만 받습니다.
++ * 같은 출처 모드에서도 SSR과 proxy는 실제 주소를 알아야 하므로 이 값을 씁니다.
++ *
++ * `NEXT_PUBLIC_`이 **아닙니다** — 런타임에 읽히므로 빌드에 안 박히고, 그래서 같은
++ * 빌드가 환경마다 다른 백엔드를 볼 수 있습니다. 컨테이너 이름(`http://server:8080`)을
++ * 넣으면 프록시를 한 번 덜 지납니다.
++ */
++export const serverApiOrigin =
++  process.env.API_ORIGIN ?? process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
++
++/**
++ * 로그인 버튼을 열어 줄지. **`apiBaseUrl`의 빈 값으로 판단하면 안 됩니다** — 같은 출처
++ * 모드에서도 비어 있고, 그때는 설정이 안 된 것이 아니라 설정이 "상대 경로"인 것입니다.
++ */
++export const isApiConfigured = sameOrigin() || Boolean(process.env.NEXT_PUBLIC_API_BASE_URL);
+diff --git a/lib/auth/cookies.ts b/lib/auth/cookies.ts
+index 5cbc486..fa5083f 100644
+--- a/lib/auth/cookies.ts
++++ b/lib/auth/cookies.ts
+@@ -1,5 +1,14 @@
+-export const ACCESS_TOKEN_COOKIE_NAME = "access_token";
+-export const REFRESH_TOKEN_COOKIE_NAME = "refresh_token";
++/**
++ * **원본은 heymoa-server의 `auth.*.cookie.name`입니다.** 기본값은 그쪽과 같습니다.
++ *
++ * 이름을 바꿀 수 있게 둔 이유는 랩입니다 — 포트는 쿠키를 가르지 않아서
++ * `localhost:12101`과 `localhost:12201`이 브라우저에게 같은 호스트입니다. 환경 둘을
++ * 동시에 열면 뒤에 로그인한 쪽이 앞의 세션을 덮습니다. 양쪽에서 같은 값을 주면 갈립니다.
++ */
++export const ACCESS_TOKEN_COOKIE_NAME =
++  process.env.NEXT_PUBLIC_ACCESS_TOKEN_COOKIE_NAME ?? "access_token";
++export const REFRESH_TOKEN_COOKIE_NAME =
++  process.env.NEXT_PUBLIC_REFRESH_TOKEN_COOKIE_NAME ?? "refresh_token";
+ 
+ /** 인증 쿠키 전부. 심을 때도 지울 때도 이 목록을 돕니다. */
+ export const AUTH_COOKIE_NAMES = [
+@@ -31,4 +40,5 @@ export function isAuthCookieName(name: string): name is AuthCookieName {
+  * 흘려보내므로 Domain·Secure·SameSite·Max-Age의 원본은 서버 하나입니다. 여기가 필요한 것은
+  * 서버 응답 없이 web이 혼자 지워야 하는 삭제 경로뿐입니다.
+  */
+-export const AUTH_COOKIE_DOMAIN = ".heymoa.app";
++export const AUTH_COOKIE_DOMAIN =
++  process.env.NEXT_PUBLIC_AUTH_COOKIE_DOMAIN ?? ".heymoa.app";
+diff --git a/lib/auth/paths.ts b/lib/auth/paths.ts
+index ecdb007..c2cd338 100644
+--- a/lib/auth/paths.ts
++++ b/lib/auth/paths.ts
+@@ -1,10 +1,10 @@
++import { apiBaseUrl, isApiConfigured } from "@/lib/api/origin";
++
+ const allowedReturnPaths = new Set(["/", "/terms", "/privacy", "/settings", "/invite"]);
+ const workspaceReturnPath =
+   /^\/w\/[0-9A-HJKMNP-TV-Z]{13}(?:\/notes\/[0-9A-HJKMNP-TV-Z]{13})?$/;
+ 
+-const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
+-
+-export const isAuthApiConfigured = Boolean(apiBaseUrl);
++export const isAuthApiConfigured = isApiConfigured;
+ 
+ export function normalizeReturnTo(value: string | null | undefined): string {
+   if (!value) {
+diff --git a/lib/auth/server.ts b/lib/auth/server.ts
+index 358884a..9cac38a 100644
+--- a/lib/auth/server.ts
++++ b/lib/auth/server.ts
+@@ -1,18 +1,17 @@
+ import { cookies } from "next/headers";
+ import { cache } from "react";
+ 
++import { serverApiOrigin } from "@/lib/api/origin";
+ import type { AppResponse, AuthUser } from "@/lib/auth/types";
+ import { shouldEnableMocking } from "@/lib/mocks/enable-mocking";
+ import { MOCK_USER } from "@/lib/mocks/mock-user";
+ 
+-const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
+-
+ function buildServerApiUrl(path: string) {
+-  if (!apiBaseUrl) {
++  if (!serverApiOrigin) {
+     return null;
+   }
+ 
+-  return new URL(path, apiBaseUrl).toString();
++  return new URL(path, serverApiOrigin).toString();
+ }
+ 
+ function serializeCookies(cookieStore: Awaited<ReturnType<typeof cookies>>) {
+diff --git a/proxy.ts b/proxy.ts
+index 3fbb64e..436b119 100644
+--- a/proxy.ts
++++ b/proxy.ts
+@@ -1,5 +1,6 @@
+ import { NextResponse, type NextRequest } from "next/server";
+ 
++import { serverApiOrigin } from "@/lib/api/origin";
+ import {
+   ACCESS_TOKEN_COOKIE_NAME,
+   AUTH_COOKIE_DOMAIN,
+@@ -9,8 +10,6 @@ import {
+ } from "@/lib/auth/cookies";
+ import { isRefreshTokenDead } from "@/lib/auth/refresh-failure";
+ 
+-const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
+-
+ /** `Set-Cookie` 한 줄에서 이름과 값만 뽑는다. 속성은 서버 것을 그대로 흘려보낸다. */
+ function parseAuthCookie(setCookie: string) {
+   const [name, ...valueParts] = setCookie.split(";", 1)[0].trim().split("=");
+@@ -55,7 +54,7 @@ function isJwtExpired(token: string, skewSeconds = 30) {
+ function shouldRefreshBeforeSsr(request: NextRequest) {
+   const refreshToken = request.cookies.get(REFRESH_TOKEN_COOKIE_NAME)?.value;
+ 
+-  if (!apiBaseUrl || !refreshToken) {
++  if (!serverApiOrigin || !refreshToken) {
+     return false;
+   }
+ 
+@@ -92,7 +91,7 @@ export async function proxy(request: NextRequest) {
+   let refreshResponse: Response;
+ 
+   try {
+-    refreshResponse = await fetch(new URL("/v1/auth/refresh", apiBaseUrl), {
++    refreshResponse = await fetch(new URL("/v1/auth/refresh", serverApiOrigin), {
+       method: "POST",
+       headers: {
+         Cookie: cookieHeader,

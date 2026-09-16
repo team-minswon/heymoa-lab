@@ -1,0 +1,922 @@
+#!/usr/bin/env bash
+# heymoa-lab — 한 호스트에서 heymoa 한 벌을 여러 개 띄웠다 내립니다.
+#
+# 도커가 도는 곳에서 그냥 돌립니다. 노트북이면 노트북에서, EC2 면 거기 들어가서.
+# 원격 실행 껍데기가 없습니다 — 그게 없어야 두 곳에서 같은 것이 돕니다.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ENVS="$HERE/envs"
+SETS="$HERE/sets"
+COMPOSE="$HERE/compose.yml"
+MAX_SLOT=9
+
+# 색은 사람이 볼 때만. `NO_COLOR` 나 파이프면 끕니다 -- 관제 화면이 이 출력을 그대로
+# 흘려보내는데, 거기에 ANSI 가 섞이면 로그에 이스케이프 문자가 박힙니다.
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+  c_dim=$'\033[2m'; c_b=$'\033[1m'; c_g=$'\033[32m'; c_y=$'\033[33m'; c_r=$'\033[31m'; c_0=$'\033[0m'
+else
+  c_dim=""; c_b=""; c_g=""; c_y=""; c_r=""; c_0=""
+fi
+say()  { printf '%s\n' "$*"; }
+warn() { printf '%s⚠ %s%s\n' "$c_y" "$*" "$c_0" >&2; }
+die()  { printf '%s✗ %s%s\n' "$c_r" "$*" "$c_0" >&2; exit 1; }
+
+# ── 환경 번호 → 이름·경로·포트 ───────────────────────────────────────────────
+# 포트는 번호에서 계산합니다. 외우지 않아도 `./lab ports N` 이 알려줍니다.
+#   env-001 → 12101..12107 · env-002 → 12201..12207
+slot_name() { printf 'env-%03d' "$1"; }
+slot_dir()  { printf '%s/env-%03d' "$ENVS" "$1"; }
+slot_proj() { printf 'heymoa-env-%03d' "$1"; }
+
+valid_slot() {
+  case "$1" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  [ "$1" -ge 1 ] && [ "$1" -le "$MAX_SLOT" ]
+}
+
+write_ports() {   # $1 = slot
+  local n="$1" base=$(( 12000 + $1 * 100 ))
+  # 🔴 **환경마다 다른 값이라 전역에 두면 안 됩니다.** `LAB_ORIGIN` 을 셸에서
+  #    한 번 내보내는 방식이었는데, 그러면 **모든 환경의 web 이 같은 주소**를 봅니다 --
+  #    렌더해서 확인했습니다(2026-09-15): `LAB_ORIGIN` 을 켠 채 슬롯 1·2 를 뽑으니
+  #    둘 다 `env-001.lab.heymoa.app` 이 나왔습니다. **env-002 를 열면 env-001 의
+  #    서버를 부릅니다** -- 오류 없이, 남의 데이터로. 포트처럼 **슬롯에서 만듭니다.**
+  local origin=""
+  [ -n "${LAB_DOMAIN:-}" ] && origin="https://$(slot_name "$n").$LAB_DOMAIN"
+  cat <<EOF
+LAB_ENV=$(slot_name "$n")
+LAB_ORIGIN=$origin
+PORT_SERVER=$(( base + 1 ))
+PORT_ACTUATOR=$(( base + 2 ))
+PORT_AI=$(( base + 3 ))
+PORT_POSTGRES=$(( base + 4 ))
+PORT_VALKEY=$(( base + 5 ))
+PORT_PYANNOTE=$(( base + 6 ))
+PORT_WEB=$(( base + 7 ))
+PORT_AWS=$(( base + 8 ))
+PORT_SONIOX=$(( base + 9 ))
+EOF
+}
+
+MARK='# ---- lab set ----'
+
+ensure_env() {   # $1 = slot, $2 = 초기 노브를 담은 파일(선택)
+  local n="$1" d; d="$(slot_dir "$n")"
+  mkdir -p "$d"
+  local keep=""
+  if [ -f "$d/.env" ]; then
+    keep="$(sed -n "/^${MARK}\$/,\$p" "$d/.env" | tail -n +2 || true)"
+  fi
+  if [ -n "${2:-}" ] && [ -f "$2" ]; then
+    keep="$(cat "$2")"
+  fi
+  {
+    say "# lab 이 만듭니다. 직접 고치지 말고 ./lab set 을 쓰세요."
+    write_ports "$n"
+    say ""
+    say "$MARK"
+    if [ -n "$keep" ]; then say "$keep"; fi
+  } > "$d/.env"
+}
+
+# 포트를 새로 더하면 **이미 만들어진 .env 에는 없습니다.** compose 가 빈 값으로
+# 포트를 매핑하려다 깨지는데, 부르는 쪽이 stderr 를 버리는 자리가 있어 조용히 보입니다.
+# 그래서 쓰기 직전에 포트 블록이 지금 규격과 같은지 보고, 다르면 다시 씁니다
+# (`lab set` 으로 돌린 노브는 ensure_env 가 그대로 살립니다).
+sync_ports() {   # $1 = slot
+  local d; d="$(slot_dir "$1")"
+  [ -f "$d/.env" ] || return 0
+  local now want
+  # ⚠️ `LAB_ORIGIN` 도 여기 들어옵니다 -- 안 넣으면 `LAB_DOMAIN` 을 켜도
+  #    이미 만들어진 .env 는 **영영 빈 채**입니다.
+  now="$(grep -E '^(LAB_ENV|LAB_ORIGIN|PORT_[A-Z]+)=' "$d/.env" 2>/dev/null || true)"
+  want="$(write_ports "$1")"
+  if [ "$now" != "$want" ]; then
+    say "${c_dim}포트 규격이 바뀌었습니다 — $(slot_name "$1")/.env 를 다시 씁니다${c_0}" >&2
+    ensure_env "$1"
+  fi
+}
+
+dc() {   # $1 = slot, 나머지 = compose 인자
+  local n="$1"; shift
+  sync_ports "$n"
+  # 🔴 **--env-file 을 두 번 줍니다. 순서가 뜻입니다.**
+  #    `${VAR}` 보간은 --env-file 과 셸만 읽습니다 — compose.yml 의 `env_file:` 은 **안 읽습니다.**
+  #    그래서 secrets.env 를 env_file: 로만 매달아 두면, 그 키가 `environment:` 에
+  #    `${VAR:-기본값}` 으로도 적혀 있는 순간 **기본값이 이깁니다** — Secrets Manager 에서
+  #    받아온 진짜 키가 조용히 버려졌습니다(2026-09-15 실측: server 는 dev-google-client 를 받고 있었음).
+  #    여기 먼저 깔아 두면 보간이 읽고, 뒤에 오는 슬롯 .env 가 여전히 덮습니다(`./lab set` 이 이깁니다).
+  #    ⚠ macOS 기본 bash 는 3.2 입니다. `set -u` 에서 **빈 배열 전개가 unbound 에러**라
+  #    `"${pre[@]}"` 를 그대로 쓰면 secrets.env 가 없을 때 dc 가 통째로 죽습니다 --
+  #    그리고 부르는 쪽이 `2>/dev/null` 이라 **조용히 0 으로 보입니다**(`lab ls` 가 다 healthy 인데
+  #    「내려감」이라고 답했습니다). `${x[@]+"${x[@]}"}` 가 3.2 에서 안전한 꼴입니다.
+  local pre=()
+  if [ -f "$HERE/secrets.env" ]; then pre=(--env-file "$HERE/secrets.env"); fi
+  # 안쪽 포트는 기본으로 안 내놓습니다 -- 내놓으면 옆 환경이 닿습니다(L-96).
+  # 다른 나무를 구우면 **태그를 가릅니다** -- 안 그러면 슬롯끼리 이미지를 덮어씁니다(L-117).
+  # 🔴 server 만 갈라 놓고 ai 를 빼 뒀다가 **같은 글에서 「아직 안 갈랐습니다」로
+  #    남겼습니다**(L-118). 구멍을 알면서 남기는 것이 이 세션에서 세 번째라 같이 답니다.
+  ctx_tag() { basename "$1" | tr -c 'a-zA-Z0-9_.-' '-'; }
+  if [ -n "${SERVER_CONTEXT:-}" ] && [ "${SERVER_CONTEXT}" != "../heymoa-server" ]; then
+    export SERVER_IMAGE="${SERVER_IMAGE:-heymoa-server:ctx-$(ctx_tag "$SERVER_CONTEXT")}"
+  fi
+  if [ -n "${AI_CONTEXT:-}" ] && [ "${AI_CONTEXT}" != "../heymoa-ai" ]; then
+    export AI_IMAGE="${AI_IMAGE:-heymoa-ai:ctx-$(ctx_tag "$AI_CONTEXT")}"
+  fi
+  local dbg=()
+  [ -n "${LAB_EXPOSE_INTERNAL:-}" ] && dbg=(-f "$HERE/compose.debug.yml")
+  docker compose -p "$(slot_proj "$n")" ${pre[@]+"${pre[@]}"} --env-file "$(slot_dir "$n")/.env" \
+    -f "$COMPOSE" ${dbg[@]+"${dbg[@]}"} "$@"
+}
+
+live_slots() {
+  local n
+  for n in $(seq 1 "$MAX_SLOT"); do
+    if [ -f "$(slot_dir "$n")/.env" ]; then say "$n"; fi
+  done
+}
+
+running_count() {   # $1 = slot
+  dc "$1" ps --status running -q 2>/dev/null | grep -c . || true
+}
+
+free_slot() {
+  local n
+  for n in $(seq 1 "$MAX_SLOT"); do
+    [ -f "$(slot_dir "$n")/.env" ] || { say "$n"; return; }
+  done
+  die "자리가 없습니다 (1..$MAX_SLOT 이 다 찼습니다). ./lab ls 로 보고 하나 내리세요."
+}
+
+# 포트를 누가 이미 쓰고 있으면 docker 가 반쯤 올라간 뒤에 죽습니다. 먼저 막습니다.
+check_ports() {   # $1 = slot
+  command -v lsof >/dev/null 2>&1 || return 0
+  # **자기 자신은 빼고 본다.** 이미 절반쯤 떠 있는 환경을 다시 `up` 하는 것은 정상이고
+  # (노브를 바꾼 뒤 다시 올리는 길이 그것이다), 그때 자기 포트를 충돌로 세면 못 올린다.
+  if [ -n "$(dc "$1" ps -q 2>/dev/null)" ]; then return 0; fi
+  local p busy=""
+  for p in $(grep '^PORT_' "$(slot_dir "$1")/.env" | cut -d= -f2); do
+    if lsof -nP -iTCP:"$p" -sTCP:LISTEN >/dev/null 2>&1; then busy="$busy $p"; fi
+  done
+  if [ -n "$busy" ]; then
+    die "포트가 이미 쓰이는 중입니다:$busy — 다른 번호로 띄우거나 그걸 먼저 내리세요."
+  fi
+  return 0
+}
+
+
+# ── 버전을 고른다 ───────────────────────────────────────────────────────────
+# `./lab up 1 server=#210 ai=dev` 처럼 씁니다. 받는 모양 넷:
+#   #210 · 210   PR 번호      → 그 PR 의 head SHA
+#   dev · main   브랜치 이름   → 그 브랜치의 최신 SHA
+#   5a70758…     40자 SHA     → 그대로
+#   local        작업 트리     → 여기서 굽습니다 (기본)
+#
+# **SHA 로 고정하고 나서 ECR 에 그 이미지가 있는지 봅니다.** 브랜치를 그대로 들고 가면
+# 나중에 "그때 뭐였지"를 못 답합니다 — 저장한 세트도 SHA 로 남습니다.
+LAB_ORG="${LAB_ORG:-team-minswon}"
+LAB_REGISTRY="${LAB_REGISTRY:-110080810555.dkr.ecr.ap-northeast-2.amazonaws.com}"
+AWS_PROFILE_LAB="${AWS_PROFILE:-heymoa}"
+
+repo_of() {
+  case "$1" in
+    server) say "heymoa-server" ;;
+    ai)     say "heymoa-ai" ;;
+    web)    say "heymoa-web" ;;
+    *)      die "모르는 서비스입니다: $1 (server·ai·web)" ;;
+  esac
+}
+
+# ref → 40자 SHA. gh 가 필요합니다.
+resolve_sha() {   # $1 = 서비스, $2 = ref
+  local repo; repo="$(repo_of "$1")"
+  local ref="$2"
+  case "$ref" in
+    local) say "local"; return ;;
+    [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f])
+      say "$ref"; return ;;
+  esac
+  command -v gh >/dev/null 2>&1 || die "ref 를 풀려면 gh 가 필요합니다. SHA 40자를 직접 주거나 gh 를 설치하세요."
+
+  local n="${ref#\#}" sha=""
+  if [ "$n" != "$ref" ] || case "$n" in ''|*[!0-9]*) false ;; *) true ;; esac; then
+    # PR 번호
+    sha="$(gh pr view "$n" --repo "$LAB_ORG/$repo" --json headRefOid -q .headRefOid 2>/dev/null || true)"
+    [ -n "$sha" ] || die "$repo 에 PR #$n 이 없습니다."
+  else
+    sha="$(gh api "repos/$LAB_ORG/$repo/commits/$ref" -q .sha 2>/dev/null || true)"
+    [ -n "$sha" ] || die "$repo 에 ref '$ref' 가 없습니다."
+  fi
+  # 🔴 **「값이 있다」로는 부족합니다.** `gh api` 는 실패해도 오류 JSON 을 **stdout 에**
+  #    찍고 나갑니다 — `|| true` 가 종료코드를 삼키면 그 JSON 이 SHA 행세를 하고
+  #    그대로 이미지 태그가 됩니다. 오타 하나가 「이미지가 없습니다」로 둔갑했습니다
+  #    (2026-09-15 실측: `없는브랜치` → `{"message":"No commit found...`).
+  #    **모양을 봅니다.** 40자 hex 가 아니면 SHA 가 아닙니다.
+  case "$sha" in
+    [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+    *) die "$repo 의 '$ref' 를 SHA 로 못 풀었습니다.
+     gh 가 준 것: $(printf '%s' "$sha" | tr -d '\n' | cut -c1-100)" ;;
+  esac
+  say "$sha"
+}
+
+# 그 SHA 의 이미지가 ECR 에 있나. **없으면 왜 없는지까지 말합니다.**
+ecr_image() {   # $1 = 서비스, $2 = sha
+  local repo; repo="$(repo_of "$1")"
+  aws ecr describe-images --profile "$AWS_PROFILE_LAB" --region ap-northeast-2 \
+      --repository-name "$repo" --image-ids "imageTag=$2" >/dev/null 2>&1 \
+    || die "$repo 에 $2 이미지가 없습니다.
+     CI 가 **초록인 커밋만** 이미지를 굽습니다 — 태그 목록이 곧 띄울 수 있는 지점의 목록입니다.
+     지금 있는 것:  aws ecr describe-images --profile $AWS_PROFILE_LAB --region ap-northeast-2 \\
+                     --repository-name $repo --query 'reverse(sort_by(imageDetails,&imagePushedAt))[:5].imageTags'"
+  say "$LAB_REGISTRY/$repo:$2"
+}
+
+# web 은 이미지가 없습니다(운영 런타임이 Vercel). 그 ref 의 워크트리를 만들어 물립니다.
+web_worktree() {   # $1 = sha, $2 = 슬롯
+  local wt="$HERE/../heymoa-web/.worktrees/lab-$(slot_name "$2")"
+  if [ ! -d "$wt" ]; then
+    say "${c_dim}web 워크트리를 만듭니다: $wt${c_0}"
+    git -C "$HERE/../heymoa-web" fetch --quiet origin || true
+    git -C "$HERE/../heymoa-web" worktree add --detach "$wt" "$1" >/dev/null \
+      || die "web 워크트리를 못 만들었습니다 ($1)."
+  else
+    git -C "$wt" checkout --detach "$1" >/dev/null 2>&1 || die "web 워크트리를 $1 로 못 옮겼습니다."
+  fi
+  warn "web 워크트리는 node_modules 를 따로 깝니다 (첫 기동이 느립니다)."
+  say "$wt"
+}
+
+# ── up ──────────────────────────────────────────────────────────────────────
+cmd_up() {
+  local slot="" web=0 from="" build="--build"
+  local ref_server="" ref_ai="" ref_web=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --web)      web=1 ;;
+      --no-build) build="--no-build" ;;
+      --build)    build="--build" ;;
+      --from)     shift; from="$SETS/${1:?세트 이름이 필요합니다}.env"
+                  [ -f "$from" ] || die "그런 세트가 없습니다: $1 (./lab sets)" ;;
+      server=*)   ref_server="${1#server=}" ;;
+      ai=*)       ref_ai="${1#ai=}" ;;
+      web=*)      ref_web="${1#web=}"; web=1 ;;
+      -*)         die "모르는 옵션: $1" ;;
+      *)          slot="$1" ;;
+    esac
+    shift
+  done
+  if [ -z "$slot" ]; then slot="$(free_slot)"; fi
+  valid_slot "$slot" || die "환경 번호는 1..$MAX_SLOT 입니다 (받은 값: $slot)"
+
+  # ── ref 를 **환경을 만들기 전에** 풉니다 ──
+  # 나중에 풀면 오타 하나에 반쯤 만들어진 환경이 남고, 그게 `lab ls` 에 영영 뜹니다
+  # (2026-09-15 실측: `up 3 server=없는브랜치` → env-003 유령이 생겼습니다).
+  # 여기 있는 것은 전부 **읽기**입니다 — gh 조회와 ECR describe. 쓰는 것은 아래에서.
+  local sha_server="" sha_ai="" sha_web="" img_server="" img_ai=""
+  if [ -n "$ref_server" ]; then
+    sha_server="$(resolve_sha server "$ref_server")"
+    if [ "$sha_server" != "local" ]; then img_server="$(ecr_image server "$sha_server")"; fi
+  fi
+  if [ -n "$ref_ai" ]; then
+    sha_ai="$(resolve_sha ai "$ref_ai")"
+    if [ "$sha_ai" != "local" ]; then img_ai="$(ecr_image ai "$sha_ai")"; fi
+  fi
+  if [ -n "$ref_web" ] && [ "$ref_web" != "local" ]; then
+    sha_web="$(resolve_sha web "$ref_web")"
+  fi
+
+  # **다른 환경이 기동 중이면 알려줍니다.** 서버 하나 기동이 정점에서 3.5 코어를 쓰는데
+  # 박스는 2 vCPU 입니다(t4g 는 large 까지 전부 2). 같이 띄우면 서로 굶다가
+  # `start_period: 180s` 를 넘깁니다 -- 그때 보이는 것은 **원인 없는 unhealthy** 입니다.
+  booting="$(docker ps --filter health=starting --filter label=com.docker.compose.project \
+             --format '{{.Label "com.docker.compose.project"}}/{{.Label "com.docker.compose.service"}}' \
+             2>/dev/null | grep '^heymoa-env-' | tr '\n' ' ' || true)"
+  if [ -n "$booting" ]; then
+    warn "아직 기동 중인 것이 있습니다: $booting"
+    say "     ${c_dim}한 번에 하나씩 띄우세요 — 2 vCPU 에서 같이 뜨면 서로 굶습니다 (RUNBOOK A).${c_0}"
+  fi
+
+  ensure_env "$slot" "$from"
+  check_ports "$slot"
+
+  local name; name="$(slot_name "$slot")"
+  say "${c_b}$name${c_0} 를 띄웁니다 ${c_dim}(프로젝트 $(slot_proj "$slot"))${c_0}"
+
+  # ── 버전 고정 ──
+  # ref 를 준 것만 ECR 이미지로 갑니다. 안 준 것은 작업 트리를 굽습니다.
+  # 위에서 이미 풀었습니다. 여기는 **쓰기만** 합니다.
+  local pinned=0
+  if [ -n "$img_server" ]; then
+    cmd_set "$slot" "SERVER_IMAGE=$img_server" >/dev/null
+    say "  server  ${c_dim}$ref_server →${c_0} ${sha_server:0:12}"
+    pinned=1
+  fi
+  if [ -n "$img_ai" ]; then
+    cmd_set "$slot" "AI_IMAGE=$img_ai" >/dev/null
+    say "  ai      ${c_dim}$ref_ai →${c_0} ${sha_ai:0:12}"
+    pinned=1
+  fi
+  if [ -n "$sha_web" ]; then
+    local sha="$sha_web"
+    local wt; wt="$(web_worktree "$sha" "$slot" | tail -n 1)"
+    cmd_set "$slot" "WEB_SOURCE=$wt" >/dev/null
+    say "  web     ${c_dim}$ref_web →${c_0} ${sha:0:12}"
+  fi
+  # 전부 고정했으면 굽지 않습니다 -- gradle·uv 를 통째로 건너뜁니다.
+  if [ "$pinned" = 1 ] && [ -n "$ref_server" ] && [ -n "$ref_ai" ]; then build="--no-build"; fi
+
+  if [ "$web" = 1 ] && [ -z "$ref_web" ]; then
+    warn "web 은 환경마다 node_modules 를 따로 깝니다 (≈770MB)."
+  fi
+
+  local profile=""
+  if [ "$web" = 1 ]; then profile="--profile web"; fi
+  # shellcheck disable=SC2086
+  dc "$slot" $profile up -d $build --remove-orphans
+
+  # 앞단이 떠 있으면 새 환경을 곧바로 붙여 둡니다 -- 안 그러면 502 입니다.
+  if [ -n "$(proxy_cid)" ]; then
+    proxy_attach "$slot"
+    say "${c_dim}앞단에 붙였습니다. 주소를 열려면 ./lab proxy sync${c_0}"
+  fi
+
+  say ""
+  cmd_ports "$slot"
+  say ""
+  say "${c_dim}로그  ./lab logs $slot server -f${c_0}"
+  say "${c_dim}진단  ./lab doctor $slot${c_0}"
+}
+
+# ── 앞단 붙였다 떼기 ────────────────────────────────────────────────────────
+# 🔴 **앞단이 환경 네트워크에 붙어 있으면 그 네트워크를 못 지웁니다** --
+#    `network ... has active endpoints` 로 `down` 이 실패하고 **찌꺼기가 남습니다**
+#    (2026-09-15에 실제로 그렇게 되는 것을 따로 확인했습니다).
+#    그리고 `sync` 뒤에 뜬 환경은 앞단이 **안 붙어 있어서 502** 입니다.
+#    그래서 up 뒤에 붙이고 down 앞에 뗍니다. 앞단이 없으면 둘 다 아무 일도 안 합니다.
+proxy_cid() {
+  docker compose -p heymoa-lab-proxy -f "$PROXY/compose.yml" ps -q caddy 2>/dev/null || true
+}
+proxy_attach() {   # $1 = slot
+  local cid; cid="$(proxy_cid)"; [ -n "$cid" ] || return 0
+  docker network connect "$(slot_proj "$1")_default" "$cid" >/dev/null 2>&1 || true
+}
+proxy_detach() {   # $1 = slot
+  local cid; cid="$(proxy_cid)"; [ -n "$cid" ] || return 0
+  docker network disconnect "$(slot_proj "$1")_default" "$cid" >/dev/null 2>&1 || true
+}
+
+# ── ls ──────────────────────────────────────────────────────────────────────
+cmd_ls() {
+  local any=0 n
+  for n in $(live_slots); do
+    any=1
+    local name; name="$(slot_name "$n")"
+    local total up
+    total="$(dc "$n" ps -a --format '{{.Name}}' 2>/dev/null | grep -c . || true)"
+    up="$(running_count "$n")"
+    local badge="${c_dim}내려감${c_0}"
+    if [ "${up:-0}" -gt 0 ]; then badge="${c_g}${up}/${total} 실행중${c_0}"; fi
+    printf '%s%-8s%s  %s  %shttp://localhost:%s%s\n' \
+      "$c_b" "$name" "$c_0" "$badge" "$c_dim" "$(grep '^PORT_SERVER=' "$(slot_dir "$n")/.env" | cut -d= -f2)" "$c_0"
+    dc "$n" ps -a --format '   {{.Service}}\t{{.State}}\t{{.Status}}' 2>/dev/null || true
+  done
+  if [ "$any" = 0 ]; then say "${c_dim}띄워둔 환경이 없습니다. ./lab up${c_0}"; fi
+  return 0
+}
+
+cmd_ports() {
+  local n="${1:?환경 번호}"; valid_slot "$n" || die "환경 번호는 1..$MAX_SLOT"
+  local f; f="$(slot_dir "$n")/.env"
+  [ -f "$f" ] || die "$(slot_name "$n") 가 없습니다."
+  say "${c_b}$(slot_name "$n")${c_0}"
+  say "  server     http://localhost:$(grep '^PORT_SERVER='   "$f" | cut -d= -f2)"
+  say "  ai         http://localhost:$(grep '^PORT_AI='       "$f" | cut -d= -f2)/docs"
+  say "  web        http://localhost:$(grep '^PORT_WEB='      "$f" | cut -d= -f2)   ${c_dim}(--web 로 띄웠을 때)${c_0}"
+  # 🔴 **있지도 않은 주소를 적어 주지 않습니다.** 안쪽 다섯은 기본으로 안 내놓습니다(L-96).
+  #    그대로 두면 화면이 「localhost:12104」라고 말하고 **붙으면 아무것도 없습니다.**
+  if [ -n "${LAB_EXPOSE_INTERNAL:-}" ]; then
+    say "  postgres   localhost:$(grep '^PORT_POSTGRES=' "$f" | cut -d= -f2)   ${c_dim}heymoa/heymoa${c_0}"
+    say "  valkey     localhost:$(grep '^PORT_VALKEY='   "$f" | cut -d= -f2)"
+    say "  pyannote   localhost:$(grep '^PORT_PYANNOTE=' "$f" | cut -d= -f2)   ${c_dim}가짜${c_0}"
+    say "  soniox     localhost:$(grep '^PORT_SONIOX='   "$f" | cut -d= -f2)   ${c_dim}가짜 (실시간 전사)${c_0}"
+  else
+    say "  ${c_dim}postgres·valkey·가짜 셋은 밖에 안 내놓습니다 — 옆 환경이 닿습니다${c_0}"
+    say "  ${c_dim}들어가려면: ./lab sh $n postgres   ·   열려면: LAB_EXPOSE_INTERNAL=1 ./lab up $n${c_0}"
+  fi
+}
+
+# ── 노브 ────────────────────────────────────────────────────────────────────
+cmd_set() {
+  local n="${1:?환경 번호}"; shift
+  valid_slot "$n" || die "환경 번호는 1..$MAX_SLOT"
+  local f; f="$(slot_dir "$n")/.env"
+  [ -f "$f" ] || die "$(slot_name "$n") 가 없습니다. 먼저 ./lab up $n"
+  local kv k
+  for kv in "$@"; do
+    case "$kv" in *=*) ;; *) die "KEY=VALUE 모양이어야 합니다: $kv" ;; esac
+    k="${kv%%=*}"
+    case "$k" in
+      PORT_*|LAB_ENV) die "$k 는 lab 이 계산합니다. 바꾸지 마세요." ;;
+    esac
+    # set 구역에서 같은 키를 지우고 새로 답니다.
+    awk -v k="$k" -v mark="$MARK" '
+      $0==mark { inset=1; print; next }
+      inset && index($0, k"=")==1 { next }
+      { print }
+    ' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+    say "$kv" >> "$f"
+    say "${c_g}✓${c_0} $kv"
+  done
+  say "${c_dim}반영하려면  ./lab restart $n${c_0}"
+}
+
+cmd_unset() {
+  local n="${1:?환경 번호}"; shift
+  local f; f="$(slot_dir "$n")/.env"
+  local k
+  for k in "$@"; do
+    awk -v k="$k" -v mark="$MARK" '
+      $0==mark { inset=1; print; next }
+      inset && index($0, k"=")==1 { next }
+      { print }
+    ' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+    say "${c_g}✓${c_0} $k 를 뺐습니다"
+  done
+}
+
+cmd_show() {
+  local n="${1:?환경 번호}"
+  cat "$(slot_dir "$n")/.env"
+}
+
+# ── 나머지 ──────────────────────────────────────────────────────────────────
+cmd_restart() {
+  local n="${1:?환경 번호}"; shift
+  # 🔴 **한 번 돌고 끝나는 것들을 같이 돌립니다.** `aws-init`(큐 만들기)·`ai-migrate`
+  #    는 `exited` 라 `restart` 가 안 건드렸는데, 그 **입력이 바뀌면** 서버가 못 뜹니다 --
+  #    큐 이름에 환경을 넣고 재기동했더니 `QueueDoesNotExistException` 으로
+  #    exit 1 이었습니다(2026-09-15). 둘 다 **여러 번 돌려도 같은 결과**입니다.
+  dc "$n" up -d --no-deps aws-init ai-migrate >/dev/null 2>&1 || true
+  dc "$n" up -d --no-deps --force-recreate "${@:-server}"
+}
+cmd_logs()    { local n="${1:?환경 번호}"; shift; dc "$n" logs --tail 200 "$@" ; }
+cmd_sh()      { local n="${1:?환경 번호}"; local s="${2:-server}"; dc "$n" exec "$s" sh ; }
+
+cmd_down() {
+  local n="${1:?환경 번호 또는 all}"
+  if [ "$n" = "all" ]; then
+    local s; for s in $(live_slots); do cmd_down "$s"; done; return 0
+  fi
+  valid_slot "$n" || die "환경 번호는 1..$MAX_SLOT 또는 all"
+  say "$(slot_name "$n") 를 내립니다 — 볼륨까지 지웁니다."
+  proxy_detach "$n"
+  dc "$n" down -v --remove-orphans || true
+  rm -rf "$(slot_dir "$n")"
+  say "${c_g}✓${c_0} 내렸습니다."
+}
+
+cmd_save() {
+  local n="${1:?환경 번호}" name="${2:?세트 이름}"
+  mkdir -p "$SETS"
+  sed -n "/^${MARK}\$/,\$p" "$(slot_dir "$n")/.env" | tail -n +2 > "$SETS/$name.env"
+  say "${c_g}✓${c_0} $name 으로 저장했습니다 — ./lab up --from $name"
+}
+
+cmd_sets() {
+  ls "$SETS"/*.env 2>/dev/null | xargs -n1 basename 2>/dev/null | sed 's/\.env$//' \
+    || say "${c_dim}저장된 세트가 없습니다.${c_0}"
+}
+
+
+# ── 앞단 ────────────────────────────────────────────────────────────────────
+# 환경 하나가 주소 하나로 보이게 합니다. **같은 출처**로 만드는 것이 핵심입니다 —
+# `/v1`·`/ws`·`/actuator` 만 server 로 보내고 나머지는 web 으로 보내면, CORS 사전 요청 ·
+# 쿠키의 SameSite/Secure/Domain 조합 · WebSocket Origin 검사가 **한꺼번에** 사라집니다.
+PROXY="$HERE/proxy"
+
+cmd_proxy() {
+  local sub="${1:-help}"; shift || true
+  case "$sub" in
+    sync)
+      : "${LAB_DOMAIN:?LAB_DOMAIN 이 필요합니다 (예: LAB_DOMAIN=lab.heymoa.app)}"
+      cat "$PROXY/Caddyfile.head" > "$PROXY/Caddyfile"
+      local n
+      for n in $(live_slots); do
+        local name host
+        name="$(slot_name "$n")"
+        host="$name.$LAB_DOMAIN"
+        cat >> "$PROXY/Caddyfile" <<EOF
+
+http://$host {
+	# ⚠️ 순서가 뜻입니다. 먼저 적힌 것이 먼저 걸립니다.
+	# server 로 가는 것만 나열하고 **나머지 전부**를 web 으로 보냅니다 —
+	# 반대로 하면 새 API 경로가 생길 때마다 여기를 고쳐야 합니다.
+	@api path /v1/* /ws/* /actuator/* /internal/*
+	handle @api {
+		reverse_proxy server-$name:8080
+	}
+	handle {
+		reverse_proxy web-$name:3000
+	}
+}
+EOF
+      done
+
+      # 🔴 **호스트를 안 지납니다.** 예전엔 `host.docker.internal:12101` 로 갔는데,
+      #    그러려면 포트를 내놔야 하고 내놓으면 **옆 환경도 닿습니다**([L-96](결정사항.md#l-96)).
+      #    Caddy 를 각 환경 네트워크에 붙이고 **별명**(`server-env-001`)으로 부릅니다 --
+      #    이름이 겹치지 않게 compose 가 붙여 둡니다. 이미 붙어 있으면 조용히 넘어갑니다.
+      for n in $(live_slots); do proxy_attach "$n"; done
+      docker run --rm \
+        -v "$PROXY/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine \
+        caddy validate --config /etc/caddy/Caddyfile >/dev/null 2>&1 \
+        || die "Caddyfile 이 유효하지 않습니다. $PROXY/Caddyfile 을 보세요."
+      say "${c_g}✓${c_0} Caddyfile 을 다시 썼습니다 ($(grep -c '^http://' "$PROXY/Caddyfile") 개 호스트)"
+      if docker compose -p heymoa-lab-proxy -f "$PROXY/compose.yml" ps -q caddy 2>/dev/null | grep -q .; then
+        # **무중단입니다.** 환경을 하나 더 띄워도 다른 환경의 연결이 안 끊깁니다.
+        docker compose -p heymoa-lab-proxy -f "$PROXY/compose.yml" exec -T caddy \
+          caddy reload --config /etc/caddy/Caddyfile && say "${c_g}✓${c_0} reload 했습니다"
+      fi
+      ;;
+    up)
+      [ -f "$PROXY/Caddyfile" ] || cmd_proxy sync
+      local profile=""
+      # 터널은 토큰이 있을 때만 띄웁니다. 없으면 앞단만 뜨고 로컬에서 호스트명으로 봅니다.
+      if [ -n "${CF_TUNNEL_TOKEN:-}" ]; then profile="--profile tunnel"; fi
+      # shellcheck disable=SC2086
+      docker compose -p heymoa-lab-proxy -f "$PROXY/compose.yml" $profile up -d
+      say "${c_dim}로컬에서 확인: curl -H 'Host: env-001.$LAB_DOMAIN' http://127.0.0.1:${LAB_PROXY_PORT:-8088}/${c_0}"
+      ;;
+    down)  docker compose -p heymoa-lab-proxy -f "$PROXY/compose.yml" down ;;
+    logs)  docker compose -p heymoa-lab-proxy -f "$PROXY/compose.yml" logs --tail 100 "$@" ;;
+    show)  cat "$PROXY/Caddyfile" 2>/dev/null || say "${c_dim}아직 없습니다. ./lab proxy sync${c_0}" ;;
+    *)     say "./lab proxy [up|down|sync|logs|show]" ;;
+  esac
+}
+
+
+# ── 비우기 ──────────────────────────────────────────────────────────────────
+# 환경을 **안 내리고** 데이터만 비웁니다. `down` 은 볼륨째 지우고 다시 세우는 데 몇 분이
+# 걸리는데, 시나리오를 다시 돌리려고 매번 그럴 이유가 없습니다.
+#
+# `TRUNCATE … RESTART IDENTITY CASCADE` 를 씁니다 — **저장소가 이미 쓰는 방식**입니다.
+# 통합 테스트가 그것으로 격리하고 있어서 롤백 함정(열린 트랜잭션에 얹어 되감기)을
+# 이미 피한 코드가 있습니다. 여기서 다른 방식을 쓰면 둘이 갈립니다.
+cmd_reset() {
+  local n="${1:?환경 번호}"; valid_slot "$n" || die "환경 번호는 1..$MAX_SLOT"
+  [ -f "$(slot_dir "$n")/.env" ] || die "$(slot_name "$n") 가 없습니다."
+  [ -n "$(dc "$n" ps -q postgres 2>/dev/null)" ] || die "postgres 가 안 떠 있습니다."
+
+  say "$(slot_name "$n") 의 데이터를 비웁니다 ${c_dim}(스키마와 마이그레이션 기록은 남깁니다)${c_0}"
+  # 🔴 **마이그레이션 기록을 빼는 것이 핵심입니다.** 같이 비우면 다음 기동에서 처음부터
+  #    다시 적용하려 들고, 스키마는 이미 있으니 거기서 죽습니다.
+  #
+  #    **둘 다 빼야 합니다.** 처음에 `flyway_schema_history`(server) 만 빼고
+  #    `alembic_version`(ai) 을 빠뜨려서, 비운 다음 기동에서 ai 가
+  #    `DuplicateTable` 로 죽었습니다 (2026-09-15 실제로 밟음). 저장소가 둘이라
+  #    도구도 둘입니다 — 한쪽만 아는 목록은 반드시 반쪽입니다.
+  local keep="'flyway_schema_history', 'alembic_version'"
+  local sql="
+    DO \$\$
+    DECLARE t text;
+    BEGIN
+      SELECT string_agg(format('%I.%I', schemaname, tablename), ', ')
+        INTO t
+        FROM pg_tables
+       WHERE schemaname = 'public' AND tablename NOT IN ($keep);
+      IF t IS NOT NULL THEN
+        EXECUTE 'TRUNCATE TABLE ' || t || ' RESTART IDENTITY CASCADE';
+      END IF;
+    END \$\$;"
+
+  for db in heymoa heymoa_ai; do
+    dc "$n" exec -T postgres psql -U heymoa -d "$db" -v ON_ERROR_STOP=1 -q -c "$sql" \
+      && say "  ${c_g}✓${c_0} $db"
+  done
+
+  # Valkey 도 같이 비웁니다 -- 안 비우면 옛 세션 키가 남아 새 회의가 「이미 진행 중」이 됩니다.
+  dc "$n" exec -T valkey valkey-cli FLUSHALL >/dev/null && say "  ${c_g}✓${c_0} valkey"
+
+  say "${c_dim}서버는 안 건드렸습니다. 스케줄러가 돌던 것이 있으면 다음 tick 에 빈 것을 봅니다.${c_0}"
+}
+
+
+# ── 연기 검사 ──────────────────────────────────────────────────────────────
+# **이 버전 조합이 실제로 맞물리는가.** 각 저장소의 테스트는 자기 안에서만 초록이라,
+# 두 저장소의 계약이 어긋난 것은 띄워서 한 번 돌려봐야 보입니다 — 2026-09-15 에
+# 손으로 그렇게 찾았고, 손으로 찾은 것은 다시 안 찾아져서 여기 굳혔습니다.
+cmd_smoke() {
+  local n="${1:?환경 번호}"; valid_slot "$n" || die "환경 번호는 1..$MAX_SLOT"
+  local f; f="$(slot_dir "$n")/.env"
+  [ -f "$f" ] || die "$(slot_name "$n") 가 없습니다."
+  [ -n "$(dc "$n" ps -q server 2>/dev/null)" ] || die "server 가 안 떠 있습니다."
+
+  # 🔴 **떠 있는 것과 답할 준비가 된 것은 다릅니다.** 갓 띄운 환경에 바로 돌리면
+  #    ai 가 아직 기동 중이라 `ConnectionResetError` 가 나고, 그것이 **계약이 어긋난 것처럼**
+  #    보입니다 -- 문구는 「못 읽었습니다」로 정직하지만, **읽는 사람은 빨강을 봅니다**
+  #    (2026-09-15: 처음부터 돌려 보다 실제로 밟았습니다).
+  #    기다립니다 -- 무한정은 아니고, 안 되면 **왜 안 되는지 말하고** 멈춥니다.
+  local waited=0
+  while :; do
+    local notready
+    notready="$(dc "$n" ps -a --format '{{.Service}} {{.Health}}' 2>/dev/null \
+      | awk '$2 == "starting" { print $1 }' | tr '\n' ' ')"
+    if [ -z "$notready" ]; then break; fi
+    if [ "$waited" -ge 180 ]; then
+      die "아직 기동 중입니다: $notready
+     180초를 기다렸습니다. ./lab doctor $n 으로 왜 안 뜨는지 보세요 --
+     **연기 검사를 지금 돌리면 계약이 어긋난 것처럼 보입니다.**"
+    fi
+    [ "$waited" = 0 ] && say "${c_dim}기동이 끝나기를 기다립니다: $notready${c_0}" >&2
+    sleep 5; waited=$((waited + 5))
+  done
+
+  local uid="0SMOKEUSER001"
+  # 사용자를 심습니다. **검사가 자기 것만 씁니다** -- 남의 데이터에 기대면 `reset` 뒤에 깨집니다.
+  dc "$n" exec -T postgres psql -U heymoa -d heymoa -q -v ON_ERROR_STOP=1 -c \
+    "insert into users (id, name, email, created_at, updated_at)
+     values ('$uid','연기검사','smoke@heymoa.test', now(), now())
+     on conflict (id) do nothing;" >/dev/null || die "사용자를 못 심었습니다."
+
+  SMOKE_BASE="http://localhost:$(grep '^PORT_SERVER=' "$f" | cut -d= -f2)" \
+  SMOKE_AI_BASE="http://localhost:$(grep '^PORT_AI=' "$f" | cut -d= -f2)" \
+  SMOKE_COOKIE="access_token_$(slot_name "$n")" \
+  SMOKE_INTERNAL_TOKEN="${LAB_INTERNAL_TOKEN:-lab-internal-$(slot_name "$n")}" \
+  SMOKE_USER_ID="$uid" \
+  SMOKE_WS="ws://localhost:$(grep '^PORT_SERVER=' "$f" | cut -d= -f2)/ws/transcriptions" \
+  SMOKE_WEB_ORIGIN="$(grep '^LAB_ORIGIN=' "$f" | cut -d= -f2- | grep . \
+    || echo "http://localhost:$(grep '^PORT_WEB=' "$f" | cut -d= -f2)")" \
+    python3 "$HERE/smoke.py"
+}
+
+# ── doctor ──────────────────────────────────────────────────────────────────
+# 여기 적힌 것들은 전부 2026-09-14 에 실제로 밟은 것들입니다. 로그만 봐서는
+# 원인이 안 보이는 것들이라 진단을 따로 둡니다.
+# 사고 났을 때 ③ 「누가 언제 무엇을」. 파이썬 한 줄을 붙여 넣게 두지 않습니다 --
+# 사고 중에 필요한 건 명령 하나입니다.
+cmd_audit() {
+  local n="${1:-50}"
+  local f="$HERE/audit.jsonl"
+  [ -f "$f" ] || die "아직 기록이 없습니다: $f"
+  # 회전했으면 이전 세대를 앞에 붙입니다 (platform/server.mjs 가 2 MiB 에서 한 세대 회전).
+  # 없는 파일을 cat 에 넘기면 pipefail 이 1 을 물려받아 **절차 명령이 늘 실패로 끝납니다.**
+  local files=()
+  if [ -f "$f.1" ]; then files+=("$f.1"); fi
+  files+=("$f")
+  cat "${files[@]}" | tail -n "$n" | python3 -c '
+import sys, json
+for line in sys.stdin:
+    if not line.strip(): continue
+    try: e = json.loads(line)
+    except ValueError: continue
+    mark = "" if e.get("exit") in (0, None) else "  <- 실패 exit=%s" % e["exit"]
+    print("%s  %-8s %-8s %s%s" % (e.get("at","?")[:19], e.get("actor","?"),
+          e.get("action","?"), " ".join(map(str, e.get("args", []))), mark))
+'
+}
+
+cmd_doctor() {
+  local n="${1:?환경 번호}"; valid_slot "$n" || die "환경 번호는 1..$MAX_SLOT"
+  local f; f="$(slot_dir "$n")/.env"
+  [ -f "$f" ] || die "$(slot_name "$n") 가 없습니다."
+  say "${c_b}$(slot_name "$n") 진단${c_0}"
+  say ""
+
+  local ps; ps="$(dc "$n" ps -a --format '{{.Service}} {{.State}} {{.Status}}' 2>/dev/null || true)"
+  if [ -z "$ps" ]; then say "컨테이너가 없습니다. ./lab up $n"; return 0; fi
+  say "$ps" | sed 's/^/  /'
+  say ""
+
+  # 🔴 **크래시 루프는 `ps` 에 안 보입니다.** `restart: unless-stopped` 를 켜면 죽고 다시
+  #    뜨는 사이에 running 으로 보이고, 로그도 매번 처음부터라 「방금 떴네」로 읽힙니다.
+  #    재시작 횟수는 거짓말을 못 합니다.
+  local id cnt nm
+  for id in $(dc "$n" ps -q 2>/dev/null); do
+    cnt="$(docker inspect -f '{{.RestartCount}}' "$id" 2>/dev/null)"
+    if [ "${cnt:-0}" -gt 0 ]; then
+      nm="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$id" 2>/dev/null)"
+      warn "$nm 이 ${cnt}번 다시 떴습니다 — 크래시 루프일 수 있습니다."
+      say "     ${c_dim}\`ps\` 는 running 으로 보입니다. ./lab logs $n $nm 의 맨 앞을 보세요.${c_0}"
+    fi
+  done
+
+  # server 가 unhealthy 인데 로그에는 다 떴다고 나오는 경우
+  if say "$ps" | grep -q '^server .*unhealthy'; then
+    if dc "$n" logs server 2>/dev/null | grep -q 'Started ApplicationKt'; then
+      warn "server 가 unhealthy 인데 로그에는 'Started ApplicationKt' 가 있습니다."
+      say "     앱이 아니라 ${c_b}헬스체크${c_0} 문제입니다. local 프로필은 actuator 가 8080 에 같이 붙습니다"
+      say "     — 8081 을 치면 영원히 unhealthy 입니다. compose.yml 의 server healthcheck 를 보세요."
+    else
+      warn "server 가 unhealthy 이고 기동 로그도 없습니다 — ./lab logs $n server"
+    fi
+  fi
+
+  # postgres 가 깨끗한 볼륨에서 exit 1
+  if say "$ps" | grep -q '^postgres .*[Ee]xited'; then
+    warn "postgres 가 죽었습니다."
+    say "     PG18 이미지의 마운트 자리는 ${c_b}/var/lib/postgresql${c_0} 입니다. /data 에 걸면"
+    say "     깨끗한 볼륨에서 exit 1 로 죽습니다."
+  fi
+
+  # ai 는 server 가 healthy 해야 뜹니다 — server 가 걸리면 ai 는 영원히 Created 입니다
+  if say "$ps" | grep -q '^ai .*[Cc]reated'; then
+    warn "ai 가 아직 안 떴습니다 — server 가 healthy 가 되기를 기다립니다 (depends_on)."
+  fi
+
+  # 조용히 기능만 꺼지는 것들
+  local bucket; bucket="$(grep '^AUDIO_S3_BUCKET=' "$f" | cut -d= -f2- || true)"
+  if [ -z "$bucket" ]; then
+    say "${c_y}·${c_0} AUDIO_S3_BUCKET 이 비어 있습니다 → 조각 적재를 안 하고, 그래서"
+    say "  ${c_dim}화자 분리가 통째로 안 돕니다. 안 터지고 조용히 안 됩니다.${c_0}"
+  fi
+  grep -q '^SONIOX_API_KEY=.\+' "$f" 2>/dev/null || \
+    say "${c_y}·${c_0} SONIOX_API_KEY 가 비었습니다 → 녹음은 돌지만 ${c_dim}전사가 안 붙습니다.${c_0}"
+  grep -q '^PYANNOTE_BASE_URL=' "$f" 2>/dev/null || \
+    say "${c_dim}·${c_0} 화자 분리는 ${c_b}가짜${c_0}입니다 (fake-pyannote). ${c_dim}노브: PYANNOTE_MODE·_DROP·_SKEW·_DELAY${c_0}"
+  grep -q '^GATEWAY_BASE_URL=' "$f" 2>/dev/null || \
+    say "${c_dim}·${c_0} LLM 은 ${c_b}가짜${c_0}입니다 (fake-model)."
+
+  say ""
+  say "${c_dim}건강${c_0}"
+  # 🔴 **도커의 healthy 를 그대로 믿지 않습니다.** 재 봤습니다(2026-09-15):
+  #    postgres 를 세웠더니 server 는 **2분** 뒤에야 unhealthy 가 됐고(30초 × 5회),
+  #    그동안 `/actuator/health` 는 **DOWN 을 답한 게 아니라 아예 안 답했습니다.**
+  #    ai 는 **끝까지 healthy** 였습니다 -- `/health` 가 `{"status":"ok"}` 리터럴이라
+  #    DB 가 죽어도 그대로 ok 입니다(그 파일에 「liveness probe」라고 적혀 있습니다).
+  #    그래서 여기서 **직접 묻고, 멈춘 것과 아픈 것을 갈라 말합니다.**
+  local ports="$(slot_dir "$n")/.env"
+  probe() {   # $1 이름  $2 주소  $3 꼬리말
+    local code
+    # 🔴 `set -e` 아래에서는 **curl 이 실패하면 함수가 통째로 죽습니다.**
+    #    못 붙으면 exit 7, 시간 초과면 28 -- 즉 **가장 알고 싶은 경우에만**
+    #    이 블록이 조용히 사라집니다. 실제로 postgres 를 세웠더니 「건강」 아래가
+    #    **빈 줄**이었습니다(2026-09-15). 빈 줄은 「괜찮다」로 읽힙니다.
+    code="$(curl -s -m 3 -o /dev/null -w '%{http_code}' "$2" 2>/dev/null || true)"
+    case "$code" in
+      200) say "  ${c_g}✓${c_0} $1 $3" ;;
+      000) say "  ${c_r}✗${c_0} $1 ${c_b}3초 안에 답을 안 합니다${c_0} -- ${c_dim}DOWN 이 아니라 멈춘 것입니다. 도커는 아직 healthy 라고 할 수 있습니다${c_0}" ;;
+      *)   say "  ${c_r}✗${c_0} $1 ${c_b}$code${c_0}" ;;
+    esac
+  }
+  # 기본 나무가 아니면 말해 줍니다. 기본이면 조용합니다 -- 늘 떠드는 줄은 안 읽힙니다.
+  local built
+  # 🔴 **도는 컨테이너의 이미지 이름에 묻습니다.** 런타임 env 로 적었더니
+  #    env 는 지금 셸에서 풀리고 이미지는 옛것이라 **화면이 거짓말을 했습니다**(L-117).
+  local svc
+  for svc in server ai; do
+    built="$(docker inspect -f '{{.Config.Image}}' "$(dc "$n" ps -q "$svc" 2>/dev/null)" 2>/dev/null || true)"
+    case "$built" in
+      ""|"heymoa-$svc:local") : ;;
+      *) say "  ${c_y}⚠${c_0} $svc 이미지가 ${c_b}$built${c_0} 입니다 ${c_dim}(작업 트리를 구운 것이 아닙니다)${c_0}" ;;
+    esac
+  done
+  probe "server /actuator/health" "http://localhost:$(grep '^PORT_SERVER=' "$ports" | cut -d= -f2)/actuator/health" ""
+  probe "ai     /health" "http://localhost:$(grep '^PORT_AI=' "$ports" | cut -d= -f2)/health" \
+        "${c_dim}살아있음만 봅니다 -- DB 가 죽어도 ok 입니다${c_0}"
+
+  say ""
+  say "${c_dim}메모리${c_0}"
+  local ids; ids="$(dc "$n" ps -q 2>/dev/null | tr '\n' ' ')"
+  if [ -n "$ids" ]; then
+    # shellcheck disable=SC2086
+    # 🔴 **컨테이너 이름이 아니라 서비스 이름을 씁니다.** 도커는 다시 만들 때
+    #    옛 것이 남아 있으면 `a52f0a84e7ea_heymoa-env-001-fake-model-1` 처럼 앞에 해시를
+    #    붙입니다 -- 그러면 이 표가 갑자기 읽을 수 없게 됩니다(2026-09-15 실제로 그랬습니다).
+    #    라벨은 안 뭉개집니다. 관제(`server.mjs`)도 같은 이유로 라벨을 씁니다.
+    # 🔴 **지금 쓰는 양만 보면 늦습니다.** `docker stats` 는 이 순간만 말해 줍니다 --
+    #    컨테이너가 죽는 것은 **정점**에서이고, 그때는 로그에 아무것도 안 남습니다
+    #    (커널이 JVM 보다 먼저 죽입니다, [L-84]). `memory.peak` 은 기동 정점까지
+    #    포함한 **최고 수위**라 「언젠가 죽나」를 지금 답해 줍니다.
+    for id in $ids; do
+      local svc vals
+      svc="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$id" 2>/dev/null)"
+      vals="$(docker exec "$id" sh -c 'cat /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory.max' 2>/dev/null | tr '\n' ' ')"
+      # 못 읽으면 **못 읽었다고 합니다.** 빈 줄은 「괜찮다」가 아닙니다([L-80]).
+      case "$vals" in
+        [0-9]*\ [0-9]*\ [0-9]*) : ;;
+        *) printf '  %-14s %s\n' "$svc" "$(say "${c_dim}수위를 못 읽었습니다${c_0}")"; continue ;;
+      esac
+      printf '%s' "$vals" | awk -v n="$svc" -v w="$c_y" -v z="$c_0" '{
+        pct = $3 ? $2 * 100 / $3 : 0
+        printf "  %-14s %5.0fM  정점 %5.0fM / %5.0fM  %s%4.0f%%%s\n", \
+          n, $1/1048576, $2/1048576, $3/1048576, (pct >= 85 ? w : ""), pct, (pct >= 85 ? z : "")
+      }'
+    done
+    say "${c_dim}정점이 85% 를 넘으면 부하가 걸릴 때 커널이 죽입니다 — 로그엔 안 남습니다${c_0}"
+  fi
+  return 0
+}
+
+cmd_help() {
+  cat <<'EOF'
+heymoa-lab — heymoa 한 벌을 띄웠다 내립니다. 여러 벌이 동시에 뜹니다.
+
+  ./lab up [N] [server=REF] [ai=REF] [web=REF] [--web] [--from 세트]
+                          띄웁니다. N 을 빼면 빈 자리를 고릅니다
+                          REF 는  #210 (PR) · dev (브랜치) · 40자 SHA · local (작업 트리)
+                          ref 를 주면 SHA 로 고정하고 ECR 이미지를 씁니다 — 빌드를 건너뜁니다
+  ./lab ls                뭐가 떠 있나
+  ./lab ports N           이 환경의 주소들
+  ./lab doctor N          왜 안 되나 (로그만으론 안 보이는 것들)
+  ./lab logs N [서비스]    ./lab logs 1 server -f
+  ./lab sh N [서비스]      컨테이너 안으로
+  ./lab set N KEY=VAL     노브를 돌립니다 → ./lab restart N
+  ./lab unset N KEY
+  ./lab show N            지금 이 환경의 설정 전부
+  ./lab restart N [서비스] 안 내리고 다시 (기본: server)
+  ./lab reset N           데이터만 비웁니다 — 안 내리고 시나리오를 다시 돌릴 때
+  ./lab audit [N줄]       누가 언제 무엇을 (기본 50줄)
+  ./lab config            배포할 때 넣어야 하는 설정 목록 (--write 로 갱신)
+  ./lab isolate           두 환경이 정말 갈라지나 (띄우지 않고 봅니다)
+  ./lab safety N          안전장치가 **아직 닫혀 있나** — 돌고 있는 컨테이너에 직접 묻습니다
+  ./lab smoke N           **이 버전 조합이 맞물리나** — 회의 하나를 끝까지 돌립니다
+  ./lab save N 이름        지금 설정을 세트로
+  ./lab sets              저장된 세트
+  ./lab down N | all      내립니다. 볼륨까지 지웁니다
+
+앞단 (공개 주소가 필요할 때만)
+
+  LAB_DOMAIN=lab.heymoa.app ./lab proxy sync    떠 있는 환경에 맞춰 다시 씁니다
+  ./lab proxy up / down / logs / show
+
+자주 쓰는 노브
+
+  ./lab set 1 PYANNOTE_MODE=failed      업체가 실패로 답한다
+  ./lab set 1 PYANNOTE_DROP=1           webhook 이 아예 안 온다
+  ./lab set 1 SONIOX_MODE=error        전사 업체가 재시도 가능한 오류로 끊는다
+  ./lab set 1 SONIOX_MODE=silent       전사 업체가 받기만 하고 답을 안 한다
+  ./lab set 1 PYANNOTE_SKEW=299         업체 시계가 299초 앞선다 (2026-08-19 실측값)
+  ./lab set 1 SERVER_IMAGE=<레지스트리>/heymoa-server:<sha>
+  ./lab set 1 OTEL_SDK_DISABLED=false OTEL_LOGS_EXPORTER=otlp
+
+진짜 의존을 붙이는 건 README 를 보세요. secrets.env 에 키를 넣습니다.
+EOF
+}
+
+# ── 기록 ────────────────────────────────────────────────────────────────────
+# 🔴 **여태 CLI 는 아무것도 안 남겼습니다.** `audit.jsonl` 에는 관제 화면에서 누른
+#    것만 들어 있었습니다 -- 확인해 보니 서른넷 전부 그렇습니다(2026-09-15).
+#    절차서 E-③ 은 「누가 언제 무엇을」이라고 적어 놨는데 **터미널에서 한 일은
+#    한 줄도 없습니다.** 박스에서는 대부분이 터미널입니다.
+#    관제(`server.mjs`)와 **같은 모양**으로 씁니다 -- 안 그러면 `./lab audit` 이 반쪽만 읽습니다.
+AUDIT="$HERE/audit.jsonl"
+AUDIT_MAX=$(( 2 * 1024 * 1024 ))
+audit_write() {   # $1 = action, $2 = exit, 나머지 = args
+  local action="$1" code="$2"; shift 2
+  local args="" a
+  for a in "$@"; do args="$args,\"$(printf '%s' "$a" | sed 's/["\\]/\\&/g')\""; done
+  [ -n "$args" ] && args="${args#,}"
+  # 회전은 관제와 같은 자리에서 같은 크기로. 두 쪽이 다르면 한쪽이 파일을 두 배로 키웁니다.
+  if [ -f "$AUDIT" ] && [ "$(wc -c < "$AUDIT" | tr -d ' ')" -gt "$AUDIT_MAX" ]; then
+    mv "$AUDIT" "$AUDIT.1" 2>/dev/null || true
+  fi
+  printf '{"at":"%s","actor":"%s","action":"%s","args":[%s],"exit":%s}\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" "${USER:-cli}@cli" "$action" "$args" "$code" \
+    >> "$AUDIT" 2>/dev/null || true
+}
+
+#: 상태를 바꾸는 것만 남깁니다. 읽기만 하는 것(ls·ports·show·logs·doctor·audit)은 안 남깁니다 --
+#  남기면 **기록이 조회로 가득 차서** 「누가 무엇을 바꿨나」가 안 보입니다.
+case "${1:-help}" in
+  up|down|restart|reset|set|unset|proxy)
+    # 🔴 **감싸지 않고 덫을 놓습니다.** `cmd_x "$@" || c=$?` 로 감싸면
+    #    `die` 가 **그 자리에서 exit** 해 버려서 **실패한 것만 기록에 안 남습니다** --
+    #    제일 남아야 하는 것이 빠집니다(첫 판이 그랬습니다, 2026-09-15).
+    #    EXIT 덫은 `die` 든 정상 종료든 **똑같이** 걸립니다.
+    _act="$1"; shift; _args=("$@")
+    trap 'audit_write "$_act" "$?" ${_args[@]+"${_args[@]}"}' EXIT
+    "cmd_${_act}" "$@"
+    exit $?
+    ;;
+esac
+
+case "${1:-help}" in
+  up)     shift; cmd_up "$@" ;;
+  ls|list) shift; cmd_ls "$@" ;;
+  ports)   shift; cmd_ports "$@" ;;
+  set)    shift; cmd_set "$@" ;;
+  unset)  shift; cmd_unset "$@" ;;
+  show)    shift; cmd_show "$@" ;;
+  restart)shift; cmd_restart "$@" ;;
+  logs)    shift; cmd_logs "$@" ;;
+  sh|shell) shift; cmd_sh "$@" ;;
+  down)   shift; cmd_down "$@" ;;
+  doctor)  shift; cmd_doctor "$@" ;;
+  audit)   shift; cmd_audit "$@" ;;
+  # 랩은 `local` 프로필로 돌아서 운영이 요구하는 `${VAR}` 를 **한 번도 안 풉니다.**
+  # 그래서 이건 컨테이너가 아니라 **소스**에 묻습니다 -- 띄우지 않고도 답합니다.
+  config)  shift; exec python3 "$HERE/config.py" "$@" ;;
+  # 띄우지 않고 봅니다 -- 두 슬롯을 렌더해서 **밖을 가리키면서 같은 값**을 찾습니다.
+  isolate) shift; exec python3 "$HERE/isolate.py" "$@" ;;
+  proxy)   shift; cmd_proxy "$@" ;;
+  reset)  shift; cmd_reset "$@" ;;
+  safety)  shift; "$HERE/safety.sh" "$@" ;;
+  smoke)   shift; cmd_smoke "$@" ;;
+  save)    shift; cmd_save "$@" ;;
+  sets)    shift; cmd_sets "$@" ;;
+  help|-h|--help) cmd_help ;;
+  *) die "모르는 명령: $1  (./lab help)" ;;
+esac

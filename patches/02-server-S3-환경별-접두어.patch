@@ -1,0 +1,209 @@
+diff --git a/src/main/kotlin/com/heymoa/diarization/application/AssembleDiarizationJobService.kt b/src/main/kotlin/com/heymoa/diarization/application/AssembleDiarizationJobService.kt
+index 1ff1b959..25af3b77 100644
+--- a/src/main/kotlin/com/heymoa/diarization/application/AssembleDiarizationJobService.kt
++++ b/src/main/kotlin/com/heymoa/diarization/application/AssembleDiarizationJobService.kt
+@@ -5,6 +5,7 @@ import com.heymoa.diarization.infra.DiarizationProperties
+ import com.heymoa.diarization.infra.pyannote.PyannoteApi
+ import com.heymoa.diarization.infra.pyannote.dto.DiarizeApiRequest
+ import com.heymoa.transcription.domain.CaptureContract
++import com.heymoa.transcription.infra.TranscriptionProperties
+ import org.slf4j.LoggerFactory
+ import org.springframework.stereotype.Service
+ import java.time.Clock
+@@ -37,6 +38,8 @@ class AssembleDiarizationJobService(
+     private val encoder: MergedAudioEncoder,
+     private val api: PyannoteApi,
+     private val properties: DiarizationProperties,
++    /** 접두어는 조각과 **같은 자리**에서 온다 — 둘이 갈리면 합본만 다른 폴더로 간다. */
++    private val audioProperties: TranscriptionProperties,
+     private val clock: Clock,
+ ) {
+     private val log = LoggerFactory.getLogger(javaClass)
+@@ -104,7 +107,8 @@ class AssembleDiarizationJobService(
+     }
+ 
+     /** `notes/{noteId}/` 하나가 삭제 뿌리다 — 노트를 지울 때 그 접두어만 쓸면 된다. */
+-    private fun mergedKey(noteId: String, jobId: String) = "notes/$noteId/merged/$jobId.flac"
++    private fun mergedKey(noteId: String, jobId: String) =
++        "${audioProperties.audio.keyPrefix}notes/$noteId/merged/$jobId.flac"
+ 
+     private companion object {
+         /**
+diff --git a/src/main/kotlin/com/heymoa/transcription/application/AudioIngestHandler.kt b/src/main/kotlin/com/heymoa/transcription/application/AudioIngestHandler.kt
+index 7ddfca8b..a0935789 100644
+--- a/src/main/kotlin/com/heymoa/transcription/application/AudioIngestHandler.kt
++++ b/src/main/kotlin/com/heymoa/transcription/application/AudioIngestHandler.kt
+@@ -109,7 +109,8 @@ class AudioIngestHandler(
+      * 6자리면 100만 개 = 8,300시간이라 한 세션이 절대 못 넘는다.
+      */
+     private fun objectKey(noteId: String, sessionId: String, objectSeq: Int): String =
+-        "notes/$noteId/sessions/$sessionId/${objectSeq.toString().padStart(OBJECT_SEQ_PAD, '0')}.pcm"
++        "${properties.audio.keyPrefix}notes/$noteId/sessions/$sessionId/" +
++            "${objectSeq.toString().padStart(OBJECT_SEQ_PAD, '0')}.pcm"
+ 
+     private fun sha256Hex(audio: ByteArray): String =
+         MessageDigest.getInstance("SHA-256").digest(audio).joinToString("") { "%02x".format(it) }
+diff --git a/src/main/kotlin/com/heymoa/transcription/infra/TranscriptionProperties.kt b/src/main/kotlin/com/heymoa/transcription/infra/TranscriptionProperties.kt
+index d5fc7674..a9f402db 100644
+--- a/src/main/kotlin/com/heymoa/transcription/infra/TranscriptionProperties.kt
++++ b/src/main/kotlin/com/heymoa/transcription/infra/TranscriptionProperties.kt
+@@ -30,6 +30,17 @@ data class TranscriptionProperties(
+     data class AudioProperties(
+         val bucket: String,
+         val region: String,
++        /**
++         * 모든 오디오 키 앞에 붙는다. 비어 있으면 아무것도 안 붙는다 — **운영이 그렇다.**
++         *
++         * 랩이 버킷 하나를 환경 여럿이 나눠 쓰기 위한 것이다. `env-001/` 처럼 주면
++         * 환경끼리 폴더가 갈리고, 수명주기 규칙 하나가 전부에 걸리며, 환경을 내릴 때
++         * 그 접두어만 쓸면 된다.
++         *
++         * **DB 에 남는 키에는 이 값이 들어간다.** 접두어를 바꾸면 옛 오브젝트를 못 찾는다 —
++         * 환경 하나의 수명 안에서는 안 바꾼다.
++         */
++        val keyPrefix: String = "",
+         /**
+          * 이 간격마다 버퍼를 민다. 죽으면 최대 이만큼의 **소리**를 잃는다 (전사는 안 잃는다 —
+          * 같은 바이트가 업체로도 가고 발화마다 DB 에 들어간다).
+diff --git a/src/test/kotlin/com/heymoa/diarization/application/AssembleDiarizationJobServiceIT.kt b/src/test/kotlin/com/heymoa/diarization/application/AssembleDiarizationJobServiceIT.kt
+index a75d6bf4..ea9b0222 100644
+--- a/src/test/kotlin/com/heymoa/diarization/application/AssembleDiarizationJobServiceIT.kt
++++ b/src/test/kotlin/com/heymoa/diarization/application/AssembleDiarizationJobServiceIT.kt
+@@ -13,6 +13,7 @@ import com.heymoa.transcription.application.TranscriptionSessionRepository
+ import com.heymoa.transcription.domain.AudioObject
+ import com.heymoa.transcription.domain.CaptureContract
+ import com.heymoa.transcription.domain.TranscriptionSession
++import com.heymoa.transcription.infra.TranscriptionProperties
+ import okhttp3.mockwebserver.MockResponse
+ import org.assertj.core.api.Assertions.assertThat
+ import org.junit.jupiter.api.Test
+@@ -43,6 +44,7 @@ class AssembleDiarizationJobServiceIT(
+     private val planFactory: MergePlanFactory,
+     private val api: PyannoteApi,
+     private val properties: DiarizationProperties,
++    private val audioProperties: TranscriptionProperties,
+     private val jobRepository: DiarizationJobRepository,
+     private val sessionRepository: TranscriptionSessionRepository,
+     private val audioObjectRepository: AudioObjectRepository,
+@@ -108,6 +110,28 @@ class AssembleDiarizationJobServiceIT(
+         } else {
+             properties.copy(pyannote = properties.pyannote.copy(apiKey = ""))
+         },
++        audioProperties = audioProperties,
++        clock = clock,
++    )
++
++    /**
++     * 접두어를 주면 합본이 그 폴더로 간다.
++     *
++     * **이것이 지키는 것은 접두어 선언이 아니라 조각과 합본이 같은 자리를 쓴다는 것이다.**
++     * 둘이 갈리면 조립이 조각을 못 찾거나, 찾더라도 합본만 다른 환경의 폴더에 떨어진다 —
++     * 버킷 하나를 환경 여럿이 나눠 쓰기 때문에 그때 남의 폴더를 건드린다.
++     */
++    private fun serviceWithPrefix(prefix: String) = AssembleDiarizationJobService(
++        state = state,
++        planFactory = planFactory,
++        source = source,
++        store = store,
++        encoder = encoder,
++        api = api,
++        properties = properties,
++        audioProperties = audioProperties.copy(
++            audio = audioProperties.audio.copy(keyPrefix = prefix),
++        ),
+         clock = clock,
+     )
+ 
+@@ -174,6 +198,27 @@ class AssembleDiarizationJobServiceIT(
+         assertThat(atPresign.stage).isEqualTo(DiarizationStage.ASSEMBLING)
+     }
+ 
++    @Test
++    fun `접두어를 주면 합본이 그 폴더로 간다`() {
++        noteWithAudio()
++        enqueueSubmitOk("p-prefix")
++
++        assertThat(serviceWithPrefix("env-001/")()).isTrue()
++
++        // 조각은 접두어 없이 심었는데 합본만 붙었다면 둘이 갈린 것이다.
++        assertThat(uploaded).singleElement().asString().startsWith("env-001/notes/")
++    }
++
++    @Test
++    fun `접두어가 비면 아무것도 안 붙는다 - 운영이 그 상태다`() {
++        noteWithAudio()
++        enqueueSubmitOk("p-noprefix")
++
++        assertThat(serviceWithPrefix("")()).isTrue()
++
++        assertThat(uploaded).singleElement().asString().startsWith("notes/")
++    }
++
+     @Test
+     fun `제출이 끝나면 업체 잡 번호가 남는다`() {
+         val noteId = noteWithAudio()
+diff --git a/src/test/kotlin/com/heymoa/transcription/application/AudioIngestHandlerTest.kt b/src/test/kotlin/com/heymoa/transcription/application/AudioIngestHandlerTest.kt
+index 3ff2e851..0b1197e7 100644
+--- a/src/test/kotlin/com/heymoa/transcription/application/AudioIngestHandlerTest.kt
++++ b/src/test/kotlin/com/heymoa/transcription/application/AudioIngestHandlerTest.kt
+@@ -8,8 +8,11 @@ import io.kotest.core.spec.style.DescribeSpec
+ import io.kotest.matchers.collections.shouldBeEmpty
+ import io.kotest.matchers.nulls.shouldNotBeNull
+ import io.kotest.matchers.shouldBe
++import io.mockk.every
+ import io.mockk.mockk
++import org.springframework.util.unit.DataSize
+ import java.security.MessageDigest
++import java.time.Duration
+ 
+ /**
+  * 소리를 잃는 것은 열화지만 **전사가 멈추는 것은 장애다.** 그래서 이 클래스의 계약은
+@@ -63,8 +66,46 @@ class AudioIngestHandlerTest :
+             override fun findAllByNoteIdOrderByCapture(noteId: String) = emptyList<AudioObject>()
+         }
+ 
+-        fun handler(store: AudioObjectStore, repository: AudioObjectRepository) =
+-            AudioIngestHandler(store, repository, mockk<TranscriptionProperties>(), TranscriptionMetrics())
++        /**
++         * **목이 아니라 실물 값이다.** 키를 만드는 데 `audio` 를 읽으므로, 목으로 두면
++         * 읽는 순간 "no answer found" 로 죽는다 — 그 실패는 결함이 아니라 목의 구멍이다.
++         */
++        fun audioProperties(keyPrefix: String = "") = TranscriptionProperties.AudioProperties(
++            bucket = "bucket-for-test",
++            region = "ap-northeast-2",
++            keyPrefix = keyPrefix,
++            flushInterval = Duration.ofSeconds(30),
++            bufferLimit = DataSize.ofMegabytes(5),
++            captureJumpThreshold = Duration.ofMillis(200),
++        )
++
++        fun handler(store: AudioObjectStore, repository: AudioObjectRepository, keyPrefix: String = "") =
++            AudioIngestHandler(
++                store,
++                repository,
++                // `it.` 을 빼면 안 된다 -- 이 스펙에 `audio` 라는 ByteArray 가 이미 있어서
++                // `every { audio }` 가 프로퍼티가 아니라 그 변수로 풀린다.
++                mockk<TranscriptionProperties>().also { every { it.audio } returns audioProperties(keyPrefix) },
++                TranscriptionMetrics(),
++            )
++
++        describe("접두어를 주면") {
++            it("모든 키 앞에 붙는다 - 버킷 하나를 환경 여럿이 나눠 쓰는 자리다") {
++                val store = FakeStore()
++
++                val saved = handler(store, FakeRepository(), "env-001/")
++                    .ingest(noteId, sessionId, 0, pending()).shouldNotBeNull()
++
++                saved.s3Key shouldBe "env-001/notes/$noteId/sessions/$sessionId/000000.pcm"
++            }
++
++            it("비면 아무것도 안 붙는다 - 운영이 그 상태다") {
++                val saved = handler(FakeStore(), FakeRepository(), "")
++                    .ingest(noteId, sessionId, 0, pending()).shouldNotBeNull()
++
++                saved.s3Key shouldBe "notes/$noteId/sessions/$sessionId/000000.pcm"
++            }
++        }
+ 
+         describe("조각을 적재하면") {
+             it("올린 뒤에 행을 남긴다") {

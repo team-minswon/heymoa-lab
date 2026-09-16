@@ -1,0 +1,23 @@
+diff --git a/src/main/resources/application.yml b/src/main/resources/application.yml
+index 684b66fe..4415387d 100644
+--- a/src/main/resources/application.yml
++++ b/src/main/resources/application.yml
+@@ -173,6 +173,8 @@ transcription:
+     # 비어 있으면 적재를 안 한다. 운영은 compose.yml 이 AUDIO_S3_BUCKET 을 넣는다
+     bucket: ${AUDIO_S3_BUCKET:}
+     region: ap-northeast-2
++    # 버킷 하나를 여럿이 나눠 쓸 때만 채운다. **운영은 비운다.**
++    key-prefix: ${AUDIO_S3_KEY_PREFIX:}
+     flush-interval: 30s
+     buffer-limit: 5MB
+     capture-jump-threshold: 200ms
+@@ -226,6 +228,9 @@ integration:
+     salt: ${INTEGRATION_TOKEN_ENCRYPTION_SALT}
+   state:
+     key: ${INTEGRATION_OAUTH_STATE_KEY}
++    # 인증 쿠키와 따로 둔다 -- 이쪽은 연동 왕복 10분짜리 nonce 라 수명도 범위도 다르다.
++    cookie-same-site: ${INTEGRATION_COOKIE_SAME_SITE:Lax}
++    cookie-secure: ${INTEGRATION_COOKIE_SECURE:false}
+   web-redirect-uri: ${app.web.base-url}/settings/integrations
+   providers:
+     linear:
