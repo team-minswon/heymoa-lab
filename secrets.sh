@@ -7,7 +7,15 @@
 # 🔴 **prod 는 일부러 안 받습니다.** 받을 수 있게 만들어 두면 언젠가 받습니다.
 set -euo pipefail
 
-PROFILE="${AWS_PROFILE:-heymoa}"
+# 🔴 **`:-` 가 아니라 `-` 입니다.** 박스에는 `heymoa` 프로파일이 아예 없습니다 --
+#    인스턴스 롤로 붙거든요. `:-` 로 두면 빈 값을 「안 정한 것」으로 보고 heymoa 를
+#    넣고, aws 가 "그런 프로파일 없음"으로 죽는데, 이 스크립트는 그걸
+#    **「시크릿이 없다」로 잘못 보고**합니다 (2026-09-16 박스에서 밟았습니다).
+PROFILE="${AWS_PROFILE-heymoa}"
+AWSCLI=(aws)
+[ -n "$PROFILE" ] && AWSCLI+=(--profile "$PROFILE")
+# 박스는 IMDS 로 리전을 알지만, 못 받을 때 조용히 다른 리전을 보는 것보다 못박습니다.
+AWSCLI+=(--region "${AWS_REGION:-ap-northeast-2}")
 OUT="$(dirname "$0")/secrets.env"
 IDS="${LAB_SECRET_IDS:-heymoa/server/dev heymoa/ai/dev}"
 
@@ -21,7 +29,7 @@ fi
 #    앱이 기본값으로 떠서 **무엇이 비었는지 모르는 채** 이상하게 굽니다.
 missing=""
 for id in $IDS; do
-  aws --profile "$PROFILE" secretsmanager describe-secret --secret-id "$id" >/dev/null 2>&1 \
+  "${AWSCLI[@]}" secretsmanager describe-secret --secret-id "$id" >/dev/null 2>&1 \
     || missing="$missing $id"
 done
 if [ -n "$missing" ]; then
@@ -34,7 +42,7 @@ if [ -n "$missing" ]; then
   만드는 법 (값은 화면·인자·히스토리 어디에도 안 남깁니다):
 
     umask 077
-    aws --profile $PROFILE secretsmanager create-secret --region ap-northeast-2 \\
+    aws secretsmanager create-secret \\
       --name heymoa/server/dev --description 'heymoa-lab runtime secrets' \\
       --secret-string file:///dev/stdin <<'JSON'
     { "SONIOX_API_KEY": "", "OAUTH2_GOOGLE_CLIENT_ID": "", "OAUTH2_GOOGLE_CLIENT_SECRET": "" }
@@ -51,7 +59,7 @@ fi
 {
   echo "# $(date '+%F %T') 에 받았습니다. 손으로 고치지 마세요 — 다시 받으면 덮입니다."
   for id in $IDS; do
-    aws --profile "$PROFILE" secretsmanager get-secret-value \
+    "${AWSCLI[@]}" secretsmanager get-secret-value \
       --secret-id "$id" --query SecretString --output text \
     | python3 -c 'import json,sys
 for k, v in json.load(sys.stdin).items():
