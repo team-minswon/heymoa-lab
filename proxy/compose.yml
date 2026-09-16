@@ -52,6 +52,12 @@ services:
     #    보간하므로, 터널을 안 띄울 때도 그 한 줄이 앞단 전체를 못 뜨게 만듭니다.
     #    있는지 없는지는 `./lab proxy up` 이 먼저 봅니다.
     command: ["tunnel", "--no-autoupdate", "run", "--token", "${CF_TUNNEL_TOKEN:-}"]
+    # 🔴 **관제(7070)는 Caddy 안에 없습니다.** 호스트에서 도는 `platform/server.mjs` 라
+    #    터널이 직접 봐야 합니다. 이 줄이 없으면 Cloudflare 에 `lab.<도메인>` 경로를
+    #    `http://host.docker.internal:7070` 으로 적어도 **연결이 안 됩니다.**
+    #    (환경들은 Caddy 가 컨테이너 이름으로 부르므로 이 길이 필요 없습니다.)
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       caddy:
         condition: service_started
