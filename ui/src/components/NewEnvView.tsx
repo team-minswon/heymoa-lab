@@ -20,33 +20,33 @@ export function NewEnvView({
 
   if (slot === null) {
     return (
-      <div className="mx-auto max-w-[720px] px-6 py-6">
-        <h1 className="text-[16px] font-semibold text-ink">자리가 없습니다</h1>
-        <p className="mt-2 text-[12px] text-dim">하나 내리고 다시 오세요.</p>
+      <div className="mx-auto max-w-[760px] px-6 py-6">
+        <h1 className="text-[19px] font-semibold text-ink">자리가 없습니다</h1>
+        <p className="mt-2 text-[13.5px] text-dim">하나 내리고 다시 오세요.</p>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto flex max-w-[720px] flex-col gap-5 px-6 py-6">
+    <div className="mx-auto flex max-w-[760px] flex-col gap-6 px-6 py-7">
       <header>
-        <h1 className="num text-[18px] font-semibold tracking-[.01em] text-ink">env-00{slot} 를 조립합니다</h1>
-        <p className="mt-1.5 max-w-[58ch] text-[12px] leading-relaxed text-dim">
+        <h1 className="num text-[21px] font-semibold tracking-[.01em] text-ink">env-00{slot} 를 조립합니다</h1>
+        <p className="mt-2 max-w-[60ch] text-[13.5px] leading-relaxed text-dim">
           저장소 셋의 버전을 골라 <b className="text-ink">heymoa 한 벌</b>로 띄웁니다.
           바깥(화자분리 · 전사 · LLM)은 전부 가짜로 돌고 밖으로 나가는 것은 S3 뿐입니다.
         </p>
       </header>
 
-      <section className="rounded-panel border border-line bg-panel p-4">
+      <section className="rounded-panel border border-line bg-panel p-5">
         <NewEnv pick={pick.current} />
       </section>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <Button onClick={() => onUp(slot, pick.current)} loading={busy} disabled={tight}>
+      <div className="flex flex-wrap items-center gap-4">
+        <Button size="lg" onClick={() => onUp(slot, pick.current)} loading={busy} disabled={tight}>
           <Rocket /> 띄웁니다
         </Button>
         {free !== null && (
-          <span className={tight ? "text-[11.5px] text-warn" : "text-[11.5px] text-faint"}>
+          <span className={tight ? "text-[13px] text-warn" : "text-[13px] text-faint"}>
             {tight
               ? `램이 ${fmtSize(free)} 밖에 안 남았습니다 — 한 벌은 ${fmtSize(ENV_MiB)} 씁니다`
               : `램 ${fmtSize(free)} 남음 · 한 벌은 대략 ${fmtSize(ENV_MiB)}`}

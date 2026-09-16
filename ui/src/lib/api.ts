@@ -42,7 +42,7 @@ export async function getRefs(): Promise<Refs> {
   return r.json();
 }
 
-/** 박스 자체의 형편. 🔴 **못 읽으면 `null` 입니다 — 0 이 아닙니다.**
+/** 호스트 자체의 형편. 🔴 **못 읽으면 `null` 입니다 — 0 이 아닙니다.**
  *  0 으로 돌려주면 화면이 「램이 하나도 안 찼습니다」라고 말하게 됩니다. */
 export async function getHost(): Promise<Host | null> {
   try {

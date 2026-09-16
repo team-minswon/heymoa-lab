@@ -23,10 +23,10 @@ export function Confirm({ spec }: { spec: AskSpec<any> | null }) {
     <Dialog open={spec !== null} onOpenChange={(o) => { if (!o) spec?.resolve(null); }}>
       <DialogContent className={cn("rounded-panel", spec?.wide ? "sm:max-w-lg" : "sm:max-w-md")}>
         <DialogHeader>
-          <DialogTitle className="font-mono text-[14px] font-semibold tracking-[.01em]">
+          <DialogTitle className="font-mono text-[15px] font-semibold tracking-[.01em]">
             {spec?.title}
           </DialogTitle>
-          <DialogDescription className="text-[12px] leading-relaxed text-muted-foreground">
+          <DialogDescription className="text-[13.5px] leading-relaxed text-muted-foreground">
             {spec?.body}
           </DialogDescription>
         </DialogHeader>

@@ -326,3 +326,60 @@ pre.sh .p { color: var(--run) }
 @keyframes rise { from { opacity: 0; transform: translateY(6px) } }
 .enter { animation: rise .32s cubic-bezier(.2,.7,.3,1) both }
 @media (prefers-reduced-motion: reduce) { .enter { animation: none } }
+
+
+/* ===== 관제와 같은 팔레트 ===== =====================================================
+   🔴 **문서와 관제가 다른 색이면 같은 물건으로 안 보입니다.** 위 토큰은 제품(밝은 캔버스)
+   에서 옮겨 온 것이라 관제(다크 하나)와 갈라져 있었습니다 — 여기서 덮습니다.
+   뒤에 오는 선언이 이기므로 위 블록도, `prefers-color-scheme` 블록도 이것이 이깁니다.
+
+   색 규칙은 관제와 같습니다:
+     신호색 --run/--busy/--fail/--idle  →  오직 상태
+     강조색 --mark                      →  오직 「지금 여기」와 누를 수 있는 것
+     그 밖                              →  무채색
+   =========================================================================== */
+:root, :root[data-theme="light"], :root[data-theme="dark"] {
+  --bg:#0b0d10; --surface:#12151a; --surface-2:#1d222a; --sunk:#08090c;
+  --ink:#eceff4; --ink-2:#b6bec9; --ink-3:#8e96a1;
+  --line:#232830; --line-2:#181c22;
+
+  --run:#3fcf8e; --busy:#e8b046; --fail:#e8695c; --idle:#3a414b;
+  --mark:#5aa8f0;
+  --alt:#7aa2d6;              /* 가짜·대역 — 정체색 하나 */
+
+  --run-w:  color-mix(in srgb, #3fcf8e 12%, transparent);
+  --busy-w: color-mix(in srgb, #e8b046 12%, transparent);
+  --fail-w: color-mix(in srgb, #e8695c 12%, transparent);
+
+  /* 관제와 같은 글꼴. 세리프 제목은 안 씁니다 — 관제에 세리프가 없습니다. */
+  --sans:  "IBM Plex Sans KR", system-ui, -apple-system, sans-serif;
+  --serif: "IBM Plex Sans KR", system-ui, -apple-system, sans-serif;
+  --mono:  "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --shadow-e2: 0 2px 6px #00000066, 0 10px 28px #0000004d;
+  --shadow-e3: 0 4px 10px #00000080, 0 20px 56px #0000008c;
+
+  color-scheme: dark;
+}
+html { color-scheme: dark }
+body { letter-spacing: 0 }
+
+/* 🔴 **초록을 장식으로 쓰던 세 곳을 강조색으로 돌립니다.** 초록이 「정상」이기도 하고
+   그냥 제목색이기도 하면, 초록을 보고 안심할 수가 없습니다. */
+.toc a.on      { border-color: var(--mark) !important; color: var(--ink) }
+.cmds td:first-child { color: var(--mark) !important }
+.flow-row.hi   { border-left-color: var(--mark) !important }
+
+a { text-decoration-color: #4b5561 }
+a:hover { text-decoration-color: currentColor }
+
+/* 어두운 바탕에서 기본 스크롤바가 흰 막대로 튑니다. */
+* { scrollbar-width: thin; scrollbar-color: #232830 transparent }
+
+/* 🔴 **장식으로 쓰던 초록 틴트를 거둡니다.** 초록은 상태 전용이라, 안내 상자가 초록이면
+   「지금 정상」과 「읽어 두세요」가 같은 색이 됩니다. 안내는 무채색 + 강조색 한 줄. */
+.note, .callout, .tip, .box, blockquote {
+  background: var(--surface) !important;
+  border-color: var(--line) !important;
+  border-left: 3px solid var(--mark) !important;
+}

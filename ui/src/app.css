@@ -1,64 +1,73 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-/* 🔴 **이 화면은 다크 하나입니다.** 그런데 `ui/` 의 프리미티브는 제품에서 가져온 것이라
-   `dark:` 가지를 달고 옵니다 — 기본 `dark:` 는 **운영체제 설정**을 보므로, 맥이 라이트면
-   화면은 다크인데 `dark:` 가지만 안 걸려 테두리가 통째로 사라졌습니다.
-   `html.dark` 로 못 박아 **항상 걸리게** 합니다. */
+/* 🔴 `ui/` 의 프리미티브는 제품에서 왔고 `dark:` 가지를 달고 옵니다. 기본 `dark:` 는
+   **운영체제 설정**을 보므로 맥이 라이트면 테두리가 통째로 사라집니다. 못 박습니다. */
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* ────────────────────────────────────────────────────────────────
-   계기 패널 팔레트. 바탕은 검정이 아니라 **파랑 쪽으로 기운 검정**이고,
-   신호색 셋(초록·호박·주황)만 채도를 가집니다 — 색이 있으면 상태입니다.
-   ──────────────────────────────────────────────────────────────── */
+/* ────────────────────────────────────────────────────────────────────────────
+   색은 셋뿐입니다.
+
+     신호색  --ok --warn --bad --idle   오직 상태. 점과 배지에만.
+     강조색  --accent                   오직 누를 수 있는 것과 고른 것.
+     정체색  lib/palette.ts             오직 「무엇인지」. 이름으로 고정.
+
+   그 밖은 전부 무채색입니다. 🔴 **장식으로 쓰는 색이 하나라도 있으면 나머지가
+   의미를 잃습니다** — 초록이 「정상」이기도 하고 그냥 예쁜 색이기도 하면, 초록을 보고
+   안심할 수가 없습니다.
+
+   무채색은 한 계열(차가운 슬레이트, 색상 222°)로만 갑니다. 면은 넷:
+     ground  앱 바닥      panel  크롬(레일·머리·바닥 띠)
+     raise   떠 있는 것    sunk   **파인 것 — 로그판이 제일 깊습니다**(터미널)
+   ──────────────────────────────────────────────────────────────────────────── */
 :root {
-  --lab-ground:#0c0e11;   /* 책상          */
-  --lab-panel:#14171c;    /* 패널 앞면      */
-  --lab-raise:#1b1f26;    /* 떠 있는 것     */
-  --lab-sunk:#0a0c0f;     /* 파인 것(로그·막대 바닥) */
-  --lab-line:#242932;
-  --lab-line-soft:#1a1e25;
+  --lab-ground:#0b0d10;
+  --lab-panel:#12151a;
+  --lab-raise:#191d24;
+  --lab-sunk:#08090c;
+  --lab-line:#232830;
+  --lab-line-soft:#181c22;
 
-  --lab-ink:#e6eaef;
-  --lab-body:#b2bac4;
-  --lab-muted:#8b939e;
-  --lab-faint:#5b636e;
+  --lab-ink:#eceff4;
+  --lab-body:#b6bec9;
+  --lab-muted:#8e96a1;
+  --lab-faint:#636b76;
 
-  --lab-ok:#4ec98b;       /* 인광 초록 — 돌고 있음 */
-  --lab-warn:#e2ab43;     /* 호박 — 뜨는 중·주의  */
-  --lab-bad:#e0655a;      /* 멈춤·실패           */
-  --lab-idle:#39404a;     /* 꺼짐               */
-  --lab-accent:#6ba9e0;   /* 링크·고른 것        */
+  /* 신호색 — 선명합니다. 정체색보다 채도가 높아야 둘이 안 섞입니다. */
+  --lab-ok:#3fcf8e;
+  --lab-warn:#e8b046;
+  --lab-bad:#e8695c;
+  --lab-idle:#3a414b;
 
-  /* ─ `ui/` 의 프리미티브가 읽는 이름들. 여기가 비어 있어서 지금까지
-       버튼·칩·셀렉트가 **투명한 네모**로 그려졌습니다. ─ */
+  /* 강조색 — 파랑 하나. 정체색의 하늘색(#7aa2d6)보다 밝고 파랗습니다. */
+  --lab-accent:#5aa8f0;
+
   --background: var(--lab-ground);
   --foreground: var(--lab-ink);
   --card: var(--lab-panel);
   --card-foreground: var(--lab-ink);
   --popover: var(--lab-raise);
   --popover-foreground: var(--lab-ink);
-  --primary: #e9edf3;
-  --primary-foreground: #10131a;
-  --secondary: #1e232b;
+  --primary: #eceff4;
+  --primary-foreground: #0e1116;
+  --secondary: #1d222a;
   --secondary-foreground: var(--lab-ink);
-  --muted: #191d24;
+  --muted: #171b21;
   --muted-foreground: var(--lab-muted);
-  --accent: #222833;
+  --accent: #212734;
   --accent-foreground: var(--lab-ink);
   --destructive: var(--lab-bad);
   --border: var(--lab-line);
-  --input: #2b323c;
-  --ring: #4c5a6e;
+  --input: #2a313b;
+  --ring: var(--lab-accent);
 
   --el-hairline: var(--lab-line);
   --el-muted: var(--lab-muted);
   --el-success: var(--lab-ok);
   --el-error: var(--lab-bad);
-  /* 틴트 위에 얹는 글자색. 어두운 바탕에서는 제품과 **반대로 올립니다** —
-     제품 값(#166534·#b91c1c)을 그대로 쓰면 10% 틴트 위에서 안 읽힙니다. */
-  --el-success-strong: #7fdca8;
-  --el-error-strong: #f2938a;
+  /* 10% 틴트 위에 얹는 글자색. 어두운 바탕이라 제품과 **반대로 올립니다**. */
+  --el-success-strong: #74e0ae;
+  --el-error-strong: #f2958a;
 
   color-scheme: dark;
 }
@@ -83,6 +92,7 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
 
+  --color-ground: var(--lab-ground);
   --color-panel: var(--lab-panel);
   --color-raise: var(--lab-raise);
   --color-sunk: var(--lab-sunk);
@@ -96,15 +106,15 @@
   --color-warn: var(--lab-warn);
   --color-bad: var(--lab-bad);
   --color-idle: var(--lab-idle);
-  --color-accent-line: var(--lab-accent);
+  --color-mark: var(--lab-accent);
 
   --radius: 10px;
-  --radius-panel: 14px;
-  --radius-block: 10px;
+  --radius-panel: 12px;
+  --radius-block: 9px;
   --radius-control: 7px;
   --radius-chip: 5px;
 
-  --shadow-e3: 0 4px 10px rgb(0 0 0 / .45), 0 20px 56px rgb(0 0 0 / .5);
+  --shadow-e3: 0 4px 10px rgb(0 0 0 / .5), 0 20px 56px rgb(0 0 0 / .55);
 
   --font-sans: "IBM Plex Sans KR", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
@@ -113,20 +123,17 @@
 html, body, #root { height:100% }
 body {
   margin:0; background:var(--lab-ground); color:var(--lab-ink);
-  font-family:var(--font-sans); font-size:13px; -webkit-font-smoothing:antialiased;
+  font-family:var(--font-sans); font-size:14px; line-height:1.5;
+  -webkit-font-smoothing:antialiased;
 }
 * { box-sizing:border-box }
 a { color:inherit }
 
-/* 작은 라벨. 숫자가 주인공이고 라벨은 배경입니다. */
 @utility tag {
-  font-size:10px; letter-spacing:.085em; text-transform:uppercase;
-  color:var(--lab-faint); font-weight:500; font-family:var(--font-sans);
+  font-size:11px; letter-spacing:.07em; text-transform:uppercase;
+  color:var(--lab-faint); font-weight:600; font-family:var(--font-sans);
 }
-/* 값을 세로로 견주려면 숫자 폭이 같아야 합니다. */
 @utility num { font-family:var(--font-mono); font-variant-numeric:tabular-nums }
-
-/* 로그 창은 어두운 바탕이라 기본 스크롤바가 흰 막대로 튑니다. */
 @utility thin-scroll {
   scrollbar-width:thin; scrollbar-color:var(--lab-line) transparent;
 }
