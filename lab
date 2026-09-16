@@ -251,12 +251,25 @@ resolve_sha() {   # $1 = 서비스, $2 = ref
 # 그 SHA 의 이미지가 ECR 에 있나. **없으면 왜 없는지까지 말합니다.**
 ecr_image() {   # $1 = 서비스, $2 = sha
   local repo; repo="$(repo_of "$1")"
-  "${AWSCLI[@]}" ecr describe-images \
-      --repository-name "$repo" --image-ids "imageTag=$2" >/dev/null 2>&1 \
-    || die "$repo 에 $2 이미지가 없습니다.
+  # 🔴 **오류를 삼키면 「없다」가 됩니다.** 전에는 `2>/dev/null` 이라, 롤에
+  #    `ecr:DescribeImages` 가 빠졌을 때도 **「이미지가 없습니다」**라고 답했습니다
+  #    (2026-09-16 박스에서 밟았습니다 — 태그는 멀쩡히 있었습니다).
+  #    **「못 봤다」와 「없다」는 다릅니다.** 무엇이 막았는지 그대로 보여 줍니다.
+  local err
+  if ! err="$("${AWSCLI[@]}" ecr describe-images \
+        --repository-name "$repo" --image-ids "imageTag=$2" 2>&1 >/dev/null)"; then
+    case "$err" in
+      *AccessDenied*|*not\ authorized*|*UnrecognizedClient*|*ExpiredToken*)
+        die "$repo 의 이미지를 **볼 권한이 없습니다.** 이미지가 없다는 뜻이 아닙니다.
+     $(printf '%s' "$err" | head -1)" ;;
+      *)
+        die "$repo 에 $2 이미지가 없습니다.
      CI 가 **초록인 커밋만** 이미지를 굽습니다 — 태그 목록이 곧 띄울 수 있는 지점의 목록입니다.
-     지금 있는 것:  aws ecr describe-images --profile $AWS_PROFILE_LAB --region ap-northeast-2 \\
-                     --repository-name $repo --query 'reverse(sort_by(imageDetails,&imagePushedAt))[:5].imageTags'"
+     지금 있는 것:  ${AWSCLI[*]} ecr describe-images \\
+                     --repository-name $repo --query 'reverse(sort_by(imageDetails,&imagePushedAt))[:5].imageTags'
+     aws 가 한 말: $(printf '%s' "$err" | head -1)" ;;
+    esac
+  fi
   say "$LAB_REGISTRY/$repo:$2"
 }
 
@@ -354,7 +367,22 @@ cmd_up() {
     say "  web     ${c_dim}$ref_web →${c_0} ${sha:0:12}"
   fi
   # 전부 고정했으면 굽지 않습니다 -- gradle·uv 를 통째로 건너뜁니다.
-  if [ "$pinned" = 1 ] && [ -n "$ref_server" ] && [ -n "$ref_ai" ]; then build="--no-build"; fi
+  if [ "$pinned" = 1 ] && [ -n "$ref_server" ] && [ -n "$ref_ai" ]; then
+    build="--no-build"
+    # 🔴 **가짜 셋은 레지스트리에 없습니다.** `--no-build` 가 그것들까지 건너뛰어
+    #    「No such image: heymoa-lab-fake-model:latest」로 죽었습니다(2026-09-16 박스).
+    #    server·ai 만 건너뛰고 싶었던 건데 compose 는 그 구분을 모릅니다.
+    #    **없는 것만 미리 굽습니다** -- 한 번 구우면 캐시에 남아 다음부터 즉시입니다.
+    local missing_fakes=()
+    local f
+    for f in fake-model fake-pyannote fake-soniox; do
+      docker image inspect "heymoa-lab-$f:latest" >/dev/null 2>&1 || missing_fakes+=("$f")
+    done
+    if [ ${#missing_fakes[@]} -gt 0 ]; then
+      say "${c_dim}가짜를 먼저 굽습니다 (${missing_fakes[*]}) -- 레지스트리에 없는 것들입니다${c_0}"
+      dc "$slot" build "${missing_fakes[@]}" || die "가짜 이미지를 못 구웠습니다."
+    fi
+  fi
 
   # 처음 한 번만 말합니다. 매번 띄우니 매번 말하면 안 보게 됩니다.
   if [ "$web" = 1 ] && [ -z "$ref_web" ] \
