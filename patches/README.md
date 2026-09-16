@@ -1,63 +1,86 @@
-# 갈래별 패치
+# 제품 저장소에 얹을 것 — 한 장부
 
-메인 트리에 커밋 없이 쌓여 있던 변경을 **갈래별로 떼어 둔 것**입니다.
-[[결정사항 L-28]] 이 이것입니다 — 워크트리도 이슈도 없이 메인 트리에서 고쳤고,
-그게 옆 워크트리(`app-597`, 아웃박스 `next_attempt_at`)와 **같은 코드**를 건드립니다.
+**랩 때문에 `heymoa-server` · `heymoa-ai` · `heymoa-web` 을 고쳐야 하는 것 전부**입니다.
+한 번에 모아서 처리하기로 했습니다(2026-09-16). 여기가 그 목록이고, 다른 데 흩어 두지 않습니다.
 
-## 왜 패치인가
+🔴 **랩 README 의 표가 한때 이걸 「고쳤습니다」라고 과거형으로 적고 있었습니다.**
+하나도 안 얹혀 있었고, 그 전제로 `compose.yml` 이 환경변수를 넘기고 있었습니다 —
+받는 코드가 없으니 조용히 버려졌고요([L-129](../결정사항.md#l-129)).
+**여기 상태 칸이 정본입니다.**
 
-브랜치를 파려면 이름에 이슈 번호가 필요한데(`feature/app-N-slug`) **이슈를 안 만들기로**
-했습니다(2026-09-15 지시). 번호 없는 브랜치를 만들면 규칙을 어긴 브랜치가 남습니다.
-패치는 그 자리를 비워 둡니다 — 번호가 생기면 그때 브랜치를 파고 얹으면 됩니다.
+## 목록
 
-## 어디에 얹나
+| | 저장소 | 무엇 | 규모 | 운영 영향 | 안 하면 |
+|---|---|---|---|---|---|
+| **A** | web | `allowedDevOrigins` | **1줄** | **0** — dev 전용 키 | 🔴 HMR 이 안 됩니다. 저장해도 반영이 안 돼요 |
+| **B** | ai | 바깥 쓰기 가드 (`05`) | 10파일 +110 | 태스크 정의에 한 줄 | 🔴 **가드가 0인데 검사는 초록**입니다 |
+| **C** | web | 같은 출처 + 쿠키 이름 env (`06`) | 6파일 +59 | 기본값 그대로 | SSR 선행 갱신을 랩이 못 밟습니다 |
+| **D** | server | `gradle.properties` 빌드 캐시 | **1줄** | CI 도 빨라집니다 | 재빌드가 몇 분입니다 (2코어) |
+| **E** | server | S3 환경별 접두어 (`02`) | 5파일 +93 | 기본 빈 문자열 | 버킷 하나로 쓰기로 해 **급하지 않습니다** |
+| **F** | server | 연동 쿠키 설정화 (`03`+`04`) | 4파일 +35 | 기본 `Lax`·`false` | 랩에서 `SameSite` 를 못 바꿉니다 |
+| ~~G~~ | server | `application-local.yml` (`01`) | — | — | **안 얹습니다.** 환경변수가 원래 yml 을 이깁니다 |
 
-| | 어느 브랜치 위에 | 왜 |
-|---|---|---|
-| `01-server-랩-노브` | **`pro-47/SQS-도입`** | SQS 가드가 그 작업과 같은 것을 만집니다 |
-| `02-server-S3-환경별-접두어` | `dev` | 독립. 운영은 기본값이 빈 문자열이라 안 바뀝니다 |
-| `03-server-연동쿠키-설정화` | `dev` | 독립. 기본값이 `Lax`·`false` 라 안 바뀝니다 |
-| `04-server-application-yml-둘다` | ②·③ 과 같이 | **훅 둘이 서로 다른 갈래입니다** — 나눠 얹습니다 |
-| `05-ai-바깥쓰기-가드` | `dev` | **운영 태스크 정의에 `EXTERNAL_WRITES_ENABLED=true` 가 같이 갑니다** |
-| `06-web-same-origin` | `dev` | 독립 |
+`02`~`06` 은 이 폴더에 패치로 떠 있습니다. **A·D 는 아직 패치가 없습니다** — 아래에 내용을 적어 둡니다.
 
-🔴 **`07` 은 떴다가 되돌렸습니다.** 짧은 환경변수 이름을 만들려고 `application.yml` 에
-`${}` 를 넣었는데, **환경변수는 원래 yml 을 이깁니다** — `TRANSCRIPTION_SONIOX_ENDPOINT`
-로 제품 코드를 안 고치고 됩니다. 실측으로 확인하고 지웠습니다([L-44](../결정사항.md#l-44)).
-**「설정을 밖으로 빼는」 패치는 대부분 필요 없습니다** — 01·04 도 같은 부류입니다.
+## A — `heymoa-web/next.config.ts` (패치 없음)
 
-## 얹는 법
+2026-09-16 박스에서 `env-001.realillust.com` 을 열었더니 Next 가 직접 말해 줬습니다:
+
+```
+⚠ Blocked cross-origin request to Next.js dev resource /_next/webpack-hmr
+  from "env-001.realillust.com". Cross-origin access to Next.js dev resources
+  is blocked by default for safety.
+```
+
+같은 로그에 `GET / 200` — **화면은 멀쩡하고 HMR 만 죽습니다.** 랩에서 web 을 띄우는
+이유의 절반이 「고치면 바로 보임」인데 그게 안 되는 상태입니다.
+
+```ts
+const nextConfig: NextConfig = {
+  // 랩은 앞단(Caddy)이 만든 주소로 열립니다. dev 전용 키라 운영 빌드에는 영향이 없습니다.
+  allowedDevOrigins: ["env-001.realillust.com", "env-002.realillust.com"],
+  ...
+};
+```
+
+⚠️ **환경 수만큼 늘어납니다.** 슬롯이 아홉이면 아홉 줄입니다. 그게 싫으면 환경변수에서
+읽게 만드는 쪽이 낫습니다 — 그때는 1줄이 아니라 서너 줄이 됩니다.
+
+## D — `heymoa-server/gradle.properties` (파일 자체가 없습니다)
+
+```properties
+org.gradle.caching=true
+```
+
+Dockerfile 이 이미 `--mount=type=cache,target=/root/.gradle` 를 갖고 있어서 **빌드 캐시가
+그 안에 쌓입니다.** 지금은 `gradle.properties` 가 없어 캐시가 꺼져 있고, 코틀린 소스
+**944개**를 매번 새로 컴파일합니다. 박스는 vCPU 2 라 더 아픕니다.
+
+Dockerfile 에서 의존성 레이어를 쪼개는 방법도 있는데, `bootJar` 를 두 단계로 나누는
+일이라 **위험 대비 이득이 작습니다.** 한 줄부터 재고 봅니다.
+
+## 얹는 순서와 브랜치
+
+```
+A  lab/allowed-dev-origins      heymoa-web     ← 제일 급하고 제일 작습니다
+D  lab/gradle-build-cache       heymoa-server  ← 그다음. 매 기동이 빨라집니다
+B  lab/external-writes-guard    heymoa-ai      ← 「막혔다」는 거짓말을 지웁니다
+C  lab/same-origin              heymoa-web
+F  lab/integration-cookie       heymoa-server
+E  lab/audio-key-prefix         heymoa-server  ← 급하지 않습니다
+```
+
+**이슈 번호가 없습니다**(2026-09-15 지시: 이슈를 안 만든다). 그래서 `feature/app-N-slug`
+규칙을 못 지킵니다 — `lab/` 접두사로 두고, 번호가 생기면 rebase 로 이름을 고칩니다.
+
+`01` 은 `pro-47/SQS-도입` 위였지만 **안 얹기로 해서** 상관없어졌습니다.
+
+## 붙는지 확인
 
 ```bash
-cd ~/Desktop/heymoa/heymoa-server
-git apply --check ../heymoa-lab/patches/02-server-S3-환경별-접두어.patch   # 먼저 봅니다
-git apply         ../heymoa-lab/patches/02-server-S3-환경별-접두어.patch
+cd ~/heymoa-server && git apply --check ../heymoa-lab/patches/02-server-S3-환경별-접두어.patch
 ```
 
-⚠️ **`04` 는 훅 둘이 섞여 있습니다.** `git apply` 하면 둘 다 들어갑니다 —
-한쪽만 얹으려면 파일을 열어 해당 훅만 남기세요. 훅이 둘뿐이라 손으로 가릅니다.
+2026-09-16 재확인: **여섯 다 `git apply` 됩니다.**
 
-## 붙는지 확인했습니다 (2026-09-15)
-
-```
-여섯을 각각 git apply --reverse --check          → 여섯 다 ✓ (작업 트리와 일치)
-HEAD 로 임시 워크트리 셋 → 전부 얹고 diff -ru    → 다른 추적 파일 0
-```
-
-⚠️ **그리고 바로 낡았습니다.** 같은 날 `application.yml` 을 한 줄 더 고쳤더니
-패치가 그걸 안 덮었습니다 — **작업 트리가 날아가면 그 줄이 사라지는 상태**였습니다.
-`07` 을 떠서 다시 검증했고, **그 뒤 07 자체가 불필요한 것으로 판명되어 되돌렸습니다.**
-
-> **코드를 고치면 패치도 같이 뜹니다.** 안 그러면 백업이 조용히 낡습니다.
-> 확인은 위 두 줄이면 됩니다.
-
-둘째가 중요합니다 — 첫째는 「부분집합」만 증명합니다. **안 덮인 파일이 있으면 사라집니다.**
-합집합이 작업 트리를 정확히 재구성하는 것을 확인했습니다.
-
-## 지금 상태
-
-메인 트리에 변경이 **그대로 있습니다.** 이 패치는 사본입니다 — 지우지 않았습니다.
-브랜치를 팔 준비가 되면 메인 트리를 `git checkout .` 으로 비우고 패치를 얹으면 됩니다.
-
-게이트는 전부 초록인 상태에서 떴습니다 — server `spotlessCheck build` 1,549 ·
-web `typecheck`·`lint`·1,521 · ai `ruff`·2,461.
+> **코드를 고치면 패치도 같이 뜹니다.** 안 그러면 사본이 조용히 낡습니다.

@@ -313,24 +313,22 @@ cloudflared tunnel --url http://localhost:12101
 
 ## 세 저장소에 필요한 수정
 
-🔴 **다 써 뒀는데 아직 안 얹었습니다.** 여기는 「고쳤습니다」라고 적혀 있었지만 저장소에는
-안 들어가 있습니다 — [`patches/`](patches/) 에 갈래별로 떠 둔 여섯이 그것입니다
-(이슈 번호가 없어 브랜치를 못 팠습니다). **2026-09-16 재확인: 여섯 다 지금도 `git apply` 됩니다.**
+**[patches/README.md](patches/README.md) 가 정본입니다.** 일곱 갈래를 한 장부에 모아 뒀고,
+한 번에 처리하기로 했습니다(2026-09-16). 여기는 요약만 둡니다 — 두 군데에 적으면 갈립니다.
 
-그동안 `compose.yml` 은 그 패치가 얹혔다고 치고 환경변수를 넘기고 있었습니다. 받는 코드가
-없으니 **조용히 버려집니다** — Spring 도 pydantic 도 모르는 키에 오류를 안 냅니다.
+| | 저장소 | 무엇 | 안 하면 |
+|---|---|---|---|
+| **A** | web | `allowedDevOrigins` **1줄** | 🔴 HMR 이 안 됩니다 (박스에서 확인) |
+| **B** | ai | 바깥 쓰기 가드 | 🔴 **가드가 0인데 `safety` 는 초록**입니다 |
+| **C** | web | 같은 출처 + 쿠키 이름 env | SSR 선행 갱신을 랩이 못 밟습니다 |
+| **D** | server | `gradle.properties` **1줄** | 재빌드가 몇 분입니다 (박스는 2코어) |
+| E · F | server | S3 접두어 · 연동 쿠키 | 급하지 않습니다 |
 
-| 저장소 | 무엇 | 지금 |
-|---|---|---|
-| `heymoa-server` | `application-local.yml` 을 환경변수로 | `01` · **얹을 필요가 없습니다.** 환경변수가 원래 yml 을 이깁니다 |
-| `heymoa-web` | `lib/api/origin.ts` 신설 + 쿠키 이름·도메인을 환경변수로 | `06` · 파일 없음. 쿠키 이름이 `lib/auth/cookies.ts` 의 `const` 라 `NEXT_PUBLIC_*_COOKIE_NAME` 셋이 안 닿습니다 |
-| `heymoa-server` | `transcription.audio.key-prefix` — S3 키 앞에 환경 폴더 | `02` · 프로퍼티 없음 → `AUDIO_S3_KEY_PREFIX` 가 죽었고 **두 환경이 같은 자리에 씁니다** |
-| `heymoa-server` | `integration.state.cookie-*` | `03`+`04` · 그 키가 없습니다 |
-| `heymoa-ai` | `EXTERNAL_WRITES_ENABLED` — 바깥 쓰기 가드 | `05` · 🔴 **안 얹혔습니다.** 지금은 막는 것이 없습니다 |
+**A·D 가 각각 한 줄이고 제일 아픕니다.** 운영 동작은 일곱 다 안 바뀝니다.
 
 그리고 server 의 쿠키 도메인은 `auth.cookie.domain` 이 아니라 `auth.access-token.cookie.domain`·
 `auth.refresh-token.cookie.domain` **둘로 나뉘어 있습니다.** `compose.yml` 의 `AUTH_COOKIE_DOMAIN`
-은 어디에도 안 닿아서, 박스에서 쿠키가 `Domain=localhost` 로 남습니다 — 브라우저가 버립니다.
+이 어디에도 안 닿아서, 박스에 올렸으면 쿠키가 `Domain=localhost` 로 남았을 것입니다 — 고쳤습니다.
 
 전수는 [설정 노브 전수](https://claude.ai/code/artifact/309d17f0-a372-4a13-b12a-6b6011302fbb) 에 있습니다.
 
