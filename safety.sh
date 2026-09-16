@@ -105,6 +105,9 @@ if [ "$bucket" != "$UNREAD" ]; then
   out="$(dc exec -T server sh -c 'command -v curl >/dev/null 2>&1 || { echo ___NO_CURL___; exit 0; }
 T=$(curl -s -X PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 60" --max-time 2)
 curl -s --max-time 2 -H "X-aws-ec2-metadata-token: $T" http://169.254.169.254/latest/meta-data/iam/security-credentials/
+# ⚠️ **curl 은 끝 개행을 안 붙입니다.** 이 줄이 없으면 롤 이름과 표시가 같은 줄에 붙고,
+#    `sed \$d` 가 그 줄을 통째로 지워서 **「IMDS 에 못 닿는다」로 뒤집힙니다**(2026-09-16 실측).
+echo
 echo ___READ_OK___' 2>/dev/null || true)"
   case "$out" in
     *___NO_CURL___*) imds="$UNREAD" ;;
