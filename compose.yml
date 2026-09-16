@@ -547,7 +547,12 @@ services:
     depends_on:
       server:
         condition: service_healthy
-    mem_limit: 2g
+    # 🔴 **2g 로는 모자랍니다.** 박스에서 정점이 **2048/2048 = 100%** 를 쳤습니다
+    #    (2026-09-16). `next dev` 는 쓸수록 자랍니다 -- 1,152 → 1,338 → 1,849 로
+    #    재 왔습니다. 한도에 닿으면 커널이 죽이고 **로그에는 아무것도 안 남습니다.**
+    #    3g 로 올립니다. 환경 한 벌이 4,258 MiB 가 되어 t4g.large 에 한 벌 반입니다 --
+    #    두 벌을 같이 쓰려면 `--no-web` 이거나 xlarge 입니다([L-129]).
+    mem_limit: "${WEB_MEM_LIMIT:-3g}"
 
 volumes:
   postgres_data:

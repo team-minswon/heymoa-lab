@@ -22,3 +22,7 @@ proxy/Caddyfile
 # 관제 화면의 의존. 150 MB 고 `npm install` 이 다시 만듭니다.
 ui/node_modules/
 __pycache__/
+
+# macOS 가 tar 에 끼워 넣는 리소스 포크. 박스에서는 뜻이 없습니다.
+._*
+.DS_Store
