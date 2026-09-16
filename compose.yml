@@ -271,10 +271,17 @@ services:
       # 🔴 **박스에서는 비웁니다** (`LAB_COOKIE_DOMAIN=`). 형제 서브도메인은 브라우저에게
       #    같은 사이트라, `.heymoa.app` 을 주면 랩 쿠키가 **운영으로도 갑니다.**
       #    비우면 host-only 가 되어 그 환경 주소에만 붙습니다.
-      AUTH_COOKIE_DOMAIN: "${LAB_COOKIE_DOMAIN-localhost}"
+      # 🔴 **`AUTH_COOKIE_DOMAIN` 이었습니다 — 그런 프로퍼티가 없습니다.**
+      #    `auth.cookie.domain` 은 코드에 없고 `auth.access-token.cookie.domain` 과
+      #    `auth.refresh-token.cookie.domain` **둘로 나뉘어** 있습니다. 스프링은 모르는 키에
+      #    오류를 안 내므로 **조용히 버려졌습니다** — 박스에 올렸으면 쿠키가 `Domain=localhost`
+      #    로 남아 브라우저가 버리고 **로그인이 안 됐을 것**입니다 (2026-09-16 에 잡았습니다).
+      AUTH_ACCESS_TOKEN_COOKIE_DOMAIN: "${LAB_COOKIE_DOMAIN-localhost}"
+      AUTH_REFRESH_TOKEN_COOKIE_DOMAIN: "${LAB_COOKIE_DOMAIN-localhost}"
       # `localhost` 는 http 여도 보안 컨텍스트라 Secure 쿠키가 붙습니다. 사설 IP 나
-      # 평문 호스트명으로 열 때만 끕니다.
-      AUTH_COOKIE_SECURE: "${LAB_COOKIE_SECURE:-true}"
+      # 평문 호스트명으로 열 때만 끕니다. 여기도 이름이 둘입니다.
+      AUTH_ACCESS_TOKEN_COOKIE_SECURE: "${LAB_COOKIE_SECURE:-true}"
+      AUTH_REFRESH_TOKEN_COOKIE_SECURE: "${LAB_COOKIE_SECURE:-true}"
 
       # 🔴 **끕니다.** `SqsMessageListener` 는 `matchIfMissing = true` 라 아무 설정이 없으면
       #    켜지고, 큐 이름 기본값이 `heymoa-outbound` — **운영 큐입니다.** 아래 AWS 자격이
@@ -308,9 +315,12 @@ services:
       #    켤 때는 자격도 같이 켭니다:
       #      ./lab set 1 AUDIO_S3_BUCKET=heymoa-audio-dev LAB_AWS_DIR=$HOME/.aws
       AUDIO_S3_BUCKET: "${AUDIO_S3_BUCKET:-}"
-      # 🟢 **버킷 하나를 환경 여럿이 나눠 씁니다.** 환경마다 폴더가 갈리고, 수명주기 규칙
-      #    하나(7일)가 전부에 걸리며, 환경을 내릴 때 이 접두어만 쓸면 됩니다.
-      AUDIO_S3_KEY_PREFIX: "${AUDIO_S3_KEY_PREFIX:-${LAB_ENV}/}"
+      # 🔴 **여기 `AUDIO_S3_KEY_PREFIX` 가 있었습니다. 지웠습니다 — 닿는 곳이 없습니다.**
+      #    `transcription.audio.key-prefix` 라는 프로퍼티가 server 에 **없습니다**
+      #    (`patches/02` 가 그걸 만드는 패치인데 랩 범위 밖이라 안 얹습니다).
+      #    있는 척 두면 **환경별로 갈린다고 착각하게 됩니다** — 실제로는 두 환경이
+      #    같은 dev 버킷의 **같은 자리**에 씁니다. 버킷을 켤 거면 환경마다 버킷을 따로
+      #    주세요: `./lab set 2 AUDIO_S3_BUCKET=heymoa-audio-dev-2`
       AWS_REGION: "${AWS_REGION:-ap-northeast-2}"
       AWS_PROFILE: "${AWS_PROFILE:-heymoa}"
 
@@ -433,10 +443,13 @@ services:
       GATEWAY_BASE_URL: "${GATEWAY_BASE_URL:-http://fake-model:8100/v1}"
       LLM_API_KEY: "${LLM_API_KEY:-dev-test}"
       LIVE_CONTEXT_ENABLED: "${LIVE_CONTEXT_ENABLED:-true}"
-      # 🔴 **ai 가 api.linear.app·api.github.com 을 직접 부릅니다.** 진짜 계정을 연결하면
-      #    에이전트가 진짜 이슈를 만들고 되돌릴 수 없습니다. 기본이 꺼짐이라 안 적어도
-      #    안전하지만, **여기 적어 두는 이유는 보이게 하려는 것**입니다.
-      EXTERNAL_WRITES_ENABLED: "${EXTERNAL_WRITES_ENABLED:-false}"
+      # 🔴 **여기 `EXTERNAL_WRITES_ENABLED` 가 있었습니다. 지웠습니다 — ai 에 그 설정이
+      #    없습니다.** `settings.py` 에 그런 alias 가 없어 pydantic 이 통째로 버립니다
+      #    (`patches/05` 가 그걸 만드는 패치인데 랩 범위 밖입니다).
+      #    **ai 는 api.linear.app·api.github.com 을 직접 부르고, 막는 것이 없습니다.**
+      #    지금 랩이 안전한 진짜 이유는 딴 데 있습니다 — OAuth 클라이언트가 가짜라
+      #    **DB 에 진짜 토큰이 안 들어옵니다.** 토큰 없이는 쓰기가 나갈 수 없습니다.
+      #    ⚠️ 그래서 **진짜 Linear·GitHub 앱을 연결하는 순간 가드가 0 이 됩니다.**
       # Langfuse 를 안 켭니다. 키가 비면 대조 태스크를 아예 안 띄웁니다 —
       # `test_추적을_안_켜면_대조_태스크를_안_띄운다` 가 그 자리를 지킵니다. 경고가 안 쌓입니다.
       # 켜면 Langfuse 의 production 라벨을 진짜로 끌어옵니다 → 남이 프롬프트를 고치면
@@ -491,20 +504,18 @@ services:
       #    아예 안 부르고, `proxy.ts` 의 SSR 갱신 경로도 통째로 건너뜁니다.
       #    화면은 멀쩡해 보이는데 **아무것도 안 맞물린 상태**입니다 (2026-09-15 실측).
       NEXT_PUBLIC_API_MOCKING: "${WEB_API_MOCKING:-disabled}"
-      NEXT_PUBLIC_API_SAME_ORIGIN: "${LAB_SAME_ORIGIN:-false}"
       NEXT_PUBLIC_API_BASE_URL: "${LAB_ORIGIN:-http://localhost:${PORT_SERVER}}"
-      # SSR·proxy 는 상대 경로를 못 씁니다(Node fetch 는 절대 URL 만 받습니다).
-      # 런타임 값이라 빌드에 안 박히고, 컨테이너 이름으로 프록시를 한 번 덜 지납니다.
-      API_ORIGIN: "http://server:8080"
-      # server 와 **같은 값이어야** 합니다. 다르면 web 이 남의 쿠키를 지웁니다.
-      NEXT_PUBLIC_ACCESS_TOKEN_COOKIE_NAME: "${AUTH_ACCESS_TOKEN_COOKIE_NAME:-access_token_${LAB_ENV}}"
-      NEXT_PUBLIC_REFRESH_TOKEN_COOKIE_NAME: "${AUTH_REFRESH_TOKEN_COOKIE_NAME:-refresh_token_${LAB_ENV}}"
-      # 🔴 **`:-` 가 아니라 `-` 입니다.** 한 글자 차이로 갈립니다 --
-      #    `:-` 는 **빈 값을 「안 정한 것」으로 보고 localhost 를 넣습니다.**
-      #    박스에서는 RUNBOOK B-2 가 `LAB_COOKIE_DOMAIN=` (빈 값)을 시킵니다(host-only).
-      #    그때 server 는 `''`, web 은 `localhost` 가 되어 **위 주석이 금지한 상태**가 됩니다.
-      #    2026-09-15 실측으로 잡았습니다.
-      NEXT_PUBLIC_AUTH_COOKIE_DOMAIN: "${LAB_COOKIE_DOMAIN-localhost}"
+      # 🔴 **여기 다섯이 더 있었습니다. 지웠습니다 — web 이 안 읽습니다.**
+      #    `NEXT_PUBLIC_API_SAME_ORIGIN` · `API_ORIGIN` · 쿠키 이름 둘 · 쿠키 도메인.
+      #    web 이 실제로 보는 것은 `process.env` 넷뿐입니다(`NEXT_PUBLIC_API_BASE_URL` ·
+      #    `NEXT_PUBLIC_API_MOCKING` · `VERCEL_ENV` · `CI`). 쿠키 이름과 도메인은
+      #    `lib/auth/cookies.ts` 의 **`const`** 입니다 — 환경변수로 안 바뀝니다.
+      #
+      #    ⚠️ **그래서 위에서 server 의 쿠키 이름을 환경마다 가른 것을 web 이 못 봅니다.**
+      #    web 의 `proxy.ts` 는 `refresh_token` 을 찾는데 server 는 `refresh_token_env-001`
+      #    을 심으므로, **SSR 선행 갱신 경로가 랩에서 한 번도 안 돕니다.** 로그인 자체는
+      #    됩니다(Set-Cookie 를 그냥 흘려보냄). 이름을 안 가르면 이 경로는 살아나지만
+      #    **쿠키는 포트를 안 가려서 두 환경이 서로의 세션을 덮습니다** — 격리를 택했습니다.
       # **빈 자리를 남기지 않습니다.** web 이 읽는 키 여덟 중 이것만 안 정해져 있었습니다.
       # 지금은 어느 `.env*` 도 이걸 안 쓰지만 그 파일들은 **git 밖이라 기계마다 다릅니다** --
       # 누가 넣으면 분석 스크립트가 랩에서 살아납니다. 명시해서 그 길을 닫습니다(L-45).

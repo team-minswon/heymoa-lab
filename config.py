@@ -123,6 +123,77 @@ def domain_keys() -> list:
     return rows
 
 
+#: 프레임워크·런타임이 제 이름으로 받는 것. 우리 코드에 없는 게 정상입니다.
+FRAMEWORK = ("SPRING_", "OTEL_", "JAVA_", "AWS_", "POSTGRES_", "LOGGING_", "MANAGEMENT_",
+             "SERVER_PORT", "PYTHON", "UV_", "NODE_", "HOSTNAME", "PORT", "TZ")
+
+
+def yml_paths(name: str) -> set:
+    """yml 의 **모든 키 경로**를 들여쓰기로 훑어 환경변수 이름으로 바꿉니다.
+
+    `${VAR}` 로 이름이 박힌 것만 보면 안 됩니다 -- 리터럴로 적힌 키도 환경변수로
+    덮을 수 있고(**환경변수가 yml 을 이깁니다**), 그게 랩이 쓰는 주된 길입니다.
+    의존을 안 늘리려고 파서를 안 씁니다. 이 파일들엔 인라인 맵도 앵커도 없습니다.
+    """
+    out, stack = set(), []
+    for line in (SERVER / name).read_text().splitlines():
+        if not line.strip() or line.lstrip().startswith("#") or ":" not in line:
+            continue
+        indent = len(line) - len(line.lstrip())
+        key = line.strip().split(":")[0].strip()
+        if not re.fullmatch(r"[a-z][a-z0-9.-]*", key):
+            continue
+        while stack and stack[-1][0] >= indent:
+            stack.pop()
+        stack.append((indent, key))
+        out.add(re.sub(r"[.-]", "_", ".".join(k for _, k in stack)).upper())
+    return out
+
+
+def compose_env() -> dict:
+    """compose.yml 이 서비스마다 넘기는 환경변수 이름."""
+    out, cur = {}, None
+    for line in (HERE / "compose.yml").read_text().splitlines():
+        top = re.match(r"^  ([a-z][a-z0-9-]*):\s*$", line)
+        if top:
+            cur = top.group(1)
+            out[cur] = []
+        env = re.match(r"^\s{6}([A-Z_][A-Z0-9_]*):", line)
+        if env and cur:
+            out[cur].append(env.group(1))
+    return out
+
+
+def unreachable() -> list:
+    """🔴 **compose 가 넘기는데 받는 코드가 없는 것.**
+
+    스프링도 pydantic 도 **모르는 키에 오류를 안 냅니다.** 그래서 이런 줄은 주석까지
+    붙은 채로 몇 달을 삽니다 -- 「막아 뒀다」고 적힌 가드가 실은 아무것도 안 막는
+    상태입니다. 2026-09-16 에 아홉 개를 이렇게 찾았습니다(L-129).
+    """
+    # ⚠️ `yml_keys` 는 **기본값 없는** `${VAR}` 만 봅니다 -- 「넣어야 하는 것」의 정의라
+    #    그게 맞습니다. 여기서는 `${VAR:기본}` 도 닿는 이름이라 따로 훑습니다.
+    #    안 그러면 `REDIS_HOST` 같은 멀쩡한 줄이 거짓 빨강이 됩니다(처음 판이 여덟 냈습니다).
+    named = set()
+    for name in ("application.yml", "application-prod.yml"):
+        named |= set(re.findall(r"\$\{([A-Z_][A-Z0-9_]*)[:}]", (SERVER / name).read_text()))
+    server = yml_paths("application.yml") | yml_paths("application-prod.yml") | named
+    every, _, _ = ai_keys()
+    direct = set(re.findall(r'os\.environ\.get\("([A-Z_][A-Z0-9_]*)"',
+                            (AI_SETTINGS.parent / "aws_secrets.py").read_text()
+                            + AI_SETTINGS.read_text()))
+    wb, wr = web_keys()
+    know = {"server": server, "ai": every | direct, "web": set(wb) | set(wr)}
+    bad = []
+    for svc, keys in compose_env().items():
+        if svc not in know:
+            continue
+        for k in keys:
+            if not k.startswith(FRAMEWORK) and k not in know[svc]:
+                bad.append((svc, k))
+    return bad
+
+
 def report() -> list:
     common = yml_keys("application.yml")
     prod_only = yml_keys("application-prod.yml") - common
@@ -174,6 +245,12 @@ def main() -> int:
             for k in missing:
                 print(f"  · 예시에 없습니다: {k}")
 
+    bad = unreachable()
+    if bad:
+        print(f"\n\033[2mcompose 가 넘기는데 **닿지 않는 것**  ({len(bad)})\033[0m")
+        for svc, k in bad:
+            print(f"  ✗ {svc:8} {k}  \033[2m← 받는 코드가 없습니다. 조용히 버려집니다\033[0m")
+
     dk = domain_keys()
     print(f"\n\033[2m도메인이 바뀌면 같이 움직이는 곳  ({len(dk)})\033[0m")
     for where, key, note in dk:
@@ -189,7 +266,9 @@ def main() -> int:
     gone = [l for l in have if l not in want]
     if not added and not gone:
         print(f"✓ {EXPECTED.name} 이 코드와 맞습니다 ({len(want)}개).")
-        return 0
+        # 🔴 목록이 맞아도 **닿지 않는 노브가 있으면 초록이 아닙니다.** 그쪽은
+        #    「넣을 것」이 아니라 「넣었는데 안 들어간 것」이라 더 조용합니다.
+        return 1 if bad else 0
     # 🔴 **늘어난 쪽이 위험합니다.** 새 키는 배포할 때 컨테이너가 안 뜨는 모습으로
     #    처음 드러납니다. 줄어든 쪽은 지우면 그만입니다.
     for l in added:
