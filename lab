@@ -248,6 +248,19 @@ resolve_sha() {   # $1 = 서비스, $2 = ref
   say "$sha"
 }
 
+# 🔴 **도커에게도 따로 로그인시켜야 합니다.** `describe-images` 가 되는 것과 `pull` 이
+#    되는 것은 다른 자격입니다 -- aws CLI 는 롤로 붙고, 도커는 **레지스트리 토큰**이
+#    있어야 합니다. 박스에서 「no basic auth credentials」로 죽었습니다(2026-09-16).
+#    토큰이 12시간짜리라 띄울 때마다 새로 받습니다 -- 싼 호출입니다.
+ecr_login() {
+  local pw
+  pw="$("${AWSCLI[@]}" ecr get-login-password 2>&1)" \
+    || die "ECR 로그인 토큰을 못 받았습니다.
+     $(printf '%s' "$pw" | head -1)"
+  printf '%s' "$pw" | docker login --username AWS --password-stdin "$LAB_REGISTRY" >/dev/null 2>&1 \
+    || die "도커가 ECR 에 로그인하지 못했습니다 ($LAB_REGISTRY)."
+}
+
 # 그 SHA 의 이미지가 ECR 에 있나. **없으면 왜 없는지까지 말합니다.**
 ecr_image() {   # $1 = 서비스, $2 = sha
   local repo; repo="$(repo_of "$1")"
@@ -350,6 +363,8 @@ cmd_up() {
   # ref 를 준 것만 ECR 이미지로 갑니다. 안 준 것은 작업 트리를 굽습니다.
   # 위에서 이미 풀었습니다. 여기는 **쓰기만** 합니다.
   local pinned=0
+  # ref 를 하나라도 줬으면 ECR 에서 받습니다 -- 받기 전에 도커를 로그인시킵니다.
+  if [ -n "$img_server" ] || [ -n "$img_ai" ]; then ecr_login; fi
   if [ -n "$img_server" ]; then
     cmd_set "$slot" "SERVER_IMAGE=$img_server" >/dev/null
     say "  server  ${c_dim}$ref_server →${c_0} ${sha_server:0:12}"
