@@ -524,6 +524,11 @@ services:
       - ../heymoa-web:/app
       # 호스트의 node_modules(macOS 바이너리)가 컨테이너(리눅스)를 덮지 않게 가립니다.
       - web_node_modules:/app/node_modules
+      # 🔴 **`.next` 도 가려야 합니다.** 위 마운트는 **모든 환경이 같은 호스트 디렉터리**라,
+      #    `--web` 을 두 벌 켜면 두 `next dev` 가 **같은 `/app/.next`(419 MiB)에 씁니다** --
+      #    맥에서 직접 도는 `pnpm dev` 까지 치면 셋입니다. 서로 덮어씁니다.
+      #    이름 있는 볼륨은 compose 프로젝트마다 따로라 환경별로 갈립니다.
+      - web_next:/app/.next
     ports:
       - "${LAB_BIND_ADDR:-127.0.0.1}:${PORT_WEB}:3000"
     # 🔴 **앞단이 호스트를 안 지나게 하려는 별명입니다.** Caddy 를 각 환경 네트워크에
@@ -542,3 +547,4 @@ volumes:
   postgres_data:
   diarization_tmp:
   web_node_modules:
+  web_next:
