@@ -67,8 +67,13 @@ KO_ORD = {v: k for k, v in sorted(WORDS.items(), key=lambda kv: len(kv[0]))}
 # 이 검사가 **읽어야 하는 것들**. 하나라도 없으면 셀 수가 없습니다 —
 # 스택트레이스 대신 **무엇이 없는지** 말합니다.
 SOURCES = ("결정사항.md", "safety.sh", "lab")
-TARGETS = ("README.md", "platform/docs.html", "platform/ui.html", "결정사항.md", "RUNBOOK.md")
-LINTED = ("platform/ui.html", "platform/docs.html", "platform/shell.css")
+# 🔴 `platform/ui.html` 이 여기 있었습니다. 관제가 React 로 바뀌면서 죽은 파일이라
+#    `창고/` 로 옮겼고, **화면 안의 숫자는 이제 `ui/src` 에 있습니다**(L-92 가 잡은 그 자리).
+#    빌드 산출물(`platform/dist`)은 안 봅니다 — 눌려 있어 줄 번호가 뜻이 없습니다.
+TARGETS = ("README.md", "platform/docs.html", "ui/src/lib/lab.ts",
+           "결정사항.md", "RUNBOOK.md")
+# ⚠️ Tailwind 클래스로 쓴 그리드는 **여기서 안 잡힙니다** — CSS 블록만 봅니다.
+LINTED = ("ui/src/app.css", "platform/docs.html", "platform/shell.css")
 
 
 def truth() -> dict:
