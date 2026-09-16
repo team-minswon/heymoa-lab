@@ -9,9 +9,10 @@ import type { Host } from "@/lib/box";
 /** 🔴 **대화상자에서 화면으로 옮겼습니다.** 고를 것이 셋이고 각각 「구워야 하나」가
  *  붙는데, 그것을 320px 모달에 밀어 넣으면 가장 중요한 줄(몇 분 걸리나)이 접힙니다. */
 export function NewEnvView({
-  slot, host, busy, onUp,
+  slot, host, busy, otherJob, onUp,
 }: {
   slot: number | null; host: Host | null; busy: boolean;
+  otherJob: string | null;            // 다른 환경에 도는 작업의 이름
   onUp: (slot: number, pick: Pick) => void;
 }) {
   const pick = React.useRef<Pick>({ server: "dev", ai: "dev", web: "local" });
@@ -42,9 +43,15 @@ export function NewEnvView({
       </section>
 
       <div className="flex flex-wrap items-center gap-4">
-        <Button size="lg" onClick={() => onUp(slot, pick.current)} loading={busy} disabled={tight}>
+        <Button size="lg" onClick={() => onUp(slot, pick.current)}
+          loading={busy} disabled={tight || !!otherJob}>
           <Rocket /> 띄웁니다
         </Button>
+        {otherJob && (
+          <span className="text-[13px] text-warn">
+            {otherJob} 에 도는 작업이 있습니다 — 2 코어라 한 번에 하나씩 띄웁니다
+          </span>
+        )}
         {free !== null && (
           <span className={tight ? "text-[13px] text-warn" : "text-[13px] text-faint"}>
             {tight

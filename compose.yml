@@ -503,7 +503,15 @@ services:
     profiles: ["web"]
     image: node:22-slim
     working_dir: /app
-    command: sh -c "corepack enable && pnpm install --frozen-lockfile && pnpm dev"
+    # 🔴 **`pnpm dev` 를 접었습니다(2026-09-16).** 실측으로 web 한 통이 1.275 GiB 였고,
+    #    나머지 여덟을 합친 것(≈1.30 GiB)과 맞먹었습니다. 그 값으로 사는 것은 「고치면
+    #    바로 보임」인데 -- ① 랩에서 web 을 고칠 일이 거의 없고 ② `allowedDevOrigins`
+    #    때문에 HMR 이 막혀 있어 **그 값을 받지도 못하고 있었습니다.**
+    #    요청 로그(`GET / 200 in 34ms`)도 못 잃습니다: Next 의 그 코드는
+    #    `dist/server/dev/log-requests.js` 에 있어 **개발 서버 전용**입니다.
+    #    SSR 에러와 console.* 은 `start` 에서도 그대로 나옵니다 -- 그게 로그의 본론입니다.
+    #    고칠 일이 생기면 노브 하나면 됩니다: ./lab set N WEB_CMD="pnpm dev"
+    command: sh -c "corepack enable && pnpm install --frozen-lockfile && ${WEB_CMD:-pnpm build && pnpm start}"
     environment:
       # `LAB_ORIGIN` 이 있으면 같은 출처입니다 — 브라우저가 상대 경로로 부르고 앞단이
       # 가릅니다. 그러면 CORS·쿠키 조합·WebSocket Origin 이 **한꺼번에** 사라집니다.
@@ -512,6 +520,10 @@ services:
       #    안 정해 두면 랩의 web 이 **MSW 목을 보고 돕니다** -- 프론트가 이 환경의 server 를
       #    아예 안 부르고, `proxy.ts` 의 SSR 갱신 경로도 통째로 건너뜁니다.
       #    화면은 멀쩡해 보이는데 **아무것도 안 맞물린 상태**입니다 (2026-09-15 실측).
+      # 🔴 **Node 는 컨테이너 한도가 아니라 호스트 램을 보고 힙을 잡습니다.** 안 막으면
+      #    `next build` 가 한도를 넘기려다 OOMKill(exit 137) 로 죽는데, 증상은
+      #    「빌드 중에 컨테이너가 조용히 사라짐」이라 원인이 안 보입니다.
+      NODE_OPTIONS: "${WEB_NODE_OPTIONS:---max-old-space-size=2048}"
       NEXT_PUBLIC_API_MOCKING: "${WEB_API_MOCKING:-disabled}"
       NEXT_PUBLIC_API_BASE_URL: "${LAB_ORIGIN:-http://localhost:${PORT_SERVER}}"
       # 🔴 **여기 다섯이 더 있었습니다. 지웠습니다 — web 이 안 읽습니다.**

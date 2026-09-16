@@ -100,6 +100,15 @@ export default function App() {
       //    돌아가는 길은 왼쪽 목록에 늘 있습니다.
       append({ text: "— 왼쪽에서 「전체」나 컨테이너를 고르면 실시간 로그로 돌아갑니다 —", kind: "meta" });
     });
+    // 🔴 **`done` 이 안 올 수도 있습니다.** 관제가 재시작하거나 작업이 만료되면 그렇습니다.
+    //    여기서 안 치우면 `job` 이 영영 안 풀려 화면 전체가 「작업 중」으로 굳습니다 --
+    //    누른 적도 없는 「띄웁니다」가 계속 돌았습니다.
+    src.onerror = () => {
+      src.close();
+      if (es.current === src) es.current = null;
+      setJob(null);
+      append({ text: "— 작업 소식이 끊겼습니다. 끝났는지는 「진단」이나 로그로 확인하세요 —", kind: "err" });
+    };
   }
 
   async function fire(path: string, body: unknown, slot: number | null, label: string) {
@@ -199,7 +208,8 @@ export default function App() {
           <div className="thin-scroll min-h-0 overflow-y-auto"><Activity rows={audit} err={state.auditErr} /></div>
         ) : view?.kind === "new" ? (
           <div className="thin-scroll min-h-0 overflow-y-auto">
-            <NewEnvView slot={freeSlot} host={host} busy={job !== null}
+            <NewEnvView slot={freeSlot} host={host} busy={job === freeSlot}
+              otherJob={job !== null && job !== freeSlot ? `env-00${job}` : null}
               onUp={(slot, p) => {
                 setView({ kind: "env", slot });
                 fire(`/api/env/${slot}/up`, { refs: p }, slot, `env-00${slot} · 조립 중`);
