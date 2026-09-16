@@ -107,14 +107,14 @@ aws ssm start-session --target <instance> --profile heymoa \
 pyannote 든 우리를 되돌려 쳐야 하니까요.
 
 ```bash
-export LAB_DOMAIN=lab.heymoa.app
+export LAB_DOMAIN=realillust.com
 export CF_TUNNEL_TOKEN=...        # 없으면 터널 없이 앞단만 뜹니다
 ./lab proxy up
 ./lab proxy sync                  # 환경을 띄우거나 내린 뒤 (무중단 reload)
 ```
 
 ```
-https://env-001.lab.heymoa.app
+https://env-001.realillust.com
   /v1/*  /ws/*  /actuator/*  →  server
   그 외 전부                  →  web
 ```
@@ -225,7 +225,7 @@ MinIO·LocalStack 으로 못 바꿉니다.
 {API_BASE}/v1/integrations/GITHUB/callback     GitHub 연동
 ```
 
-**앞단을 쓰면 `{API_BASE}` 가 `https://env-00N.lab.heymoa.app` 하나입니다.** 아홉 개를 한 번
+**앞단을 쓰면 `{API_BASE}` 가 `https://env-00N.realillust.com` 하나입니다.** 아홉 개를 한 번
 등록해 두면 끝납니다. 앞단 없이 로컬 포트로 쓰면 `http://localhost:12101` … 로 아홉 개씩
 세 벌을 등록해야 합니다 — 앞단을 쓰는 실용적인 이유 중 하나입니다.
 
@@ -342,7 +342,7 @@ web 은 `NEXT_PUBLIC_API_BASE_URL` 이 비면 이미 상대 경로와 `location.
 [RUNBOOK.md](RUNBOOK.md) — **붙여 넣을 것.** 처음 띄우기 · 박스로 옮기기 · 앞단 · 시크릿 ·
 **사고 순서** · 조용히 안 될 때 · 치우기. 판단은 안 적고 명령만 적습니다.
 
-[결정사항.md](결정사항.md) — **백스물아홉 건.** 항목마다 **[결정 · 왜 · 되돌리는 신호]** 셋이
+[결정사항.md](결정사항.md) — **백서른 건.** 항목마다 **[결정 · 왜 · 되돌리는 신호]** 셋이
 있고, 딱지 여섯(선다 / 선택 / 범위 밖 / 미구현 / 되돌릴 수 없음 / 뒤집힘)으로 갈립니다.
 
 **「되돌리는 신호」가 핵심입니다.** 「지금은 안 한다」만 적으면 영영 안 하거나 아무 때나
@@ -374,7 +374,7 @@ patches/            저장소에 얹을 여섯. **아직 안 얹었습니다**
 노트북에서 충분해지면 EC2 한 대로 옮깁니다. 스크립트는 **그대로** 돕니다.
 
 - `t4g.xlarge` (16 GiB / 4 vCPU) — web 을 켠 채로 네 벌. 끄면 large 로 충분합니다
-- 앞에 Caddy 하나 → `env-001.lab.heymoa.app`, 그래야 Vercel preview 가 부를 수 있습니다
+- 앞에 Caddy 하나 → `env-001.realillust.com` ([L-130](결정사항.md#l-130))
 - k3s 는 안 씁니다 — 최소 요구가 2 core/2 GB 라 4 GiB 에서는 환경 하나를 통째로 먹습니다
 
 🔴 **web 이 기본으로 뜨면서 칸수가 반이 됐습니다**([L-129](결정사항.md#l-129)).

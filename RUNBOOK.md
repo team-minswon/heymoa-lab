@@ -103,7 +103,7 @@ aws iam put-role-policy --profile heymoa --role-name heymoa-bastion-ssm-role \
 export LAB_RESTART=unless-stopped      # 박스는 오래 떠 있습니다. 크래시면 다시 뜹니다
 export LAB_COOKIE_DOMAIN=              # ← 비웁니다. 형제 서브도메인에 새는 것을 막습니다
 export LAB_COOKIE_SECURE=true          # https 로 열리니까
-export LAB_DOMAIN=lab.heymoa.app       # 앞단이 쓰는 이름. **환경 주소는 여기서 나옵니다**
+export LAB_DOMAIN=realillust.com       # 앞단이 쓰는 이름. **환경 주소는 여기서 나옵니다**
 export LAB_INSTANCE_ID=i-0bcdbac952b20e944   # safety 가 IMDS hop 을 볼 수 있게
 ```
 
@@ -136,15 +136,15 @@ Cloudflare 터널입니다 — 박스에 80·443 을 안 엽니다([L-09](결정
 
 ```bash
 export CF_TUNNEL_TOKEN=...                      # Cloudflare 대시보드에서
-LAB_DOMAIN=lab.heymoa.app ./lab proxy up
-LAB_DOMAIN=lab.heymoa.app ./lab proxy sync      # 환경을 띄우고 내릴 때마다
+LAB_DOMAIN=realillust.com ./lab proxy up
+LAB_DOMAIN=realillust.com ./lab proxy sync      # 환경을 띄우고 내릴 때마다
 ./lab proxy show                                # 지금 어떤 호스트가 붙어 있나
 ```
 
 로컬에서 먼저 확인:
 
 ```bash
-curl -H 'Host: env-001.lab.heymoa.app' http://127.0.0.1:8088/
+curl -H 'Host: env-001.realillust.com' http://127.0.0.1:8088/
 ```
 
 ⚠️ `proxy sync` 를 안 하면 **새 환경이 앞단에 없습니다.** 주소는 나오는데 404 가 납니다.
@@ -171,7 +171,7 @@ export LAB_BIND=0.0.0.0    # 루프백을 벗어나면 **모든 요청에 신원
 `Cf-Access-Authenticated-User-Email` 이 그대로 `audit.jsonl` 의 `actor` 가 됩니다.
 
 ⚠️ **환경(`env-*`)에는 아직 걸지 마세요.** OAuth 콜백이 로그인 화면으로 튕깁니다 —
-업체는 쿠키가 없습니다. 관제(`lab.heymoa.app`)만 먼저 겁니다.
+업체는 쿠키가 없습니다. 관제(`lab.realillust.com`)만 먼저 겁니다.
 
 Vercel preview 를 우리 도메인 아래로 끌어오는 건 **아직 안 했습니다** —
 `*.preview` 를 NS 위임해야 합니다([L-12](결정사항.md#l-12)).
