@@ -856,10 +856,10 @@ cmd_doctor() {
   #    `safety.sh` 가 첫 줄에 적어 둔 규칙을 **doctor 가 어기고 있었습니다** --
   #    설정 파일이 아니라 **돌고 있는 컨테이너에 묻습니다.**
   local bucket soniox pyannote gateway
-  bucket="$(envof_c "$slot" server AUDIO_S3_BUCKET)"
-  soniox="$(envof_c "$slot" server SONIOX_API_KEY)"
-  pyannote="$(envof_c "$slot" server PYANNOTE_BASE_URL)"
-  gateway="$(envof_c "$slot" ai GATEWAY_BASE_URL)"
+  bucket="$(envof_c "$n" server AUDIO_S3_BUCKET)"
+  soniox="$(envof_c "$n" server SONIOX_API_KEY)"
+  pyannote="$(envof_c "$n" server PYANNOTE_BASE_URL)"
+  gateway="$(envof_c "$n" ai GATEWAY_BASE_URL)"
 
   if [ "$bucket" = "$DOC_UNREAD" ]; then
     say "${c_y}?${c_0} server 를 못 읽어서 ${c_dim}기능 노브를 확인하지 못했습니다 -- 안 켜졌다는 뜻이 아닙니다.${c_0}"
