@@ -11,11 +11,16 @@ set -euo pipefail
 #    인스턴스 롤로 붙거든요. `:-` 로 두면 빈 값을 「안 정한 것」으로 보고 heymoa 를
 #    넣고, aws 가 "그런 프로파일 없음"으로 죽는데, 이 스크립트는 그걸
 #    **「시크릿이 없다」로 잘못 보고**합니다 (2026-09-16 박스에서 밟았습니다).
+# 🔴 **`AWS_PROFILE=` 빈 문자열은 CLI 를 죽입니다** -- "The config profile () could not
+#    be found". 빈 값을 「없음」이 아니라 **「이름이 빈 프로파일」**로 읽습니다.
+#    그래서 부르는 쪽에 맡기지 않고 여기서 판단합니다: **있으면 쓰고, 없으면 안 씁니다.**
+#    노트북은 heymoa 프로파일로, 박스는 인스턴스 롤로 붙습니다 -- 같은 명령으로요.
 PROFILE="${AWS_PROFILE-heymoa}"
-AWSCLI=(aws)
-[ -n "$PROFILE" ] && AWSCLI+=(--profile "$PROFILE")
-# 박스는 IMDS 로 리전을 알지만, 못 받을 때 조용히 다른 리전을 보는 것보다 못박습니다.
-AWSCLI+=(--region "${AWS_REGION:-ap-northeast-2}")
+unset AWS_PROFILE
+AWSCLI=(aws --region "${AWS_REGION:-ap-northeast-2}")
+if [ -n "$PROFILE" ] && aws configure list-profiles 2>/dev/null | grep -qx "$PROFILE"; then
+  AWSCLI+=(--profile "$PROFILE")
+fi
 OUT="$(dirname "$0")/secrets.env"
 IDS="${LAB_SECRET_IDS:-heymoa/server/dev heymoa/ai/dev}"
 
