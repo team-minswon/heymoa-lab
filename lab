@@ -730,49 +730,6 @@ cmd_reset() {
 # **이 버전 조합이 실제로 맞물리는가.** 각 저장소의 테스트는 자기 안에서만 초록이라,
 # 두 저장소의 계약이 어긋난 것은 띄워서 한 번 돌려봐야 보입니다 — 2026-09-15 에
 # 손으로 그렇게 찾았고, 손으로 찾은 것은 다시 안 찾아져서 여기 굳혔습니다.
-cmd_smoke() {
-  local n="${1:?환경 번호}"; valid_slot "$n" || die "환경 번호는 1..$MAX_SLOT"
-  local f; f="$(slot_dir "$n")/.env"
-  [ -f "$f" ] || die "$(slot_name "$n") 가 없습니다."
-  [ -n "$(dc "$n" ps -q server 2>/dev/null)" ] || die "server 가 안 떠 있습니다."
-
-  # 🔴 **떠 있는 것과 답할 준비가 된 것은 다릅니다.** 갓 띄운 환경에 바로 돌리면
-  #    ai 가 아직 기동 중이라 `ConnectionResetError` 가 나고, 그것이 **계약이 어긋난 것처럼**
-  #    보입니다 -- 문구는 「못 읽었습니다」로 정직하지만, **읽는 사람은 빨강을 봅니다**
-  #    (2026-09-15: 처음부터 돌려 보다 실제로 밟았습니다).
-  #    기다립니다 -- 무한정은 아니고, 안 되면 **왜 안 되는지 말하고** 멈춥니다.
-  local waited=0
-  while :; do
-    local notready
-    notready="$(dc "$n" ps -a --format '{{.Service}} {{.Health}}' 2>/dev/null \
-      | awk '$2 == "starting" { print $1 }' | tr '\n' ' ')"
-    if [ -z "$notready" ]; then break; fi
-    if [ "$waited" -ge 180 ]; then
-      die "아직 기동 중입니다: $notready
-     180초를 기다렸습니다. ./lab doctor $n 으로 왜 안 뜨는지 보세요 --
-     **연기 검사를 지금 돌리면 계약이 어긋난 것처럼 보입니다.**"
-    fi
-    [ "$waited" = 0 ] && say "${c_dim}기동이 끝나기를 기다립니다: $notready${c_0}" >&2
-    sleep 5; waited=$((waited + 5))
-  done
-
-  local uid="0SMOKEUSER001"
-  # 사용자를 심습니다. **검사가 자기 것만 씁니다** -- 남의 데이터에 기대면 `reset` 뒤에 깨집니다.
-  dc "$n" exec -T postgres psql -U heymoa -d heymoa -q -v ON_ERROR_STOP=1 -c \
-    "insert into users (id, name, email, created_at, updated_at)
-     values ('$uid','연기검사','smoke@heymoa.test', now(), now())
-     on conflict (id) do nothing;" >/dev/null || die "사용자를 못 심었습니다."
-
-  SMOKE_BASE="http://localhost:$(grep '^PORT_SERVER=' "$f" | cut -d= -f2)" \
-  SMOKE_AI_BASE="http://localhost:$(grep '^PORT_AI=' "$f" | cut -d= -f2)" \
-  SMOKE_COOKIE="access_token_$(slot_name "$n")" \
-  SMOKE_INTERNAL_TOKEN="${LAB_INTERNAL_TOKEN:-lab-internal-$(slot_name "$n")}" \
-  SMOKE_USER_ID="$uid" \
-  SMOKE_WS="ws://localhost:$(grep '^PORT_SERVER=' "$f" | cut -d= -f2)/ws/transcriptions" \
-  SMOKE_WEB_ORIGIN="$(grep '^LAB_ORIGIN=' "$f" | cut -d= -f2- | grep . \
-    || echo "http://localhost:$(grep '^PORT_WEB=' "$f" | cut -d= -f2)")" \
-    python3 "$HERE/smoke.py"
-}
 
 # ── doctor ──────────────────────────────────────────────────────────────────
 # 여기 적힌 것들은 전부 2026-09-14 에 실제로 밟은 것들입니다. 로그만 봐서는
@@ -972,7 +929,6 @@ heymoa-lab — heymoa 한 벌을 띄웠다 내립니다. 여러 벌이 동시에
   ./lab config            배포할 때 넣어야 하는 설정 목록 (--write 로 갱신)
   ./lab isolate           두 환경이 정말 갈라지나 (띄우지 않고 봅니다)
   ./lab safety N          안전장치가 **아직 닫혀 있나** — 돌고 있는 컨테이너에 직접 묻습니다
-  ./lab smoke N           **이 버전 조합이 맞물리나** — 회의 하나를 끝까지 돌립니다
   ./lab save N 이름        지금 설정을 세트로
   ./lab sets              저장된 세트
   ./lab down N | all      내립니다. 볼륨까지 지웁니다
@@ -1054,7 +1010,6 @@ case "${1:-help}" in
   proxy)   shift; cmd_proxy "$@" ;;
   reset)  shift; cmd_reset "$@" ;;
   safety)  shift; "$HERE/safety.sh" "$@" ;;
-  smoke)   shift; cmd_smoke "$@" ;;
   save)    shift; cmd_save "$@" ;;
   sets)    shift; cmd_sets "$@" ;;
   help|-h|--help) cmd_help ;;

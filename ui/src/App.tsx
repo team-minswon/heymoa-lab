@@ -1,12 +1,14 @@
 import * as React from "react";
-import { Head, Recent, EmptySlots } from "@/components/Head";
-import { RackUnit } from "@/components/RackUnit";
+import { TopBar } from "@/components/TopBar";
+import { EnvPanel } from "@/components/EnvPanel";
+import { NewEnv, type Pick } from "@/components/NewEnv";
 import { LogDrawer, type Line } from "@/components/LogDrawer";
 import { Confirm, type AskSpec } from "@/components/Confirm";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getAudit, getState, isFail, post } from "@/lib/api";
-import { ENV_MiB, KNOBS, MEM_TOTAL, memPair, type AuditRow, type State } from "@/lib/lab";
+import { MEM_TOTAL, memPair, type AuditRow, type State } from "@/lib/lab";
+import { useHistory } from "@/lib/useHistory";
 
 const EMPTY: State = { slots: [], sets: [], domain: null, maxSlot: 9 };
 
@@ -108,21 +110,19 @@ export default function App() {
     const free = [...Array(state.maxSlot)].map((_, i) => i + 1)
       .find((n) => !state.slots.some((e) => e.slot === n));
     if (!free) { say("자리가 없습니다", `${state.maxSlot}벌이 다 찼습니다. 하나 내리고 다시 누르세요.`); return; }
-    // 🔴 **`confirm` 은 취소가 「안 띄움」이 아닙니다.** 예/아니오뿐이라 취소를 눌러도
-    //    web 만 빠지고 **환경은 떴습니다.** 갈래 셋을 그대로 버튼 셋으로 냅니다.
-    const web = await confirm<boolean>({
-      title: `env-00${free} 를 띄웁니다`,
-      body: (<>프론트(web)까지 같이 띄울지 고르세요.<br /><br />
-        web 은 <b className="font-semibold text-ink">1,152 MiB</b> 로 시작해 자랍니다(상한 2,048).<br />
-        환경 전체는 <b className="font-semibold text-ink">{ENV_MiB.toLocaleString()} MiB</b> 입니다(정점, web 제외).</>),
+    // 🔴 **고른 것을 그대로 들고 갑니다.** 예전에는 「web 까지?」 하나만 묻고 나머지는
+    //    작업 트리를 굽게 두었습니다 — 어느 버전이 뜬 것인지 화면이 말을 못 했습니다.
+    const pick: Pick = { server: "dev", ai: "dev", web: "local" };
+    const go = await confirm<boolean>({
+      title: `env-00${free} 를 조립합니다`,
+      body: <NewEnv pick={pick} />,
       choices: [
-        { label: "그만두기", value: null as unknown as boolean, variant: "outline" },
-        { label: "web 없이", value: false, variant: "outline" },
-        { label: "web 까지", value: true, variant: "default" },
+        { label: "그만두기", value: false, variant: "outline" },
+        { label: "띄웁니다", value: true, variant: "default" },
       ],
     });
-    if (web === null) return;
-    fire(`/api/env/${free}/up`, { web }, `env-00${free} 띄우는 중`, free);
+    if (!go) return;
+    fire(`/api/env/${free}/up`, { refs: pick }, `env-00${free} 조립 중`, free);
   }
 
   async function act(slot: number, a: string) {
@@ -147,86 +147,80 @@ export default function App() {
     fire(`/api/env/${slot}/${a}`, {}, `${env.name} · ${a}`, slot);
   }
 
-  async function onKnob(slot: number, k: typeof KNOBS[number], v: string) {
-    const env = state.slots.find((e) => e.slot === slot);
-    if (!env) return;
-    // 여러 키를 쓰는 노브는 한 번에 보냅니다 — 작업이 하나여야 재기동도 한 번입니다.
-    const body = k.sets ? { sets: k.sets[v] } : { key: k.key, value: v };
-    fire(`/api/env/${slot}/set`, body, `${env.name} · ${k.key}=${v}`, slot, () => {
-      // 노브는 **다시 띄워야 반영됩니다.** 그 버튼이 이 화면에 있으니 여기서 내밉니다.
-      setOffer({ label: "지금 다시 띄우기",
-        run: () => fire(`/api/env/${slot}/restart`, {}, `${env.name} · restart`, slot) });
-    });
-  }
 
   const [, tick] = React.useReducer((n: number) => n + 1, 0);
   React.useEffect(() => { const t = setInterval(tick, 1000); return () => clearInterval(t); }, []);
-  // 램이 정합니다 — 슬롯이 남아도 램이 없으면 못 세웁니다. 450 MiB 는 박스 몫입니다.
+
+  // 🔴 **매 렌더 새 객체를 돌려주면 4초 폴링이 1초마다 걷힙니다.** useRef 로 고정합니다.
+  const hist = useHistory();
   const used = state.slots.reduce((a, e) =>
     a + e.services.reduce((b, s) => b + (memPair(s.mem)?.used ?? 0), 0), 0);
-  const fits = Math.min(
-    state.maxSlot - state.slots.length,
-    Math.max(0, Math.floor((MEM_TOTAL - used - 450) / ENV_MiB)),
-  );
+  React.useEffect(() => {
+    for (const e of state.slots) {
+      hist.push(e.slot, e.services.reduce((b, s) => b + (memPair(s.mem)?.used ?? 0), 0));
+    }
+  }, [state, hist]);
+
   const age = lastOk ? Math.round((Date.now() - lastOk) / 1000) : null;
-  const fresh = age === null ? "아직 못 물어봤습니다" : age < 10 ? "방금 물어봤습니다" : `${age}초 전`;
+  const fresh = age === null ? "아직 못 물어봤습니다" : age < 10 ? "방금" : `${age}초 전`;
 
   return (
     <>
-      <div className={`mx-auto flex min-h-dvh max-w-[1180px] flex-col gap-3.5 px-5 py-6 sm:px-10
+      <div className={`mx-auto flex min-h-dvh max-w-[1100px] flex-col gap-5 px-5 py-6 sm:px-8
         ${drawer ? "pb-[calc(min(58vh,480px)+24px)]" : ""}`}>
-        <Head domain={state.domain} fresh={fresh} stale={age !== null && age >= 10}
-          onNew={newEnv} onRefresh={load} slots={state.slots} />
+        <TopBar domain={state.domain} usedMiB={used} totalMiB={MEM_TOTAL}
+          fresh={fresh} stale={age !== null && age >= 10}
+          onRefresh={load} onNew={newEnv} canNew={state.slots.length < state.maxSlot} />
 
         {offline ? (
-          <div className="rounded-panel border border-bad bg-panel px-5 py-10 text-center plate">
-            <div className="font-mono text-[15px] font-semibold text-bad">관제에 못 물어봤습니다</div>
-            <p className="mx-auto mt-2 max-w-[44ch] text-[12px] leading-relaxed text-label">
-              환경이 없는 것이 아니라 <b className="font-semibold text-ink">확인을 못 한 것</b>입니다 —
+          <div className="card px-5 py-10 text-center" style={{ borderColor: "var(--bad)" }}>
+            <div className="num text-[14px] font-semibold text-bad">관제에 못 물어봤습니다</div>
+            <p className="mx-auto mt-2 max-w-[44ch] text-[12px] leading-relaxed text-dim">
+              환경이 없는 것이 아니라 <b className="text-ink">확인을 못 한 것</b>입니다 —
               관제가 재시작 중일 수 있습니다. 4초마다 다시 봅니다.
             </p>
           </div>
         ) : loading ? (
-          // 🔴 **첫 화면이 빈 화면이었습니다.** 「환경이 없나?」로 읽힙니다 — 뼈대를 먼저 둡니다.
-          <div className="flex flex-col gap-3.5">
-            {[0, 1].map((i) => <Skeleton key={i} className="h-[72px] rounded-panel" />)}
+          <div className="grid gap-4 md:grid-cols-2">
+            {[0, 1].map((i) => <div key={i} className="card h-[320px] animate-pulse" />)}
           </div>
         ) : !state.slots.length ? (
-          <div className="rounded-panel border border-etch bg-panel px-5 py-12 text-center plate">
-            <div className="font-mono text-[15px] font-semibold">랙이 비었습니다</div>
-            <p className="mx-auto my-3 max-w-[46ch] text-[12px] leading-relaxed text-label">
-              「＋ 새 환경」을 누르면 한 벌이 섭니다 — 첫 기동은 몇 분 걸립니다(gradle·uv 빌드).
-              전부 가짜로 돌고 밖으로 아무것도 안 나갑니다.
+          <div className="card px-5 py-14 text-center">
+            <div className="num text-[14px] font-semibold">환경이 없습니다</div>
+            <p className="mx-auto my-3 max-w-[46ch] text-[12px] leading-relaxed text-dim">
+              「＋ 새 환경」을 누르면 저장소 셋의 버전을 골라 한 벌로 조립합니다.
+              ECR 에 이미지가 있는 브랜치를 고르면 <b className="text-ink">빌드를 건너뜁니다</b>.
             </p>
-            <Button size="sm" onClick={newEnv}>＋ 새 환경</Button>
           </div>
         ) : (
-          <div className="flex flex-col gap-3.5">
+          <div className="grid gap-4 md:grid-cols-2">
             {state.slots.map((e) => (
-              <RackUnit key={e.slot} env={e} working={job === e.slot}
-                open={open.has(e.slot)}
-                onToggle={() => setOpen((p) => {
-                  const n = new Set(p); n.has(e.slot) ? n.delete(e.slot) : n.add(e.slot); return n;
-                })}
-                act={(a) => act(e.slot, a)} onKnob={(k, v) => onKnob(e.slot, k, v)} />
+              <EnvPanel key={e.slot} env={e} working={job === e.slot} history={hist.get(e.slot)}
+                act={(a) => act(e.slot, a)} onLogs={() => act(e.slot, "logs")} />
             ))}
-            <EmptySlots fits={fits} blocked={state.maxSlot - state.slots.length - fits} onNew={newEnv} />
           </div>
         )}
 
-        <Recent rows={audit} onOpen={() => {
-          setDrawer({ title: "운영 기록", slot: 0 }); setTabs([]); setOffer(null);
-          es.current?.close(); es.current = null;
-          setLines(audit.slice(0, 200).map((r) => ({
-            text: `${r.at.slice(0, 19).replace("T", " ")}  ${(r.actor ?? "").padEnd(10)}  ` +
-              `${r.action} ${(r.args ?? []).join(" ")}`.padEnd(34) +
-              (r.exit === 0 ? "성공" : `실패 ${r.exit}`),
-            kind: r.exit === 0 ? undefined : "err" as const,
-          })));
-        }} />
+        {/* 최근에 무슨 일이 있었나 — 누가 무엇을 눌렀는지가 여기 남습니다 */}
+        {audit.length > 0 && (
+          <div className="card px-3.5 py-3">
+            <div className="tag mb-2">최근 작업</div>
+            <div className="flex flex-col gap-1">
+              {audit.slice(0, 6).map((r, i) => (
+                <div key={i} className="grid grid-cols-[92px_1fr_44px] gap-2.5 text-[11px]">
+                  <span className="num text-faint">{r.at.slice(11, 19)}</span>
+                  <span className="num truncate text-dim">{r.action} {(r.args ?? []).join(" ")}</span>
+                  <span className={`num text-right ${r.exit === 0 ? "text-faint" : "text-bad"}`}>
+                    {r.exit === 0 ? "성공" : `실패 ${r.exit}`}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {state.auditErr && (
-          <div className="border-l-2 border-bad bg-bad/8 py-1.5 pl-2.5 text-[11px] text-label">
+          <div className="border-l-2 border-bad py-1.5 pl-2.5 text-[11px] text-dim">
             운영 기록을 못 남기고 있습니다 ({state.auditErr}) — 여기서 한 일이 audit.jsonl 에 안 들어갑니다.
           </div>
         )}

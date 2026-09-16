@@ -191,6 +191,62 @@ function labOut(args) {
   });
 }
 
+// ── 무엇을 띄울 수 있나 ─────────────────────────────────────────────────────
+// 🔴 **이 화면의 진짜 일은 「조합을 골라 띄우는 것」입니다.** 그러려면 고를 것이
+//    무엇인지 알아야 합니다 — 저장소의 브랜치와, 그중 ECR 에 이미지가 있는 것.
+//    ECR 에 있으면 **빌드 없이 1~2분**, 없으면 **구워야 해서 몇 분**입니다.
+//    그 차이를 화면이 말해 주지 않으면 사람이 매번 기다려 보고 나서 압니다.
+function sh(cmd, args, opts = {}) {
+  return new Promise((resolve) => {
+    const child = spawn(cmd, args, { ...opts, env: { ...process.env, NO_COLOR: "1" } });
+    let out = "";
+    child.stdout.on("data", (c) => (out += c));
+    child.on("close", (code) => resolve(code === 0 ? out : ""));
+    child.on("error", () => resolve(""));
+  });
+}
+
+const REPOS = { server: "heymoa-server", ai: "heymoa-ai", web: "heymoa-web" };
+// ECR 목록은 느립니다(수백 ms). 폴링마다 부르면 화면이 끕니다.
+let ecrCache = { at: 0, tags: {} };
+
+async function ecrTags() {
+  if (Date.now() - ecrCache.at < 60_000) return ecrCache.tags;
+  const tags = {};
+  for (const svc of ["server", "ai"]) {   // web 은 소스 마운트라 이미지가 없습니다
+    const out = await sh("aws", ["ecr", "describe-images",
+      "--repository-name", REPOS[svc], "--region", "ap-northeast-2",
+      "--query", "imageDetails[].imageTags[]", "--output", "text"]);
+    tags[svc] = new Set(out.split(/\s+/).filter(Boolean));
+  }
+  ecrCache = { at: Date.now(), tags };
+  return tags;
+}
+
+async function refs() {
+  const tags = await ecrTags();
+  const out = {};
+  for (const [svc, repo] of Object.entries(REPOS)) {
+    const dir = join(ROOT, "..", repo);
+    if (!existsSync(join(dir, ".git"))) { out[svc] = { error: `${repo} 가 없습니다`, branches: [] }; continue; }
+    const raw = await sh("git", ["-C", dir, "for-each-ref", "--sort=-committerdate", "--count=20",
+      "--format=%(refname:short)\t%(objectname)\t%(committerdate:relative)", "refs/remotes/origin"]);
+    const branches = raw.split("\n").filter(Boolean).map((line) => {
+      const [name, sha, when] = line.split("\t");
+      return {
+        name: name.replace(/^origin\//, ""),
+        sha,
+        when,
+        // 🔴 **「이미지가 있다」와 「볼 권한이 있다」는 다릅니다.** 목록을 못 받았으면
+        //    `null` 로 둡니다 — 없다고 말하지 않습니다([L-133]).
+        ecr: svc === "web" ? null : (tags[svc] ? tags[svc].has(sha) : null),
+      };
+    }).filter((b) => b.name !== "HEAD");
+    out[svc] = { branches };
+  }
+  return out;
+}
+
 // ── 지금 상태 ───────────────────────────────────────────────────────────────
 // 도커에게 묻습니다. 우리가 기억한 것을 돌려주면 실제와 갈라집니다.
 function dockerJson(args) {
@@ -441,11 +497,13 @@ const server = createServer(async (req, res) => {
 
     if (p === "/api/audit") return json(res, 200, await auditTail(200));
 
+    if (p === "/api/refs") return json(res, 200, await refs());
+
     let m;
-    // ⚠️ **화면의 버튼과 이 목록이 같아야 합니다.** `smoke` 가 빠져 있어서
-    //    「연기」 버튼이 **한 번도 동작한 적이 없었습니다**(2026-09-15).
+    // ⚠️ **화면의 버튼과 이 목록이 같아야 합니다.** 예전에 `smoke` 가 빠져 있어서
+    //    「연기」 버튼이 한 번도 동작한 적이 없었습니다(2026-09-15).
     //    `reset` 은 일부러 없습니다 — 데이터를 지우는 것이라 화면에 버튼도 없습니다.
-    if ((m = /^\/api\/env\/([1-9])\/(up|down|restart|set|doctor|safety|smoke)$/.exec(p)) && req.method === "POST") {
+    if ((m = /^\/api\/env\/([1-9])\/(up|down|restart|set|doctor|safety)$/.exec(p)) && req.method === "POST") {
       const slot = m[1], action = m[2];
       if (!isSlot(slot)) return json(res, 400, { error: "환경 번호가 1..9 가 아닙니다" });
       const b = await body(req);
@@ -453,8 +511,18 @@ const server = createServer(async (req, res) => {
       let args;
       if (action === "up") {
         args = ["up", slot];
-        if (b.web === true) args.push("--web");
+        // web 은 이제 기본으로 뜹니다(L-129). 끄는 쪽이 플래그입니다.
+        if (b.web === false) args.push("--no-web");
         if (b.noBuild === true) args.push("--no-build");
+        // 🔴 **조합입니다.** 서비스마다 브랜치·SHA·PR 번호를 따로 고를 수 있습니다.
+        //    모양을 봅니다 — 아무 문자열이나 넘기면 그대로 셸 인자가 됩니다.
+        for (const svc of ["server", "ai", "web"]) {
+          const r = b.refs?.[svc];
+          if (r === undefined || r === null || r === "") continue;
+          if (typeof r !== "string" || !/^(local|#\d{1,6}|[0-9a-f]{40}|[\w.\/-]{1,100})$/.test(r) || r.includes(".."))
+            return json(res, 400, { error: `${svc} 의 ref 모양이 이상합니다: ${String(r).slice(0, 40)}` });
+          if (r !== "local") args.push(`${svc}=${r}`);
+        }
         // 🔴 **조용히 버리지 않습니다.** 예전에는 규칙에 안 맞으면 `--from` 을 그냥 빼고
         //    **평범한 환경을 띄웠습니다** -- 사람은 세트를 시켰는데 다른 것이 뜨고,
         //    작업은 성공으로 끝납니다(2026-09-15). 시킨 것과 다른 일을 하려면 말해야 합니다.

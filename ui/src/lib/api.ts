@@ -30,3 +30,13 @@ export async function getState(): Promise<State> {
 export async function getAudit(): Promise<AuditRow[]> {
   try { return await (await fetch("/api/audit")).json(); } catch { return []; }
 }
+
+export type Branch = { name: string; sha: string; when: string; ecr: boolean | null };
+export type Refs = Record<string, { branches: Branch[]; error?: string }>;
+
+/** 저장소별로 고를 수 있는 것. ECR 에 이미지가 있으면 빌드를 건너뜁니다. */
+export async function getRefs(): Promise<Refs> {
+  const r = await fetch("/api/refs");
+  if (!r.ok) throw new Error(`${r.status}`);
+  return r.json();
+}
