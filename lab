@@ -542,7 +542,14 @@ cmd_proxy() {
 
 http://$host {
 $cookie_guard
-	@api path /v1/* /ws/* /actuator/* /internal/*
+	# 🔴 **/internal/* 을 밖에 안 냅니다.** ai<->server 전용이고 둘 다 컨테이너 이름으로
+	#    부릅니다(SERVER_BASE_URL=http://server:8080). 앞단을 지날 이유가 없는데 열려
+	#    있었습니다 -- 토큰 기본값이 lab-internal-env-001 이라 **주소를 알면 맞힙니다.**
+	#    그 API 는 워크스페이스 노트 목록과 노트 맥락을 내줍니다(APP-121).
+	handle /internal/* {
+		respond "밖에서는 안 엽니다." 403
+	}
+	@api path /v1/* /ws/* /actuator/*
 	handle @api {
 		reverse_proxy server-$name:8080 {
 			# 나가는 쪽도 막습니다. 랩 server 는 Domain 을 안 붙이지만(host-only),
