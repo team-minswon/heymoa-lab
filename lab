@@ -182,7 +182,15 @@ check_ports() {   # $1 = slot
 # 나중에 "그때 뭐였지"를 못 답합니다 — 저장한 세트도 SHA 로 남습니다.
 LAB_ORG="${LAB_ORG:-team-minswon}"
 LAB_REGISTRY="${LAB_REGISTRY:-110080810555.dkr.ecr.ap-northeast-2.amazonaws.com}"
-AWS_PROFILE_LAB="${AWS_PROFILE:-heymoa}"
+# 🔴 **`AWS_PROFILE=` 빈 문자열은 CLI 를 죽입니다** ("The config profile () could not be
+#    found"). 그리고 박스에는 `heymoa` 프로파일이 아예 없습니다 -- 인스턴스 롤로 붙습니다.
+#    그래서 **있으면 쓰고 없으면 안 씁니다.** `secrets.sh` 와 같은 판단입니다.
+AWS_PROFILE_LAB="${AWS_PROFILE-heymoa}"
+unset AWS_PROFILE
+AWSCLI=(aws --region ap-northeast-2)
+if [ -n "$AWS_PROFILE_LAB" ] && aws configure list-profiles 2>/dev/null | grep -qx "$AWS_PROFILE_LAB"; then
+  AWSCLI+=(--profile "$AWS_PROFILE_LAB")
+fi
 
 repo_of() {
   case "$1" in
@@ -202,16 +210,30 @@ resolve_sha() {   # $1 = 서비스, $2 = ref
     [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f])
       say "$ref"; return ;;
   esac
-  command -v gh >/dev/null 2>&1 || die "ref 를 풀려면 gh 가 필요합니다. SHA 40자를 직접 주거나 gh 를 설치하세요."
-
   local n="${ref#\#}" sha=""
-  if [ "$n" != "$ref" ] || case "$n" in ''|*[!0-9]*) false ;; *) true ;; esac; then
+  local is_pr=0
+  if [ "$n" != "$ref" ] || case "$n" in ''|*[!0-9]*) false ;; *) true ;; esac; then is_pr=1; fi
+
+  # 🔴 **브랜치는 `gh` 없이 풉니다.** 저장소가 바로 옆에 있는데 네트워크와 CLI 하나를
+  #    더 요구할 이유가 없습니다 -- 박스에 gh 가 없어서 첫 기동이 여기서 막혔습니다
+  #    (2026-09-16). PR 번호만 gh 가 필요합니다.
+  if [ "$is_pr" = 0 ] && [ -d "$HERE/../$repo/.git" ]; then
+    git -C "$HERE/../$repo" fetch --quiet origin 2>/dev/null || true
+    sha="$(git -C "$HERE/../$repo" rev-parse --verify --quiet "origin/$ref^{commit}" 2>/dev/null \
+        || git -C "$HERE/../$repo" rev-parse --verify --quiet "$ref^{commit}" 2>/dev/null || true)"
+  fi
+
+  if [ -z "$sha" ]; then
+  command -v gh >/dev/null 2>&1 || die "ref '$ref' 를 못 풀었습니다.
+     로컬 git 에 origin/$ref 가 없고 gh 도 없습니다. SHA 40자를 직접 주세요."
+  if [ "$is_pr" = 1 ]; then
     # PR 번호
     sha="$(gh pr view "$n" --repo "$LAB_ORG/$repo" --json headRefOid -q .headRefOid 2>/dev/null || true)"
     [ -n "$sha" ] || die "$repo 에 PR #$n 이 없습니다."
   else
     sha="$(gh api "repos/$LAB_ORG/$repo/commits/$ref" -q .sha 2>/dev/null || true)"
     [ -n "$sha" ] || die "$repo 에 ref '$ref' 가 없습니다."
+  fi
   fi
   # 🔴 **「값이 있다」로는 부족합니다.** `gh api` 는 실패해도 오류 JSON 을 **stdout 에**
   #    찍고 나갑니다 — `|| true` 가 종료코드를 삼키면 그 JSON 이 SHA 행세를 하고
@@ -229,7 +251,7 @@ resolve_sha() {   # $1 = 서비스, $2 = ref
 # 그 SHA 의 이미지가 ECR 에 있나. **없으면 왜 없는지까지 말합니다.**
 ecr_image() {   # $1 = 서비스, $2 = sha
   local repo; repo="$(repo_of "$1")"
-  aws ecr describe-images --profile "$AWS_PROFILE_LAB" --region ap-northeast-2 \
+  "${AWSCLI[@]}" ecr describe-images \
       --repository-name "$repo" --image-ids "imageTag=$2" >/dev/null 2>&1 \
     || die "$repo 에 $2 이미지가 없습니다.
      CI 가 **초록인 커밋만** 이미지를 굽습니다 — 태그 목록이 곧 띄울 수 있는 지점의 목록입니다.
