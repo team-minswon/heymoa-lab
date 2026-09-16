@@ -523,7 +523,11 @@ services:
       # 누가 넣으면 분석 스크립트가 랩에서 살아납니다. 명시해서 그 길을 닫습니다(L-45).
       VERCEL_ENV: ""
     volumes:
-      - ../heymoa-web:/app
+      # 🔴 **`WEB_SOURCE` 를 안 읽고 있었습니다.** `./lab up 1 web=dev` 가 워크트리를
+      #    뜨고 `WEB_SOURCE` 까지 적어 놓는데 여기가 작업 트리를 박아 뒀습니다 --
+      #    화면엔 `web  dev → 3a6c282f` 라고 찍히고 **실제로는 내 작업 트리가 떴습니다.**
+      #    server·ai 는 이미지로 고정되는데 web 만 안 되는 상태였습니다(2026-09-16).
+      - "${WEB_SOURCE:-../heymoa-web}:/app"
       # 호스트의 node_modules(macOS 바이너리)가 컨테이너(리눅스)를 덮지 않게 가립니다.
       - web_node_modules:/app/node_modules
       # 🔴 **`.next` 도 가려야 합니다.** 위 마운트는 **모든 환경이 같은 호스트 디렉터리**라,
