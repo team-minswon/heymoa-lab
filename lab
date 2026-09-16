@@ -426,7 +426,20 @@ cmd_up() {
   # 앞단이 떠 있으면 새 환경을 곧바로 붙여 둡니다 -- 안 그러면 502 입니다.
   if [ -n "$(proxy_cid)" ]; then
     proxy_attach "$slot"
-    say "${c_dim}앞단에 붙였습니다. 주소를 열려면 ./lab proxy sync${c_0}"
+    # 🔴 **붙이는 것과 길을 내는 것은 다릅니다.** 예전엔 여기서 「./lab proxy sync 하세요」라고
+    #    시켰는데, 그대로 치면 `LAB_DOMAIN 이 필요합니다` 로 죽습니다 -- 그 값은 systemd
+    #    유닛에만 있습니다. 화면에서 띄운 환경은 **주소가 영영 안 열렸습니다**(2026-09-16).
+    #    아는 김에 여기서 냅니다.
+    if [ -n "${LAB_DOMAIN:-}" ]; then
+      if cmd_proxy sync >/dev/null 2>&1; then
+        say "${c_dim}주소를 열었습니다 → https://$(slot_host "$slot")${c_0}"
+        say "${c_dim}⚠ 터널에 그 호스트가 없으면 Cloudflare 가 404 를 냅니다 (와일드카드 하나면 끝납니다)${c_0}"
+      else
+        warn "앞단에 붙였지만 주소를 못 열었습니다 -- LAB_DOMAIN=$LAB_DOMAIN ./lab proxy sync"
+      fi
+    else
+      say "${c_dim}앞단에 붙였습니다. 주소를 열려면 LAB_DOMAIN=<도메인> ./lab proxy sync${c_0}"
+    fi
   fi
 
   say ""
@@ -559,7 +572,11 @@ cmd_down() {
   valid_slot "$n" || die "환경 번호는 1..$MAX_SLOT 또는 all"
   say "$(slot_name "$n") 를 내립니다 — 볼륨까지 지웁니다."
   proxy_detach "$n"
-  dc "$n" down -v --remove-orphans || true
+  # 🔴 **프로필을 안 넘기면 `web` 이 살아남습니다.** compose 의 `down` 은 켜진
+  #    프로필만 건드리는데 web 은 `profiles: ["web"]` 이라 컨테이너도 볼륨도
+  #    그대로 남았습니다 -- 화면은 「볼륨까지 지웁니다」라고 말해 놓고요
+  #    (2026-09-16 맥에서 실측: web-1 과 web_node_modules·web_next 가 남았습니다).
+  dc "$n" --profile web down -v --remove-orphans || true
   rm -rf "$(slot_dir "$n")"
   say "${c_g}✓${c_0} 내렸습니다."
 }
@@ -661,6 +678,21 @@ EOF
         # **무중단입니다.** 환경을 하나 더 띄워도 다른 환경의 연결이 안 끊깁니다.
         docker compose -p heymoa-lab-proxy -f "$PROXY/compose.yml" exec -T caddy \
           caddy reload --config /etc/caddy/Caddyfile && say "${c_g}✓${c_0} reload 했습니다"
+        # 🔴 **「reload 했습니다」는 「컨테이너가 새 파일을 본다」가 아닙니다.**
+        #    caddy 는 자기가 읽은 파일을 reload 하고 성공이라 답할 뿐입니다 --
+        #    Caddyfile 을 **파일 하나로** bind mount 하고 있어서, 호스트 파일이 바뀌는
+        #    것이 아니라 **갈리면**(임시파일+mv, 에디터, sed -i) 컨테이너는 영영 옛
+        #    inode 를 봅니다. 2026-09-16 에 env-002 가 거기서 막혔습니다: 호스트 파일엔
+        #    있었고, sync 는 「✓ reload 했습니다」였고, 화면엔 Caddy 의 「이 주소로 도는
+        #    환경이 없습니다」가 떴습니다. **세어서 대조합니다.**
+        local want got
+        want="$(grep -c '^http://' "$PROXY/Caddyfile" 2>/dev/null || echo 0)"
+        got="$(docker exec "$(proxy_cid)" grep -c '^http://' /etc/caddy/Caddyfile 2>/dev/null || echo '?')"
+        if [ "$want" != "$got" ]; then
+          warn "컨테이너가 본 호스트 수가 다릅니다 (파일 $want · 컨테이너 $got)."
+          say "     ${c_dim}마운트가 갈렸습니다 -- docker restart \$(./lab proxy cid) 로 붙습니다.${c_0}"
+          say "     ${c_dim}proxy/compose.yml 은 이미 디렉터리 마운트로 고쳤습니다. 컨테이너를 새로 만들면 안 납니다.${c_0}"
+        fi
       fi
       ;;
     up)

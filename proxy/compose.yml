@@ -33,7 +33,13 @@ services:
     #    Caddyfile 은 별명(`server-env-001`)으로 부릅니다. 호스트 포트가 필요 없습니다 --
     #    그래서 박스에서도 `LAB_BIND_ADDR=0.0.0.0` 을 **안 써도 됩니다.**
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # 🔴 **파일 하나를 bind mount 하면 inode 를 따라갑니다.** 호스트에서 그 파일이
+      #    **바뀌는 것이 아니라 갈리면**(에디터·sed -i·임시파일+mv) 컨테이너는
+      #    영영 옛 inode 를 봅니다 -- `caddy reload` 는 그 낡은 파일을 읽고
+      #    **성공이라고 답합니다.** 2026-09-16 에 env-002 가 여기서 막혔습니다:
+      #    호스트 파일엔 있는데 컨테이너 안엔 없었고, sync 는 「✓ reload 했습니다」였습니다.
+      #    **디렉터리로 걸면** 그 갈림이 그대로 보입니다.
+      - ./:/etc/caddy/:ro
       - caddy_data:/data
     healthcheck:
       test: ["CMD", "caddy", "validate", "--config", "/etc/caddy/Caddyfile"]
