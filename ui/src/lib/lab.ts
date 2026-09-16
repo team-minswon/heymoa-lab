@@ -122,5 +122,9 @@ export const KNOBS: Knob[] = [
 
 /** 🔴 **정점으로 셉니다.** `docker stats` 의 지금 값으로 세면 화면이
  *  「한 벌 더 들어갑니다」라고 해 놓고 **기동에서 터집니다**(L-84). */
-export const ENV_MiB = 1796;
+// 실측 2026-09-16 (web 을 build+start 로 고정한 뒤): 1,316 · 1,474 · 1,374 MiB.
+// 🔴 **정점으로 셉니다.** 지금 값으로 세면 화면이 「한 벌 더 들어갑니다」라고 해 놓고
+//    기동에서 터집니다(L-84). 셋 중 제일 큰 것에 조금 얹습니다.
+//    ⚠️ web 빌드 정점은 따로 1.4 GiB 를 더 씁니다 — 40초쯤이라 여기 안 넣습니다.
+export const ENV_MiB = 1550;
 export const MEM_TOTAL = Number(new URLSearchParams(location.search).get("mem") ?? 4096);
