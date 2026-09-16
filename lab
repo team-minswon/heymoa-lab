@@ -26,6 +26,10 @@ die()  { printf '%s✗ %s%s\n' "$c_r" "$*" "$c_0" >&2; exit 1; }
 # 포트는 번호에서 계산합니다. 외우지 않아도 `./lab ports N` 이 알려줍니다.
 #   env-001 → 12101..12107 · env-002 → 12201..12207
 slot_name() { printf 'env-%03d' "$1"; }
+# 🔴 **왜 접미사가 따로인가.** Cloudflare 무료 인증서는 `*.heymoa.app` 까지만 덮습니다 --
+#    점이 하나 더 들어간 `env-001.lab.heymoa.app` 은 **안 덮여서 월 $10 짜리가 필요합니다.**
+#    `LAB_HOST_SUFFIX=-lab` 로 두면 `env-001-lab.heymoa.app` -- 한 단계라 공짜입니다.
+slot_host() { printf '%s%s.%s' "$(slot_name "$1")" "${LAB_HOST_SUFFIX:-}" "${LAB_DOMAIN:-}"; }
 slot_dir()  { printf '%s/env-%03d' "$ENVS" "$1"; }
 slot_proj() { printf 'heymoa-env-%03d' "$1"; }
 
@@ -44,7 +48,7 @@ write_ports() {   # $1 = slot
   #    둘 다 `env-001.lab.heymoa.app` 이 나왔습니다. **env-002 를 열면 env-001 의
   #    서버를 부릅니다** -- 오류 없이, 남의 데이터로. 포트처럼 **슬롯에서 만듭니다.**
   local origin=""
-  [ -n "${LAB_DOMAIN:-}" ] && origin="https://$(slot_name "$n").$LAB_DOMAIN"
+  [ -n "${LAB_DOMAIN:-}" ] && origin="https://$(slot_host "$n")"
   cat <<EOF
 LAB_ENV=$(slot_name "$n")
 LAB_ORIGIN=$origin
@@ -511,19 +515,38 @@ cmd_proxy() {
       for n in $(live_slots); do
         local name host
         name="$(slot_name "$n")"
-        host="$name.$LAB_DOMAIN"
+        host="$(slot_host "$n")"
         cat >> "$PROXY/Caddyfile" <<EOF
 
 http://$host {
-	# ⚠️ 순서가 뜻입니다. 먼저 적힌 것이 먼저 걸립니다.
-	# server 로 가는 것만 나열하고 **나머지 전부**를 web 으로 보냅니다 —
-	# 반대로 하면 새 API 경로가 생길 때마다 여기를 고쳐야 합니다.
+	# 🔴 **운영 쿠키를 여기서 끊습니다.** 랩이 heymoa.app 아래에 있으면 운영이 심은
+	#    Domain=.heymoa.app 쿠키가 **이 주소에도 붙습니다.** 그대로 두면 둘이 납니다:
+	#      ① 유효한 운영 refresh token 이 랩 박스로 들어옵니다
+	#      ② web 의 proxy.ts 가 그걸 주워 랩 server 에 갱신을 걸고, 랩은 그런 세션이
+	#         없으니 INVALID_REFRESH_TOKEN 을 냅니다 → clearAuthCookies() 가
+	#         Domain=.heymoa.app 으로 삭제를 내려 **운영에서 로그아웃됩니다.**
+	#    운영 access token 은 30분짜리라 만료된 채로 랩을 열면 바로 걸립니다.
+	#
+	#    이름이 정확히 access_token / refresh_token 인 것만 지웁니다 --
+	#    랩 것은 access_token_env-001 이라 등호 앞이 달라 안 걸립니다.
+	request_header Cookie "(^|;\s*)(access|refresh)_token=[^;]*" ""
+	# 위가 맨 앞의 것을 지우면 "; " 가 남습니다. 파서들은 넘어가지만 깔끔하게 털어냅니다.
+	request_header Cookie "^;\s*" ""
 	@api path /v1/* /ws/* /actuator/* /internal/*
 	handle @api {
-		reverse_proxy server-$name:8080
+		reverse_proxy server-$name:8080 {
+			# 나가는 쪽도 막습니다. 랩 server 는 Domain 을 안 붙이지만(host-only),
+			# 노브를 잘못 주면 붙을 수 있어 여기서 한 번 더 벗깁니다.
+			header_down Set-Cookie ";\s*[Dd]omain=\.?heymoa\.app" ""
+		}
 	}
 	handle {
-		reverse_proxy web-$name:3000
+		reverse_proxy web-$name:3000 {
+			# 🔴 **이 줄이 ②를 막습니다.** web 의 cookies.ts 가 .heymoa.app 을
+			#    리터럴로 갖고 있어 삭제가 운영까지 갑니다. Domain 을 떼면 host-only 가
+			#    되어 이 주소의 쿠키만 지웁니다.
+			header_down Set-Cookie ";\s*[Dd]omain=\.?heymoa\.app" ""
+		}
 	}
 }
 EOF
@@ -552,7 +575,7 @@ EOF
       if [ -n "${CF_TUNNEL_TOKEN:-}" ]; then profile="--profile tunnel"; fi
       # shellcheck disable=SC2086
       docker compose -p heymoa-lab-proxy -f "$PROXY/compose.yml" $profile up -d
-      say "${c_dim}로컬에서 확인: curl -H 'Host: env-001.$LAB_DOMAIN' http://127.0.0.1:${LAB_PROXY_PORT:-8088}/${c_0}"
+      say "${c_dim}로컬에서 확인: curl -H 'Host: $(slot_host 1)' http://127.0.0.1:${LAB_PROXY_PORT:-8088}/${c_0}"
       ;;
     down)  docker compose -p heymoa-lab-proxy -f "$PROXY/compose.yml" down ;;
     logs)  docker compose -p heymoa-lab-proxy -f "$PROXY/compose.yml" logs --tail 100 "$@" ;;
