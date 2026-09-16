@@ -261,6 +261,19 @@ ecr_login() {
     || die "도커가 ECR 에 로그인하지 못했습니다 ($LAB_REGISTRY)."
 }
 
+# 돌고 있는 컨테이너의 환경변수. **「못 읽음」을 「없음」과 가릅니다.**
+# `printenv` 의 종료코드 1(변수 없음)과 `exec` 실패(컨테이너를 못 봄)가 둘 다 비-0 이라
+# 구별이 안 됩니다. 그래서 **항상 찍히는 표시**를 같이 받습니다.
+DOC_UNREAD="__못읽음__"
+envof_c() {   # $1 = slot, $2 = 서비스, $3 = 변수
+  local out
+  out="$(dc "$1" exec -T "$2" sh -c "printenv \"$3\"; echo ___READ_OK___" 2>/dev/null || true)"
+  case "$out" in
+    *___READ_OK___*) printf '%s' "$(printf '%s' "$out" | tr -d '\r' | sed '$d')" ;;
+    *) printf '%s' "$DOC_UNREAD" ;;
+  esac
+}
+
 # 그 SHA 의 이미지가 ECR 에 있나. **없으면 왜 없는지까지 말합니다.**
 ecr_image() {   # $1 = 서비스, $2 = sha
   local repo; repo="$(repo_of "$1")"
@@ -836,17 +849,35 @@ cmd_doctor() {
   fi
 
   # 조용히 기능만 꺼지는 것들
-  local bucket; bucket="$(grep '^AUDIO_S3_BUCKET=' "$f" | cut -d= -f2- || true)"
-  if [ -z "$bucket" ]; then
-    say "${c_y}·${c_0} AUDIO_S3_BUCKET 이 비어 있습니다 → 조각 적재를 안 하고, 그래서"
-    say "  ${c_dim}화자 분리가 통째로 안 돕니다. 안 터지고 조용히 안 됩니다.${c_0}"
+  # 🔴 **여기서 슬롯 `.env` 를 `grep` 하고 있었습니다.** 그런데 시크릿은 `secrets.env`
+  #    라는 **다른 --env-file** 로 들어갑니다 -- 슬롯 파일엔 한 줄도 안 남습니다.
+  #    그래서 박스에서 「AUDIO_S3_BUCKET 이 비어 있습니다」라고 답했는데 컨테이너 안에는
+  #    멀쩡히 `heymoa-lab-audio` 가 있었습니다(2026-09-16, [L-133]).
+  #    `safety.sh` 가 첫 줄에 적어 둔 규칙을 **doctor 가 어기고 있었습니다** --
+  #    설정 파일이 아니라 **돌고 있는 컨테이너에 묻습니다.**
+  local bucket soniox pyannote gateway
+  bucket="$(envof_c "$slot" server AUDIO_S3_BUCKET)"
+  soniox="$(envof_c "$slot" server SONIOX_API_KEY)"
+  pyannote="$(envof_c "$slot" server PYANNOTE_BASE_URL)"
+  gateway="$(envof_c "$slot" ai GATEWAY_BASE_URL)"
+
+  if [ "$bucket" = "$DOC_UNREAD" ]; then
+    say "${c_y}?${c_0} server 를 못 읽어서 ${c_dim}기능 노브를 확인하지 못했습니다 -- 안 켜졌다는 뜻이 아닙니다.${c_0}"
+  else
+    if [ -z "$bucket" ]; then
+      say "${c_y}·${c_0} AUDIO_S3_BUCKET 이 비어 있습니다 → 조각 적재를 안 하고, 그래서"
+      say "  ${c_dim}화자 분리가 통째로 안 돕니다. 안 터지고 조용히 안 됩니다.${c_0}"
+    fi
+    [ -n "$soniox" ] || \
+      say "${c_y}·${c_0} SONIOX_API_KEY 가 비었습니다 → 녹음은 돌지만 ${c_dim}전사가 안 붙습니다.${c_0}"
+    case "$pyannote" in
+      ""|*fake-pyannote*) say "${c_dim}·${c_0} 화자 분리는 ${c_b}가짜${c_0}입니다 (fake-pyannote). ${c_dim}노브: PYANNOTE_MODE·_DROP·_SKEW·_DELAY${c_0}" ;;
+    esac
   fi
-  grep -q '^SONIOX_API_KEY=.\+' "$f" 2>/dev/null || \
-    say "${c_y}·${c_0} SONIOX_API_KEY 가 비었습니다 → 녹음은 돌지만 ${c_dim}전사가 안 붙습니다.${c_0}"
-  grep -q '^PYANNOTE_BASE_URL=' "$f" 2>/dev/null || \
-    say "${c_dim}·${c_0} 화자 분리는 ${c_b}가짜${c_0}입니다 (fake-pyannote). ${c_dim}노브: PYANNOTE_MODE·_DROP·_SKEW·_DELAY${c_0}"
-  grep -q '^GATEWAY_BASE_URL=' "$f" 2>/dev/null || \
-    say "${c_dim}·${c_0} LLM 은 ${c_b}가짜${c_0}입니다 (fake-model)."
+  case "$gateway" in
+    "$DOC_UNREAD") say "${c_y}?${c_0} ai 를 못 읽어서 ${c_dim}LLM 이 진짜인지 확인하지 못했습니다.${c_0}" ;;
+    ""|*fake-model*) say "${c_dim}·${c_0} LLM 은 ${c_b}가짜${c_0}입니다 (fake-model)." ;;
+  esac
 
   say ""
   say "${c_dim}건강${c_0}"

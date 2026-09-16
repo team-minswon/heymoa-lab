@@ -95,6 +95,28 @@ else
     creds="$UNREAD"          # 못 읽었으면 「없다」가 아닙니다
   fi
 fi
+
+# 🔴 **파일만 보고 「자격 없음」이라고 답했습니다.** 박스에서는 자격이 파일이 아니라
+#    **IMDS** 로 옵니다 -- hop 2 라 컨테이너까지 닿습니다. 그래서 버킷이 멀쩡히 돌고
+#    있는데 「버킷은 켰는데 자격이 없습니다」라고 했습니다(2026-09-16, L-133).
+#    **자격이 있나를 묻지, 파일이 있나를 묻지 않습니다.**
+imds="$UNREAD"
+if [ "$bucket" != "$UNREAD" ]; then
+  out="$(dc exec -T server sh -c 'command -v curl >/dev/null 2>&1 || { echo ___NO_CURL___; exit 0; }
+T=$(curl -s -X PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 60" --max-time 2)
+curl -s --max-time 2 -H "X-aws-ec2-metadata-token: $T" http://169.254.169.254/latest/meta-data/iam/security-credentials/
+echo ___READ_OK___' 2>/dev/null || true)"
+  case "$out" in
+    *___NO_CURL___*) imds="$UNREAD" ;;
+    *___READ_OK___*) imds="$(printf '%s' "$out" | tr -d '\r' | sed '$d' | head -1)" ;;
+  esac
+fi
+case "$imds" in
+  "$UNREAD") : ;;
+  "")        ok "컨테이너가 IMDS 에 못 닿습니다 (hop 1 이거나 박스가 아닙니다)" ;;
+  *)         skip "컨테이너가 인스턴스 롤을 받습니다: $imds" \
+               "IMDS hop 2 입니다 -- 랩에서 도는 PR 코드 전부가 이 자격을 씁니다. 지금은 롤이 좁아서(버킷 하나·dev 시크릿) 감당합니다([L-133])." ;;
+esac
 if [ "$bucket" = "$UNREAD" ]; then
   :
 elif [ "$creds" = "$UNREAD" ]; then
@@ -105,6 +127,10 @@ elif [ "${creds:-0}" -gt 0 ]; then
   else
     bad "AWS 자격이 들어 있는데 쓰는 곳이 없습니다" "그 자격은 S3 만이 아니라 SES·Secrets Manager 로도 나갑니다."
   fi
+elif [ -n "$bucket" ] && [ -n "$imds" ] && [ "$imds" != "$UNREAD" ]; then
+  skip "S3 를 일부러 켰습니다 (버킷 $bucket)" "자격은 파일이 아니라 **인스턴스 롤**($imds)에서 옵니다. 운영 버킷이 아닌지 보세요."
+elif [ -n "$bucket" ] && [ "$imds" = "$UNREAD" ]; then
+  bad "버킷은 켰는데 자격을 **못 봤습니다**: $bucket" "파일에도 없고 IMDS 도 확인 못 했습니다. **점검을 안 한 것이지 없는 것이 아닙니다.**"
 elif [ -n "$bucket" ]; then
   bad "버킷은 켰는데 자격이 없습니다: $bucket" "적재가 401 로 실패하고, 실패는 삼켜집니다 — 조용히 소리를 잃습니다."
 else
@@ -115,12 +141,27 @@ case "$bucket" in
 esac
 
 # ③ 바깥 쓰기가 막혀 있다 (되돌릴 수 없는 것)
-w="$(envof ai EXTERNAL_WRITES_ENABLED)"
-case "$w" in
-  "$UNREAD")  bad "ai 를 못 읽었습니다" "안 떠 있거나 기동 중입니다. **점검을 안 한 것이지 안전한 것이 아닙니다.**" ;;
-  true|1|yes) bad "ai 의 바깥 쓰기가 열려 있습니다" "에이전트가 진짜 Linear 이슈·GitHub 이슈를 만듭니다. 되돌릴 수 없습니다." ;;
-  *)          ok "ai 바깥 쓰기 막힘 (읽기는 돕니다)" ;;
+# 🔴 **환경변수만 보고 「막혔다」고 답했습니다.** 그런데 ai 에 그 설정이 **아예 없습니다**
+#    -- pydantic 에 alias 가 없어 넘겨도 버립니다(patches/05 미적용). 변수가 안 보이니
+#    `*)` 로 떨어져 **가짜 초록**이 났습니다(2026-09-16, L-133).
+#    **없는 안전을 있다고 말하는 것이, 이 파일이 막으려던 바로 그것입니다.**
+#    그래서 값보다 먼저 **가드가 이미지 안에 있는지**를 봅니다.
+guard="$UNREAD"
+out="$(dc exec -T ai sh -c 'grep -rlq EXTERNAL_WRITES_ENABLED /app/src 2>/dev/null && echo ___HAS___ || echo ___NONE___; echo ___READ_OK___' 2>/dev/null || true)"
+case "$out" in
+  *___READ_OK___*) case "$out" in *___HAS___*) guard=yes ;; *) guard=no ;; esac ;;
 esac
+w="$(envof ai EXTERNAL_WRITES_ENABLED)"
+if [ "$guard" = "$UNREAD" ] || [ "$w" = "$UNREAD" ]; then
+  bad "ai 를 못 읽었습니다" "안 떠 있거나 기동 중입니다. **점검을 안 한 것이지 안전한 것이 아닙니다.**"
+elif [ "$guard" = no ]; then
+  bad "ai 에 바깥 쓰기 가드가 **없습니다**" "EXTERNAL_WRITES_ENABLED 를 읽는 코드가 이미지에 없습니다(patches/05 미적용). 지금 안전한 이유는 OAuth 가 가짜라 **진짜 토큰이 없어서**입니다 -- 진짜 앱을 붙이는 순간 열립니다."
+else
+  case "$w" in
+    true|1|yes) bad "ai 의 바깥 쓰기가 열려 있습니다" "에이전트가 진짜 Linear 이슈·GitHub 이슈를 만듭니다. 되돌릴 수 없습니다." ;;
+    *)          ok "ai 바깥 쓰기 막힘 (읽기는 돕니다)" ;;
+  esac
+fi
 
 # ④ 관측이 운영과 안 섞인다
 res="$(envof server OTEL_RESOURCE_ATTRIBUTES)"
