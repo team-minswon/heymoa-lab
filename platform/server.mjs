@@ -137,8 +137,17 @@ const LOOPBACK = /^(127\.|::1$|localhost$)/;
 const ID_HEADER = (process.env.LAB_IDENTITY_HEADER ?? "cf-access-authenticated-user-email").toLowerCase();
 const NEEDS_ID = !LOOPBACK.test(BIND);
 
+// 🔴 **신원이 필요할 때는 앞단이 붙이는 헤더 하나만 믿습니다** (2026-09-17).
+//    예전에는 `x-forwarded-user` · `x-lab-actor` 도 받았는데, 그 둘은 **아무나 보낼 수
+//    있습니다** -- `curl -H 'x-lab-actor: 아무개'` 한 줄로 403 이 200 이 됐습니다.
+//    Cloudflare Access 가 앞에서 막고 있어 밖에서는 못 쓰지만, 앞단을 한 번 우회하면
+//    관제 전체(up·down·set·logs)가 열립니다. 겹을 하나 잃고 있었습니다.
+//    루프백일 때만 그 둘을 봅니다 -- 거기서는 애초에 신원을 안 따집니다.
 const actorOf = (req) =>
-  req.headers[ID_HEADER] ?? req.headers["x-forwarded-user"] ?? req.headers["x-lab-actor"] ?? "local";
+  (NEEDS_ID
+    ? req.headers[ID_HEADER]
+    : req.headers[ID_HEADER] ?? req.headers["x-forwarded-user"] ?? req.headers["x-lab-actor"]
+  ) ?? "local";
 
 // ── lab 을 부른다 ───────────────────────────────────────────────────────────
 const jobs = new Map();   // id -> { args, lines[], done, code, listeners:Set }
@@ -271,7 +280,23 @@ async function refs() {
         ecr: svc === "web" ? null : (tags[svc] ? tags[svc].has(sha) : null),
       };
     }).filter((b) => b.name !== "HEAD");
-    out[svc] = { branches };
+    // 🔵 **브랜치 이름으로만 고르면 「어제 dev」로 못 돌아갑니다.**
+    //    ECR 태그는 대부분 dev 의 지난 커밋입니다(실측: server 21개 중 18개).
+    //    그 중 브랜치 팁이 아닌 것을 최근 것부터 다섯. **SHA 만 늘어놓으면 못 고릅니다** --
+    //    커밋 제목과 날짜를 같이 냅니다.
+    const tips = new Set(branches.map((b) => b.sha));
+    const past = [];
+    if (svc !== "web" && tags[svc]) {
+      const log = await sh("git", ["-C", dir, "log", "origin/dev",
+        "--format=%H\t%s\t%cr", "-n", "80"]).catch(() => "");
+      for (const line of log.split("\n")) {
+        const [sha, subject, when] = line.split("\t");
+        if (!sha || tips.has(sha) || !tags[svc].has(sha)) continue;
+        past.push({ sha, subject: subject ?? "", when: when ?? "" });
+        if (past.length >= 5) break;
+      }
+    }
+    out[svc] = { branches, past };
   }
   return out;
 }
@@ -330,6 +355,23 @@ function readEnvFile(slot) {
     else if (m[1] !== "LAB_ENV") knobs[m[1]] = m[2];
   }
   return { ports, knobs };
+}
+
+/** `./lab set N svc:KEY=VAL` 이 쓴 저장소별 환경변수. 없으면 빈 객체입니다. */
+function readCustom(n) {
+  const dir = join(ENVS, `env-${String(n).padStart(3, "0")}`);
+  const out = {};
+  for (const svc of ["server", "ai", "web"]) {
+    const f = join(dir, `${svc}.env`);
+    if (!existsSync(f)) continue;
+    const kv = {};
+    for (const line of readFileSync(f, "utf8").split("\n")) {
+      const m = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line);
+      if (m) kv[m[1]] = m[2];
+    }
+    if (Object.keys(kv).length) out[svc] = kv;
+  }
+  return out;
 }
 
 /** `.env` 가 컨테이너보다 새것인가. 못 재면 `false` -- **모르면 경고하지 않습니다.**
@@ -409,6 +451,13 @@ async function snapshot() {
         //    하나도 안 걸립니다 -- 앞에서부터 같은지로 봅니다.
         startedAt: [...startedById].find(([id]) => id.startsWith(c.ID))?.[1] ?? null,
       }))
+      // 다시 띄우는 동안에는 한 서비스의 컨테이너가 **둘** 보입니다 — 내려가는 옛 것과
+      // 올라오는 새 것. 그대로 내보내면 화면에 `server` 가 두 줄로 뜨고, 고르면 둘 다
+      // 파래집니다(이름으로 고르니까). 새 것만 남깁니다.
+      // (둘 다 죽어 있을 수도 있어서 "도는 것"으로 고르면 한 줄도 안 남습니다 —
+      //  만들어진 시각으로 고릅니다. 빈손이 되는 갈래가 없습니다.)
+      .filter((c, _i, all) => !all.some((o) => o.name === c.name
+        && String(o.createdAt) > String(c.createdAt)))
       // **의존 순서로 세웁니다.** 가나다순이면 `ai` 가 맨 위에 오는데, 실제로는 제일
       // 마지막에 뜹니다 — 뜨는 순서대로 보여야 "어디서 멈췄나"가 눈에 들어옵니다.
       .sort((a, b) => (ORDER.indexOf(a.name) + 99) % 99 - (ORDER.indexOf(b.name) + 99) % 99);
@@ -418,7 +467,10 @@ async function snapshot() {
     const anyRunning = services.some((x) => x.state === "running");
     const reach = anyRunning && file?.ports
       ? {
-          server: await probe(file.ports.server, "/actuator/health"),
+          // 🔴 `ports.server` 가 아니라 `ports.actuator` 입니다 -- dev·prod 는 actuator 를
+          //    8081 로 뗍니다(APP-640). 앱 포트로 치면 멀쩡한 환경이 영원히 401 입니다.
+          //    `doctor` 는 같은 날 고쳤는데 여기 같은 줄을 안 봤습니다.
+          server: await probe(file.ports.actuator, "/actuator/health"),
           ai: await probe(file.ports.ai, "/health"),
         }
       : null;
@@ -430,6 +482,9 @@ async function snapshot() {
       host: PUBLIC_SUFFIX ? `env-${String(n).padStart(3, "0")}.${PUBLIC_SUFFIX}` : null,
       ports: file?.ports ?? {},
       knobs: file?.knobs ?? {},
+      // 🔵 **띄울 때 준 저장소별 환경변수.** 넣기만 하고 나중에 볼 데가 없으면
+      //    「무엇으로 띄웠더라」를 컨테이너를 뒤져서 알아내야 합니다.
+      custom: readCustom(n),
       // 🔴 **노브 칸은 「적은 것」입니다. 「도는 것」이 아닙니다.**
       //    바꾸고 다시 안 띄우면 화면은 새 값을, 컨테이너는 옛 값을 들고 있습니다 --
       //    2026-09-15 실측: 화면 `failed` · 컨테이너 `succeeded`, **아무 표시도 없었습니다.**
@@ -564,6 +619,42 @@ const server = createServer(async (req, res) => {
           if (typeof b.from !== "string" || !/^[\w가-힣-]{1,64}$/.test(b.from) || b.from === "..")
             return json(res, 400, { error: "그런 이름의 세트는 없습니다" });
           args.push("--from", b.from);
+        }
+        // 🔵 **주소**: 공인이면 앞단이 하나의 출처를 만들고 쿠키 도메인·이름까지 같이 정해집니다.
+        //    화면에서 못 고르던 시절에는 화면으로 만든 환경이 **언제나 로컬**이었습니다.
+        // 랩의 환경은 언제나 공인 주소입니다. 화면은 고르게 하지 않습니다.
+        if (b.origin !== undefined) {
+          if (b.origin !== "local" && b.origin !== "public")
+            return json(res, 400, { error: "주소는 local 또는 public 입니다" });
+          args.push("--origin", b.origin);
+        }
+        // 🔵 **가짜/진짜**: `LAB_PROFILES` 를 바꿔서 **컨테이너 구성 자체가 달라집니다.**
+        //    띄운 뒤 `set` 으로는 못 바꿉니다 -- 여기서 정해야 합니다.
+        //    기본은 **진짜**이고 가짜로 쓸 것만 지목합니다(2026-09-17 에 뒤집었습니다).
+        if (b.fake !== undefined) {
+          const ok = ["pyannote", "soniox", "llm"];
+          if (!Array.isArray(b.fake) || b.fake.some((r) => !ok.includes(r)))
+            return json(res, 400, { error: `가짜로 쓸 것은 ${ok.join(" · ")} 중에서입니다` });
+          if (b.fake.length) args.push("--fake", b.fake.join(","));
+        }
+        // 🔵 **저장소별 자유 환경변수.** `lab set N svc:KEY=VAL` 이 `envs/env-00N/<svc>.env`
+        //    에 쓰고 compose 가 `env_file` 로 뭅니다. 검증(compose 에 이미 박힌 키인가,
+        //    web 이 그 이름을 읽기는 하나)은 **`lab` 이 합니다** -- 여기서 두 벌로 만들면
+        //    한쪽만 고쳐집니다. 모양만 봅니다.
+        if (b.env !== undefined) {
+          if (typeof b.env !== "object" || b.env === null)
+            return json(res, 400, { error: "환경변수는 { server: {KEY: VAL} } 모양입니다" });
+          for (const [svc, kvs] of Object.entries(b.env)) {
+            if (!["server", "ai", "web"].includes(svc))
+              return json(res, 400, { error: `저장소는 server · ai · web 입니다: ${svc}` });
+            for (const [k, v] of Object.entries(kvs ?? {})) {
+              if (!/^[A-Za-z_][A-Za-z0-9_]{0,120}$/.test(k))
+                return json(res, 400, { error: `환경변수 이름이 이상합니다: ${String(k).slice(0, 40)}` });
+              if (typeof v !== "string" || v.length > 2000 || /[\r\n]/.test(v))
+                return json(res, 400, { error: `${k} 의 값이 이상합니다 (줄바꿈은 못 넣습니다)` });
+              args.push("--env", `${svc}:${k}=${v}`);
+            }
+          }
         }
       } else if (action === "set") {
         // 노브 하나가 **키 하나**라는 법이 없습니다. 관측은 `OTEL_SDK_DISABLED` 를

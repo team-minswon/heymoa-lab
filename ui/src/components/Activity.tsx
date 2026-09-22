@@ -34,7 +34,7 @@ export function Activity({ rows, err }: { rows: AuditRow[]; err?: string }) {
     <div className="mx-auto flex w-full max-w-[920px] flex-col gap-5 px-6 py-7">
       <header className="flex flex-wrap items-center gap-3">
         <h1 className="text-[19px] font-semibold text-ink">기록</h1>
-        <span className="text-[13px] text-dim">관제와 터미널에서 한 일이 전부 남습니다</span>
+        <span className="text-[13px] text-dim">관제·터미널에서 한 일</span>
         <span className="flex-1" />
         <div className="flex rounded-control border border-line p-0.5">
           {([["all", `전체 ${rows.length}`], ["fail", `실패 ${fails}`]] as const).map(([k, label]) => (
@@ -49,13 +49,13 @@ export function Activity({ rows, err }: { rows: AuditRow[]; err?: string }) {
 
       {err && (
         <div className="rounded-block border border-[color:var(--lab-bad)]/35 bg-destructive/10 px-3.5 py-2.5 text-[13px] text-[color:var(--el-error-strong)]">
-          기록을 못 남기고 있습니다 ({err}) — 여기서 한 일이 <span className="num">audit.jsonl</span> 에 안 들어갑니다.
+          기록 실패 ({err}) — 여기서 한 일이 <span className="num">audit.jsonl</span> 에 안 남습니다.
         </div>
       )}
 
       {!slice.length ? (
         <p className="text-[13.5px] text-dim">
-          {only === "fail" ? "실패한 작업이 없습니다." : "아직 남은 것이 없습니다."}
+          {only === "fail" ? "실패 없음" : "기록 없음"}
         </p>
       ) : (
         <div className="overflow-hidden rounded-panel border border-line bg-panel">
@@ -103,7 +103,7 @@ export function Activity({ rows, err }: { rows: AuditRow[]; err?: string }) {
             다음 <ChevronRight />
           </Button>
           <span className="flex-1" />
-          <span className="text-[12px] text-faint">최근 200건까지 읽습니다</span>
+          <span className="text-[12px] text-faint">최근 200건</span>
         </div>
       )}
     </div>

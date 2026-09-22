@@ -13,6 +13,8 @@ export type Env = {
   ports: Record<string, number>; knobs: Record<string, string>;
   stale: boolean; services: Svc[]; running: number; total: number;
   reach?: { server?: Reach; ai?: Reach };
+  /** 띄울 때 준 저장소별 환경변수. `envs/env-00N/<svc>.env` 가 정본입니다. */
+  custom?: Partial<Record<"server" | "ai" | "web", Record<string, string>>>;
 };
 export type State = {
   slots: Env[]; sets: string[]; domain: string | null; maxSlot: number; auditErr?: string;
@@ -21,7 +23,7 @@ export type AuditRow = { at: string; actor?: string; action: string; args?: stri
 
 export type EnvState = "run" | "busy" | "fail" | "idle";
 export const LABEL: Record<EnvState, string> = {
-  run: "돌고 있음", busy: "뜨는 중", fail: "멈춤", idle: "내려감",
+  run: "정상", busy: "기동 중", fail: "멈춤", idle: "내려감",
 };
 
 /** 한 번 돌고 끝난 것(`exited 0`)은 실패가 아닙니다 — 마이그레이션과 큐 준비가 그것입니다.

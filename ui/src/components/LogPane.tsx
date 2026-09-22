@@ -67,7 +67,7 @@ export function LogPane({ title, lines, live }: { title: string; lines: Line[]; 
         className="thin-scroll min-h-0 flex-1 overflow-auto px-3.5 py-3">
         {shown.length === 0 ? (
           <p className="text-[13px] text-faint">
-            {q ? `「${q}」 에 걸리는 줄이 없습니다.` : "아직 받은 줄이 없습니다 — 기다리는 중입니다."}
+            {q ? `「${q}」 에 걸리는 줄 없음` : "받은 줄 없음 · 기다리는 중"}
           </p>
         ) : (
           <pre className="m-0 whitespace-pre-wrap break-words font-mono text-[12.5px] leading-[1.75] text-body">
@@ -95,9 +95,9 @@ export function LogPane({ title, lines, live }: { title: string; lines: Line[]; 
         <span className="num text-[11px] text-faint">
           {q ? `${shown.length} / ${lines.length} 줄` : `${lines.length} 줄`}
         </span>
-        {!follow && <span className="text-[11px] text-warn">멈춰 있습니다 — 새 줄은 계속 쌓입니다</span>}
+        {!follow && <span className="text-[11px] text-warn">멈춤 · 새 줄은 계속 쌓입니다</span>}
         <span className="flex-1" />
-        <span className="text-[11px] text-faint">마지막 300줄부터 이어 받습니다</span>
+        <span className="text-[11px] text-faint">마지막 300줄부터</span>
       </footer>
     </section>
   );

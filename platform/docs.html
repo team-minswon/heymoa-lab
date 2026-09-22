@@ -208,7 +208,7 @@ section + section { margin-top: var(--s7) }
   <div class="scroll"><table>
     <tr><th>보이는 증상</th><th>진짜 원인</th></tr>
     <tr><td>server 가 영원히 unhealthy<br><span class="faint">로그엔 <code>Started ApplicationKt</code></span></td>
-        <td>actuator 를 8081 에 두는 건 <b>prod 프로필만</b>. local 은 8080</td></tr>
+        <td>actuator 를 8081 에 두는 건 <b>dev·prod</b>. local 은 8080</td></tr>
     <tr><td>postgres 가 깨끗한 볼륨에서 <code>exit 1</code></td>
         <td>PG18 의 마운트 자리는 <code>/var/lib/postgresql</code></td></tr>
     <tr><td>ai 가 계속 <code>Created</code></td><td>server 가 healthy 가 되기를 기다립니다</td></tr>

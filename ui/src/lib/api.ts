@@ -33,7 +33,9 @@ export async function getAudit(): Promise<AuditRow[]> {
 }
 
 export type Branch = { name: string; sha: string; when: string; ecr: boolean | null };
-export type Refs = Record<string, { branches: Branch[]; error?: string }>;
+/** dev 의 지난 지점 중 ECR 에 이미지가 있는 것. 브랜치 팁은 여기 안 들어옵니다. */
+export type Past = { sha: string; subject: string; when: string };
+export type Refs = Record<string, { branches: Branch[]; past?: Past[]; error?: string }>;
 
 /** 저장소별로 고를 수 있는 것. ECR 에 이미지가 있으면 빌드를 건너뜁니다. */
 export async function getRefs(): Promise<Refs> {

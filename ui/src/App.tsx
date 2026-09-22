@@ -5,7 +5,6 @@ import { NewEnvView } from "@/components/NewEnvView";
 import { Activity } from "@/components/Activity";
 import { Confirm, type AskSpec } from "@/components/Confirm";
 import { splitLine, type Line } from "@/components/LogPane";
-import type { Pick } from "@/components/NewEnv";
 import { getAudit, getHost, getState, isFail, post } from "@/lib/api";
 import { type AuditRow, type State } from "@/lib/lab";
 import type { Host } from "@/lib/box";
@@ -58,7 +57,7 @@ export default function App() {
     setLines([]); setPick(service); setJobLabel(null);
     // 🔴 **내려간 환경에는 안 붙습니다.** 붙으면 404 하나 받고 끊기고 다시 붙습니다.
     if (!state.slots.some((e) => e.slot === slot)) {
-      setLines([{ text: `env-00${slot} 는 내려갔습니다.`, kind: "meta" }]);
+      setLines([{ text: `env-00${slot} 내려감`, kind: "meta" }]);
       return;
     }
     const src = new EventSource(`/api/env/${slot}/logs${service ? `?service=${encodeURIComponent(service)}` : ""}`);
@@ -76,7 +75,7 @@ export default function App() {
     src.onerror = () => {
       src.close();
       if (es.current === src) es.current = null;
-      append({ text: "— 연결이 끊겼습니다. 다른 컨테이너를 고르면 다시 붙습니다 —", kind: "meta" });
+      append({ text: "— 연결 끊김 · 다른 컨테이너를 고르면 다시 붙습니다 —", kind: "meta" });
     };
   }, [state]);
 
@@ -93,12 +92,12 @@ export default function App() {
     });
     src.addEventListener("done", (e) => {
       const { code } = JSON.parse((e as MessageEvent).data);
-      append({ text: code === 0 ? "— 끝났습니다 —" : `— 실패했습니다 (exit ${code}) —`, kind: code === 0 ? "meta" : "err" });
+      append({ text: code === 0 ? "— 완료 —" : `— 실패 (exit ${code}) —`, kind: code === 0 ? "meta" : "err" });
       src.close(); es.current = null; setJob(null); load();
       // 🔴 **자동으로 로그로 넘어가지 않습니다.** 예전엔 400ms 뒤에 전체 로그가 덮어썼는데,
       //    진단과 안전 검사는 **그 출력을 읽는 것이 목적**이라 볼 수가 없었습니다.
       //    돌아가는 길은 왼쪽 목록에 늘 있습니다.
-      append({ text: "— 왼쪽에서 「전체」나 컨테이너를 고르면 실시간 로그로 돌아갑니다 —", kind: "meta" });
+      append({ text: "— 왼쪽에서 고르면 실시간 로그로 —", kind: "meta" });
     });
     // 🔴 **`done` 이 안 올 수도 있습니다.** 관제가 재시작하거나 작업이 만료되면 그렇습니다.
     //    여기서 안 치우면 `job` 이 영영 안 풀려 화면 전체가 「작업 중」으로 굳습니다 --
@@ -107,7 +106,7 @@ export default function App() {
       src.close();
       if (es.current === src) es.current = null;
       setJob(null);
-      append({ text: "— 작업 소식이 끊겼습니다. 끝났는지는 「진단」이나 로그로 확인하세요 —", kind: "err" });
+      append({ text: "— 작업 소식 끊김 · 「진단」이나 로그로 확인 —", kind: "err" });
     };
   }
 
@@ -146,7 +145,7 @@ export default function App() {
     const env = state.slots.find((e) => e.slot === slot);
     if (!env) return;
     if (a === "ports") {
-      return say(`${env.name} 의 주소`, (
+      return say(`${env.name} 주소`, (
         <div className="num flex flex-col gap-1 text-[13px]">
           {env.host && <div>바깥 <span className="text-[color:var(--lab-accent)]">https://{env.host}</span></div>}
           {Object.entries(env.ports).map(([k, v]) => (
@@ -158,20 +157,20 @@ export default function App() {
     if (a === "down") {
       // 되돌릴 수 없습니다. **무엇을 잃는지**를 적습니다 — "정말?" 만 물으면 아무도 안 읽습니다.
       const go = await confirm<boolean>({
-        title: `${env.name} 을 내립니다`,
+        title: `${env.name} 내리기`,
         body: (<>같이 사라지는 것:<br />
           · postgres 볼륨 (회의·전사·분석 전부)<br />· 녹음 조각과 합본 임시 파일<br />
           · 큐에 남아 있던 메시지<br />· 이 환경의 노브 설정<br /><br />
           <b className="font-semibold text-ink">되돌릴 수 없습니다.</b></>),
         choices: [
           { label: "그만두기", value: false, variant: "outline" },
-          { label: "내립니다", value: true, variant: "destructive" },
+          { label: "내리기", value: true, variant: "destructive" },
         ],
       });
       if (!go) return;
     }
     const LABEL: Record<string, string> = {
-      doctor: "진단", safety: "안전 검사", restart: "다시 시작", down: "내리는 중",
+      doctor: "진단", safety: "안전 검사", restart: "다시 시작", down: "내리기",
     };
     fire(`/api/env/${slot}/${a}`, {}, slot, `${env.name} · ${LABEL[a] ?? a}`);
   }
@@ -181,7 +180,7 @@ export default function App() {
 
   const age = lastOk ? Math.round((Date.now() - lastOk) / 1000) : null;
   const stale = age !== null && age >= 10;
-  const fresh = age === null ? "못 물어봤습니다" : age < 10 ? "방금" : `${age}초 전`;
+  const fresh = age === null ? "못 읽음" : age < 10 ? "방금" : `${age}초 전`;
   const cur = view?.kind === "env" ? state.slots.find((e) => e.slot === view.slot) : undefined;
 
   return (
@@ -195,10 +194,10 @@ export default function App() {
         {offline ? (
           <div className="grid place-items-center px-6">
             <div className="max-w-[46ch] text-center">
-              <div className="num text-[16px] font-semibold text-bad">관제에 못 물어봤습니다</div>
+              <div className="num text-[16px] font-semibold text-bad">관제 응답 없음</div>
               <p className="mt-2 text-[13.5px] leading-relaxed text-dim">
-                환경이 없는 것이 아니라 <b className="text-ink">확인을 못 한 것</b>입니다 —
-                관제가 재시작 중일 수 있습니다. 4초마다 다시 봅니다.
+                환경이 없는 게 아니라 <b className="text-ink">확인을 못 한 것</b>.
+                4초마다 다시 봅니다.
               </p>
             </div>
           </div>
@@ -208,11 +207,13 @@ export default function App() {
           <div className="thin-scroll min-h-0 overflow-y-auto"><Activity rows={audit} err={state.auditErr} /></div>
         ) : view?.kind === "new" ? (
           <div className="thin-scroll min-h-0 overflow-y-auto">
-            <NewEnvView slot={freeSlot} host={host} busy={job === freeSlot}
+            <NewEnvView slot={freeSlot} host={host} busy={job === freeSlot} domain={state.domain}
               otherJob={job !== null && job !== freeSlot ? `env-00${job}` : null}
               onUp={(slot, p) => {
                 setView({ kind: "env", slot });
-                fire(`/api/env/${slot}/up`, { refs: p }, slot, `env-00${slot} · 조립 중`);
+                fire(`/api/env/${slot}/up`,
+                  { refs: p.refs, origin: "public", fake: p.fake, env: p.env },
+                  slot, `env-00${slot} · 조립 중`);
               }} />
           </div>
         ) : cur ? (

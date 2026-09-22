@@ -98,7 +98,7 @@ export function Shell({
             );
           })}
           {!envs.length && (
-            <p className="px-3 py-1 text-[12.5px] leading-snug text-faint">아직 한 벌도 없습니다</p>
+            <p className="px-3 py-1 text-[12.5px] text-faint">환경 없음</p>
           )}
           <NavItem icon={<Plus />} label="새 환경" active={view.kind === "new"} onClick={onNew} />
 
@@ -131,7 +131,7 @@ export function Shell({
       <footer className="flex h-11 shrink-0 flex-wrap items-center gap-x-6 gap-y-1 border-t border-line bg-panel px-5">
         <span className="flex items-center gap-2">
           <Dot tone={host ? "ok" : "bad"} />
-          <span className="text-[12.5px] text-body">{host ? "호스트 정상" : "호스트를 못 읽었습니다"}</span>
+          <span className="text-[12.5px] text-body">{host ? "호스트 정상" : "호스트 못 읽음"}</span>
         </span>
 
         {host && <>
@@ -146,7 +146,7 @@ export function Shell({
             부하 {host.load[0]?.toFixed(2)}
           </span>
           <span className={cn("text-[12.5px]", free >= ENV_MiB ? "text-dim" : "text-warn")}>
-            {free >= ENV_MiB ? "한 벌 더 들어갑니다" : "한 벌이 안 들어갑니다"}
+            {free >= ENV_MiB ? "한 벌 여유" : "한 벌 부족"}
           </span>
         </>}
 

@@ -18,11 +18,11 @@ const TONE = { run: "ok", busy: "warn", fail: "bad", idle: "idle" } as const;
 /** `exited (0)` 를 그대로 내면 처음 보는 사람은 정상인지 사고인지 모릅니다 —
  *  마이그레이션은 **끝나면** exited 입니다. 한국어로 말합니다. */
 function word(s: Svc): { t: string; tone: "ok" | "warn" | "bad" | "idle" } {
-  if (done(s)) return { t: "끝났음", tone: "ok" };
-  if (parked(s)) return { t: "안 띄움", tone: "idle" };
-  if (failed(s)) return { t: s.health === "unhealthy" ? "고장" : `죽음 ${s.exitCode ?? ""}`.trim(), tone: "bad" };
-  if (s.health === "starting" || s.state === "created") return { t: "뜨는 중", tone: "warn" };
-  if (s.state === "running") return { t: s.health === "healthy" ? "정상" : "돌는 중", tone: "ok" };
+  if (done(s)) return { t: "완료", tone: "ok" };
+  if (parked(s)) return { t: "미기동", tone: "idle" };
+  if (failed(s)) return { t: s.health === "unhealthy" ? "고장" : `실패 ${s.exitCode ?? ""}`.trim(), tone: "bad" };
+  if (s.health === "starting" || s.state === "created") return { t: "기동 중", tone: "warn" };
+  if (s.state === "running") return { t: s.health === "healthy" ? "정상" : "실행 중", tone: "ok" };
   return { t: s.state, tone: "idle" };
 }
 
@@ -37,6 +37,44 @@ function combo(env: Env, svc: "server" | "ai" | "web") {
   const img = env.services.find((s) => s.name === svc)?.image ?? "";
   const ecr = img.includes(".dkr.ecr.");
   return { ref, sha: ecr ? (img.split(":").pop() ?? "").slice(0, 8) : null, local: !ecr };
+}
+
+/** 바깥을 가짜로 세운 것만 이름으로 말합니다 -- **기본이 진짜**라 안 적힌 것이 진짜입니다. */
+const FAKE = { pyannote: "화자 분리", soniox: "실시간 전사", llm: "모델 호출" } as const;
+const fakeList = (env: Env) =>
+  (env.knobs.LAB_FAKE ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+
+/** 🔵 띄울 때 준 저장소별 환경변수. 넣어 놓고 볼 데가 없으면 「무엇으로 띄웠더라」를
+ *  컨테이너를 뒤져서 알아내야 합니다. 평소엔 **칩 하나**이고, 누르면 값까지 폅니다 --
+ *  띠는 한 줄이어야 해서(카드로 만들면 로그를 밀어냅니다) 값은 접어 둡니다. */
+function Custom({ svc, kv }: { svc: string; kv: Record<string, string> }) {
+  const keys = Object.keys(kv);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={`${svc} 에 준 환경변수 ${keys.length}개 보기`}
+        title={keys.join(", ")}
+        className="cursor-pointer rounded-full bg-secondary px-2 py-px text-[11px] text-dim ring-1 ring-inset ring-line-soft transition-colors hover:text-ink">
+        환경변수 <span className="num font-medium">{keys.length}</span>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-[340px] p-3">
+        <div className="mb-2.5 text-[11.5px] text-faint">
+          <span className="num text-dim">{svc}</span> 전용 ·
+          <span className="num"> application.yml</span> 보다 <b className="text-dim">우선</b>
+        </div>
+        <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-3 gap-y-1">
+          {keys.map((k) => (
+            <React.Fragment key={k}>
+              <dt className="num truncate text-[12px] text-dim" title={k}>{k}</dt>
+              <dd className="num truncate text-right text-[12px] text-ink" title={kv[k]}>
+                {kv[k] || <span className="text-faint">빈 값</span>}
+              </dd>
+            </React.Fragment>
+          ))}
+        </dl>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
 export function EnvView({
@@ -93,7 +131,7 @@ export function EnvView({
             <DropdownMenuItem onClick={() => onAct("ports")}>포트 보기</DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" onClick={() => onAct("down")}>
-              <Trash2 /> 내리기 (데이터도 같이)
+              <Trash2 /> 내리기 · 데이터 삭제
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -103,18 +141,39 @@ export function EnvView({
       <div className="flex flex-wrap items-center gap-x-7 gap-y-2 border-b border-line bg-panel px-5 py-2.5">
         {(["server", "ai", "web"] as const).map((svc) => {
           const c = combo(env, svc);
+          const kv = env.custom?.[svc];
           return (
             <span key={svc} className="flex items-baseline gap-2">
               <span className="tag">{svc}</span>
               <span className="num text-[12.5px]">
-                {c.local ? <span className="text-warn">작업 트리</span> : (<>
+                {c.local ? <span className="text-warn" title="박스에 받아 둔 소스를 그대로 빌드 · git 브랜치·SHA 로 고정 안 함">로컬</span> : (<>
                   <span className="text-ink">{c.ref ?? "ECR"}</span>
                   {c.sha && <span className="ml-1.5 text-faint">{c.sha}</span>}
                 </>)}
               </span>
+              {kv && Object.keys(kv).length > 0 && <Custom svc={svc} kv={kv} />}
             </span>
           );
         })}
+
+        {/* 🔴 **돈이 나가는 칸입니다.** 기본이 진짜 업체 호출이라, 어느 것이 대역인지
+            안 보이면 가짜인 줄 알고 OpenRouter 를 부릅니다 (2026-09-17 실측). */}
+        <span className="flex items-baseline gap-2"
+          title={Object.entries(FAKE)
+            .map(([k, l]) => `${l} — ${fakeList(env).includes(k) ? "가짜" : "진짜 · 과금됨"}`)
+            .join("\n")}>
+          <span className="tag">바깥</span>
+          <span className="text-[12.5px]">
+            {fakeList(env).length === 0
+              ? <span className="text-ink">진짜</span>
+              : (<>
+                <span className="text-warn">가짜 </span>
+                <span className="text-dim">
+                  {fakeList(env).map((f) => FAKE[f as keyof typeof FAKE] ?? f).join(" · ")}
+                </span>
+              </>)}
+          </span>
+        </span>
 
         <span className="flex-1" />
         <span className="flex items-center gap-2.5">
@@ -137,7 +196,7 @@ export function EnvView({
           {bad.length > 0 && (
             <div className="m-3 rounded-block border border-[color:var(--lab-bad)]/35 bg-destructive/10 px-3 py-2.5">
               <div className="num text-[12.5px] text-[color:var(--el-error-strong)]">
-                {bad.map((s) => s.name).join(", ")} 이(가) 멈췄습니다
+                {bad.map((s) => s.name).join(" · ")} 멈춤
               </div>
               <button onClick={() => onPick(bad[0].name)}
                 className="mt-1 cursor-pointer text-[12px] text-dim underline underline-offset-2 hover:text-ink">
@@ -151,7 +210,7 @@ export function EnvView({
               pick === "" ? "bg-secondary text-ink" : "text-dim hover:bg-secondary/55")}>
             {pick === "" && <span className="absolute top-0 bottom-0 left-0 w-[3px]" style={{ background: "var(--lab-accent)" }} />}
             <span className="tag">전체</span>
-            <span className="text-[13px]">환경 전체 로그</span>
+            <span className="text-[13px]">환경 전체</span>
           </button>
 
           {env.services.map((s) => {
