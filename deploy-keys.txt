@@ -31,4 +31,6 @@ ai · 없어도 뜨지만 개발값	VALKEY_PASSWORD
 ai · 없어도 뜨지만 개발값	VALKEY_URL
 web · 빌드에 박힘 (다시 빌드해야 바뀜)	NEXT_PUBLIC_API_BASE_URL
 web · 빌드에 박힘 (다시 빌드해야 바뀜)	NEXT_PUBLIC_API_MOCKING
+web · 빌드에 박힘 (다시 빌드해야 바뀜)	NEXT_PUBLIC_SITE_URL
+web · 런타임 (다시 띄우면 바뀜)	AUTH_COOKIE_DOMAIN
 web · 런타임 (다시 띄우면 바뀜)	VERCEL_ENV

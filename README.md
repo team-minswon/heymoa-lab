@@ -115,7 +115,7 @@ export CF_TUNNEL_TOKEN=...        # 없으면 터널 없이 앞단만 뜹니다
 
 ```
 https://env-001.realillust.com
-  /v1/*  /ws/*  /actuator/*  →  server
+  /v1/*  /ws/*  →  server
   그 외 전부                  →  web
 ```
 
@@ -230,8 +230,9 @@ MinIO·LocalStack 으로 못 바꿉니다.
 세 벌을 등록해야 합니다 — 앞단을 쓰는 실용적인 이유 중 하나입니다.
 
 **운영 클라이언트에 랩 주소를 넣지 마세요.** dev 전용을 따로 팝니다.
-Linear·GitHub 는 없어도 서버가 뜹니다 — 다만 `application-local.yml` 의 가짜 값으로 뜨고
-연동 버튼만 안 됩니다.
+Linear·GitHub 는 없어도 서버가 뜹니다 — 다만 `compose.yml` 이 주는 가짜 값으로 뜨고
+연동 버튼만 안 됩니다. (예전에는 `application-local.yml` 이 그 가짜를 갖고 있었는데,
+APP-640 이 랩을 `dev` 프로필로 옮기면서 제품에서 걷어내고 랩이 줍니다.)
 
 ### 진짜 pyannote
 
@@ -276,7 +277,7 @@ cloudflared tunnel --url http://localhost:12101
 | 증상 | 진짜 원인 |
 |---|---|
 | postgres 가 깨끗한 볼륨에서 `exit 1` | PG18 의 마운트 자리는 `/var/lib/postgresql` 이다. `/data` 가 아니다 |
-| server 가 영원히 unhealthy, 로그엔 `Started ApplicationKt` | actuator 를 8081 에 두는 건 **prod 프로필만**이다. local 은 8080 |
+| server 가 영원히 unhealthy, 로그엔 `Started ApplicationKt` | actuator 를 8081 에 두는 건 **dev·prod**이다. local 은 8080 |
 | ai 가 계속 `Created` | server 가 healthy 가 되기를 기다린다 (`depends_on`) |
 | 화자 분리가 조용히 안 됨 | `AUDIO_S3_BUCKET` 이 비었다 |
 

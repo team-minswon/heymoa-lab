@@ -234,9 +234,34 @@ services:
     env_file:
       - path: ./secrets.env
         required: false
+      # 🔵 **환경마다 다른 자유 키를 넣는 자리** — `./lab set 1 server:KEY=VAL`.
+      #    Spring 은 relaxed binding 이라 `application.yml` 의 **모든 프로퍼티가 이미
+      #    환경변수**입니다. 제품을 안 고치고 무엇이든 덮을 수 있습니다.
+      #    ⚠️ 아래 `environment:` 에 **이미 있는 키는 여기서 못 덮습니다** (env_file 이
+      #    더 약합니다). 그건 `./lab set 1 KEY=VAL` 쪽입니다 -- `lab set` 이 가려 줍니다.
+      - path: ./envs/${LAB_ENV}/server.env
+        required: false
     environment:
-      # local 프로필이라 토큰·암호화 키가 전부 application-local.yml 의 가짜입니다.
-      SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE:-local}"
+      # 🔴 **`local` 이 아니라 `dev` 입니다** (APP-640). `local` 은 노트북 전제라
+      #    DB 를 `localhost:5432` 에서 찾고 주소를 `localhost:3000/8080` 으로 잡습니다.
+      #    우리가 그걸 전부 덮어서 돌고 있었는데, **하나라도 빠뜨리면 오류가 아니라
+      #    침묵으로** 그 바닥에 떨어졌습니다. `dev` 문서는 바닥을 안 깝니다 -- 주소도
+      #    DB 도 시크릿도 없어서 안 주면 뜨다가 죽습니다. 그래서 아래가 길어집니다.
+      SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE:-dev}"
+
+      # ⚠️ **여기 아홉은 `dev` 로 옮기면서 생겼습니다.** 전에는 `application-local.yml`
+      #    이 리터럴로 채워 줬는데, 제품이 그 바닥을 걷어냈으므로 이제 **랩이 줍니다.**
+      #    전부 가짜입니다 -- 진짜를 붙이려면 `secrets.env` 에 같은 이름으로 넣으면
+      #    `${VAR:-가짜}` 가 그것을 집습니다.
+      ACCESS_TOKEN_SECRET: "${ACCESS_TOKEN_SECRET:-lab-access-token-secret-12345678901234567890-!@#$%^&*()}"
+      REFRESH_TOKEN_HASH_SECRET: "${REFRESH_TOKEN_HASH_SECRET:-lab-refresh-token-hash-secret-12345678901234567890-!@#$%^&*()}"
+      INTEGRATION_TOKEN_ENCRYPTION_KEY: "${INTEGRATION_TOKEN_ENCRYPTION_KEY:-lab-integration-encryption-key}"
+      INTEGRATION_TOKEN_ENCRYPTION_SALT: "${INTEGRATION_TOKEN_ENCRYPTION_SALT:-deadbeefcafebabe}"
+      INTEGRATION_OAUTH_STATE_KEY: "${INTEGRATION_OAUTH_STATE_KEY:-lab-integration-state-key}"
+      OAUTH2_LINEAR_CLIENT_ID: "${OAUTH2_LINEAR_CLIENT_ID:-dev-linear-client}"
+      OAUTH2_LINEAR_CLIENT_SECRET: "${OAUTH2_LINEAR_CLIENT_SECRET:-dev-linear-secret}"
+      OAUTH2_GITHUB_CLIENT_ID: "${OAUTH2_GITHUB_CLIENT_ID:-dev-github-client}"
+      OAUTH2_GITHUB_CLIENT_SECRET: "${OAUTH2_GITHUB_CLIENT_SECRET:-dev-github-secret}"
       # `application-local.yml` 이 리터럴로 갖고 있는데 **env 가 이깁니다**(완화 바인딩).
       # ai 와 같은 값이어야 합니다 -- 위의 같은 줄을 보세요.
       INTERNAL_API_TOKEN: "${LAB_INTERNAL_TOKEN:-lab-internal-${LAB_ENV}}"
@@ -256,7 +281,7 @@ services:
       # --- 화자 분리 ---
       # **가짜가 기본이지만 고정은 아닙니다.** 진짜는 webhook 을 되돌려 치므로 우리 주소가
       # 인터넷에서 닿아야 합니다 — 터널이 선행조건입니다. README 「진짜를 붙이는 순서」.
-      DIARIZATION_PYANNOTE_BASE_URL: "${PYANNOTE_BASE_URL:-http://fake-pyannote:8200/v1}"
+      DIARIZATION_PYANNOTE_BASE_URL: "${PYANNOTE_BASE_URL:-https://api.pyannote.ai/v1}"
       # 둘 다 비면 조립을 시작조차 안 합니다 (DiarizationProperties.enabled).
       PYANNOTE_API_KEY: "${PYANNOTE_API_KEY:-local-pyannote-key}"
       PYANNOTE_WEBHOOK_SECRET: "${PYANNOTE_WEBHOOK_SECRET:-local-pyannote-webhook-secret}"
@@ -285,8 +310,16 @@ services:
       #    `auth.refresh-token.cookie.domain` **둘로 나뉘어** 있습니다. 스프링은 모르는 키에
       #    오류를 안 내므로 **조용히 버려졌습니다** — 박스에 올렸으면 쿠키가 `Domain=localhost`
       #    로 남아 브라우저가 버리고 **로그인이 안 됐을 것**입니다 (2026-09-16 에 잡았습니다).
-      AUTH_ACCESS_TOKEN_COOKIE_DOMAIN: "${LAB_COOKIE_DOMAIN-localhost}"
-      AUTH_REFRESH_TOKEN_COOKIE_DOMAIN: "${LAB_COOKIE_DOMAIN-localhost}"
+      # 🔴 **기본이 `localhost` 였습니다. 비웁니다** (2026-09-17).
+      #    사람이 `LAB_COOKIE_DOMAIN=` 을 넣어 주기를 기다리는 구조였는데, 안 넣으면
+      #    공인 주소(env-001.realillust.com)에 `Domain=localhost` 쿠키가 나가고
+      #    **브라우저가 그걸 버립니다** -- 서버는 「OAuth2 로그인 성공」을 찍는데 세션이
+      #    안 남아 로그인이 무한히 반복됩니다. 로그에 실패가 안 남아서 안 보였습니다.
+      #    그리고 `localhost` 를 박아서 얻는 것이 **없습니다** -- `localhost:12101` 과
+      #    `localhost:12201` 은 Domain 을 주든 말든 브라우저에게 같은 호스트입니다.
+      #    포트로 가르는 환경은 **쿠키 이름**으로 갈라야 하고, 그건 위에서 합니다.
+      AUTH_ACCESS_TOKEN_COOKIE_DOMAIN: "${LAB_COOKIE_DOMAIN-}"
+      AUTH_REFRESH_TOKEN_COOKIE_DOMAIN: "${LAB_COOKIE_DOMAIN-}"
       # `localhost` 는 http 여도 보안 컨텍스트라 Secure 쿠키가 붙습니다. 사설 IP 나
       # 평문 호스트명으로 열 때만 끕니다. 여기도 이름이 둘입니다.
       AUTH_ACCESS_TOKEN_COOKIE_SECURE: "${LAB_COOKIE_SECURE:-true}"
@@ -342,7 +375,7 @@ services:
       #    `application.yml` 을 **안 고치고** 덮습니다 (`transcription.soniox.endpoint`).
       #    2026-09-15 에 짧은 이름을 쓰려고 yml 에 `${}` 를 넣었다가 되돌렸습니다 --
       #    **환경변수는 yml 을 원래 이깁니다. 제품 코드를 고칠 이유가 없었습니다.**
-      TRANSCRIPTION_SONIOX_ENDPOINT: "${SONIOX_ENDPOINT:-ws://fake-soniox:8300/transcribe-websocket}"
+      TRANSCRIPTION_SONIOX_ENDPOINT: "${SONIOX_ENDPOINT:-wss://stt-rt.soniox.com/transcribe-websocket}"
       # SES. 끄면 LoggingInvitationEmailSender 가 대신 로그만 찍습니다 —
       # 저장소가 이미 갖고 있는 「가짜를 프로퍼티로 갈아끼우는」 선례입니다.
       INVITATION_EMAIL_ENABLED: "${INVITATION_EMAIL_ENABLED:-false}"
@@ -401,10 +434,12 @@ services:
       aws-init:
         condition: service_completed_successfully
     healthcheck:
-      # 🔴 8081 이 아니다. actuator 를 별도 포트에 두는 것은 **prod 프로필만**이고
-      #    local 프로필은 8080 에 같이 붙는다 (application-prod.yml 의 management.server.port).
-      #    8081 을 치면 영원히 unhealthy 다 — 2026-09-14 실제 기동에서 밟았다.
-      test: ["CMD-SHELL", "curl -sf http://localhost:8080/actuator/health || exit 1"]
+      # 🔴 **8081 이다.** `dev` 와 `prod` 둘 다 actuator 를 앱 포트에서 뗀다
+      #    (APP-640, application.yml 의 dev·prod 문서 `management.server.port`).
+      #    ⚠️ 여기 「8081 이 아니다」라고 적혀 있던 시절이 있다 — `local` 프로필일 때는
+      #    8080 에 같이 붙어서 8081 을 치면 영원히 unhealthy 였다(2026-09-14 에 밟았다).
+      #    프로필을 되돌리면 이 줄도 같이 되돌려야 한다.
+      test: ["CMD-SHELL", "curl -sf http://localhost:8081/actuator/health || exit 1"]
       # gradle 이미지를 처음 띄우면 기동이 길다. start_period 안에서는 실패해도 안 센다.
       interval: 30s
       start_period: 180s
@@ -438,6 +473,11 @@ services:
     env_file:
       - path: ./secrets.env
         required: false
+      # 🔵 `./lab set 1 ai:KEY=VAL` 이 쓰는 자리입니다.
+      #    ⚠️ ai 는 pydantic-settings 라 **alias 로만** 읽고 `extra="ignore"` 입니다 --
+      #    모르는 이름은 조용히 버려집니다. `./lab config` 가 alias 목록을 냅니다.
+      - path: ./envs/${LAB_ENV}/ai.env
+        required: false
     environment:
       APP_ENV: local
       DATABASE_URL: postgresql+psycopg://heymoa:heymoa@postgres:5432/heymoa_ai
@@ -449,7 +489,7 @@ services:
       #    일부러 환경끼리 붙여 볼 때는 `LAB_INTERNAL_TOKEN` 을 같게 주면 됩니다.
       INTERNAL_API_TOKEN: "${LAB_INTERNAL_TOKEN:-lab-internal-${LAB_ENV}}"
       # 진짜 게이트웨이를 안 부릅니다. 진짜 모델을 보려면 이 둘을 바꿉니다.
-      GATEWAY_BASE_URL: "${GATEWAY_BASE_URL:-http://fake-model:8100/v1}"
+      GATEWAY_BASE_URL: "${GATEWAY_BASE_URL:-https://openrouter.ai/api/v1}"
       LLM_API_KEY: "${LLM_API_KEY:-dev-test}"
       LIVE_CONTEXT_ENABLED: "${LIVE_CONTEXT_ENABLED:-true}"
       # 🔴 **여기 `EXTERNAL_WRITES_ENABLED` 가 있었습니다. 지웠습니다 — ai 에 그 설정이
@@ -512,6 +552,13 @@ services:
     #    SSR 에러와 console.* 은 `start` 에서도 그대로 나옵니다 -- 그게 로그의 본론입니다.
     #    고칠 일이 생기면 노브 하나면 됩니다: ./lab set N WEB_CMD="pnpm dev"
     command: sh -c "corepack enable && pnpm install --frozen-lockfile && ${WEB_CMD:-pnpm build && pnpm start}"
+    # 🔵 `./lab set 1 web:KEY=VAL` 이 쓰는 자리입니다.
+    #    ⚠️ Next 는 `process.env.KEY` 가 **소스에 리터럴로** 있어야 읽습니다 -- 없는 이름은
+    #    아무 일도 안 합니다. `lab set` 이 소스를 grep 해서 막습니다.
+    #    그리고 `NEXT_PUBLIC_*` 은 **빌드 시점**에 박히므로 restart 로는 안 바뀝니다.
+    env_file:
+      - path: ./envs/${LAB_ENV}/web.env
+        required: false
     environment:
       # `LAB_ORIGIN` 이 있으면 같은 출처입니다 — 브라우저가 상대 경로로 부르고 앞단이
       # 가릅니다. 그러면 CORS·쿠키 조합·WebSocket Origin 이 **한꺼번에** 사라집니다.
@@ -526,11 +573,18 @@ services:
       NODE_OPTIONS: "${WEB_NODE_OPTIONS:---max-old-space-size=2048}"
       NEXT_PUBLIC_API_MOCKING: "${WEB_API_MOCKING:-disabled}"
       NEXT_PUBLIC_API_BASE_URL: "${LAB_ORIGIN:-http://localhost:${PORT_SERVER}}"
+      # 🔵 **둘이 돌아왔습니다** — web 이 이제 진짜로 읽습니다 (APP-641 · APP-642).
+      #    빈 값이 뜻입니다: 쿠키를 host-only 로 지웁니다. 서버도 host-only 로 심습니다.
+      #    ⚠️ **읽는 시점이 다릅니다.** 쿠키 도메인은 실행 시점이라 restart 면 바뀌고,
+      #    사이트 주소는 `NEXT_PUBLIC_` 이라 **빌드 시점에 박혀서 다시 구워야** 바뀝니다.
+      AUTH_COOKIE_DOMAIN: "${LAB_COOKIE_DOMAIN-}"
+      NEXT_PUBLIC_SITE_URL: "${LAB_ORIGIN:-http://localhost:${PORT_WEB}}"
       # 🔴 **여기 다섯이 더 있었습니다. 지웠습니다 — web 이 안 읽습니다.**
       #    `NEXT_PUBLIC_API_SAME_ORIGIN` · `API_ORIGIN` · 쿠키 이름 둘 · 쿠키 도메인.
-      #    web 이 실제로 보는 것은 `process.env` 넷뿐입니다(`NEXT_PUBLIC_API_BASE_URL` ·
-      #    `NEXT_PUBLIC_API_MOCKING` · `VERCEL_ENV` · `CI`). 쿠키 이름과 도메인은
-      #    `lib/auth/cookies.ts` 의 **`const`** 입니다 — 환경변수로 안 바뀝니다.
+      #    ⚠️ **그중 쿠키 도메인은 2026-09-17 에 돌아왔습니다** (APP-641) — 위의
+      #    `AUTH_COOKIE_DOMAIN` 이 그것이고, 이제 `process.env` 로 읽습니다.
+      #    쿠키 **이름** 둘은 여전히 `lib/auth/cookies.ts` 의 `const` 라 환경변수로
+      #    안 바뀝니다 — 그래서 공인 주소에서는 이름을 안 가릅니다(apply_origin).
       #
       #    ⚠️ **그래서 위에서 server 의 쿠키 이름을 환경마다 가른 것을 web 이 못 봅니다.**
       #    web 의 `proxy.ts` 는 `refresh_token` 을 찾는데 server 는 `refresh_token_env-001`

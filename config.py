@@ -1,9 +1,14 @@
 """배포할 때 **무엇을 넣어야 하는지**를 코드에서 뽑습니다. 의존 0.
 
-**왜 필요한가.** 랩은 `SPRING_PROFILES_ACTIVE=local` 로 돕니다 — `application-local.yml`
-이 43개 키를 **리터럴로** 채워 주므로, 운영이 요구하는 `${VAR}` 들은 **랩에서 한 번도
-안 풀립니다.** 그래서 코드에 `${NEW_KEY}` 를 하나 더해도 랩은 아무 말이 없고,
-**배포할 때 처음 압니다** — 컨테이너가 안 뜨는 모습으로.
+**왜 필요한가.** ECS 태스크 정의는 **콘솔에만 있고 저장소에 없습니다.** 그래서 코드에
+`${NEW_KEY}` 를 하나 더하면 그것을 어디에 넣어야 하는지가 아무 데도 안 적힙니다 —
+**배포할 때 처음 압니다.** `deploy-keys.txt` 가 그 목록이고 여기가 코드와 대조합니다.
+
+⚠️ **랩이 「local 로 도니까」가 이유였던 시절이 있었습니다.** `application-local.yml` 이
+43개를 리터럴로 채워 줘서 운영이 요구하는 `${VAR}` 들이 랩에서 한 번도 안 풀렸습니다.
+APP-640 이 랩을 `dev` 프로필로 옮기면서 그 바닥을 걷어냈고, 이제 키를 안 주면 **랩이
+그 자리에서 죽습니다.** 그래서 이 파일의 값은 랩보다 **ECS 쪽에 더 있습니다** — 그리고
+랩 기동으로는 못 잡는 셋(`unreachable` · `web/.env.example` · `domain_keys`)이 남습니다.
 
 ECS 는 태스크 정의가 Secrets Manager 에서 읽어 env 로 넣습니다. EC2(랩)는
 `secrets.sh` 가 파일로 떨궈 `--env-file` 로 넣습니다. **넣는 방법은 다르지만
@@ -13,6 +18,9 @@ ECS 는 태스크 정의가 Secrets Manager 에서 읽어 env 로 넣습니다. 
 `deploy-keys.txt` 가 그 목록이고, 이 파일이 **코드와 맞는지** 봅니다.
 어긋나면 빨강입니다. `--write` 로 다시 씁니다.
 """
+
+# 박스의 python 이 3.9 라 `str | None` 을 런타임에 못 읽습니다. 주석으로만 쓰게 미룹니다.
+from __future__ import annotations
 
 import re
 import sys
@@ -28,11 +36,49 @@ EXPECTED = HERE / "deploy-keys.txt"
 PLACEHOLDER = re.compile(r"\$\{([A-Z_][A-Z0-9_]*)\}")
 
 
-def yml_keys(name: str) -> set:
-    f = SERVER / name
+#: 프로필 문서를 여는 줄. `spring.config.activate.on-profile` 의 값입니다.
+ON_PROFILE = re.compile(r"^\s*on-profile:\s*([a-z][a-z0-9-]*)\s*$", re.M)
+
+
+def documents() -> dict:
+    """`application.yml` 을 프로필별 문서로 가릅니다 (APP-640 에서 한 파일이 됐습니다).
+
+    키는 `None`(공통) · `"local"` · `"dev"` · `"prod"`, 값은 `(시작 줄, 본문)` 입니다.
+    줄 번호를 들고 다니는 이유는 [domain_keys] 가 「어디를 고쳐야 하나」를 줄까지
+    찍어 주기 때문입니다.
+
+    🔴 **문서를 안 가르면 네 프로필이 한 이름공간으로 뭉개집니다.** [yml_paths] 가
+    들여쓰기로 경로를 쌓는데 `---` 를 모르면 prod 의 `datasource` 가 dev 의 것으로
+    이어 붙습니다.
+    """
+    f = SERVER / "application.yml"
     if not f.exists():
         sys.exit(f"✗ {f} 를 못 봤습니다. 저장소 배치가 바뀌었나요?")
-    return set(PLACEHOLDER.findall(f.read_text()))
+    out, start, buf = {}, 1, []
+
+    def close(first_line: int, lines: list) -> None:
+        body = "\n".join(lines)
+        m = ON_PROFILE.search(body)
+        out[m.group(1) if m else None] = (first_line, body)
+
+    for i, line in enumerate(f.read_text().splitlines(), 1):
+        if line.rstrip() == "---":
+            close(start, buf)
+            start, buf = i + 1, []
+            continue
+        buf.append(line)
+    close(start, buf)
+    if None not in out:
+        sys.exit(f"✗ {f} 에 공통 문서가 없습니다.")
+    return out
+
+
+def yml_keys(profile: str | None = None) -> set:
+    """그 문서가 **기본값 없이** 요구하는 `${VAR}` 들."""
+    docs = documents()
+    if profile not in docs:
+        sys.exit(f"✗ application.yml 에 `{profile}` 문서가 없습니다.")
+    return set(PLACEHOLDER.findall(docs[profile][1]))
 
 
 def ai_keys() -> tuple:
@@ -96,23 +142,21 @@ DOMAIN_MARK = re.compile(r"\$\{app\.(web|api)\.base-url\}")
 def domain_keys() -> list:
     """`${app.*.base-url}` 을 쓰는 자리 + 도메인을 직접 적는 자리."""
     rows = []
-    for name in ("application.yml", "application-prod.yml"):
-        f = SERVER / name
-        if not f.exists():
-            sys.exit(f"✗ {f} 를 못 봤습니다.")
-        for i, line in enumerate(f.read_text().splitlines(), 1):
+    # 한 파일이 되면서 줄 번호가 **진짜**가 됐습니다 -- 전에는 파일 둘을 각자 세느라
+    # 값이 도메인인 자리 둘을 손으로 박아 뒀어야 했습니다 (APP-640).
+    for profile, (start, body) in documents().items():
+        where = f"server/application.yml[{profile or '공통'}]"
+        for offset, line in enumerate(body.splitlines()):
+            i = start + offset
             if DOMAIN_MARK.search(line):
                 key = line.strip().split(":")[0].strip("- ")
-                rows.append((f"server/{name}:{i}", key, "밖에 등록" if "callback" in line or "redirect" in line else ""))
-    # 도메인을 값으로 직접 갖는 자리 (prod)
-    prod = (SERVER / "application-prod.yml").read_text().splitlines()
-    for i, line in enumerate(prod, 1):
-        if "heymoa.app" in line:
-            rows.append((f"server/application-prod.yml:{i}", line.strip().split(":")[0], ""))
-    # 값이 도메인인 env 둘. `${app.*}` 를 안 써서 위 훑기에 안 걸립니다 --
-    # **훑는 규칙 하나로는 늘 모자랍니다.** 아는 것은 적어 둡니다.
-    rows.append(("server/application-prod.yml:9", "ANALYSIS_AI_BASE_URL", ""))
-    rows.append(("server/application-prod.yml:10", "ANALYSIS_AI_CALLBACK_BASE_URL", ""))
+                rows.append((f"{where}:{i}", key, "밖에 등록" if "callback" in line or "redirect" in line else ""))
+            elif "heymoa.app" in line:
+                rows.append((f"{where}:{i}", line.strip().split(":")[0], ""))
+            # 값이 도메인인 env. `${app.*}` 를 안 써서 위 훑기에 안 걸립니다 --
+            # **훑는 규칙 하나로는 늘 모자랍니다.**
+            elif "ANALYSIS_AI_BASE_URL" in line or "ANALYSIS_AI_CALLBACK_BASE_URL" in line:
+                rows.append((f"{where}:{i}", line.strip().split(":")[0], ""))
     # 다른 저장소
     rows.append(("heymoa-ai/settings.py", "SERVER_BASE_URL", ""))
     rows.append(("heymoa-ai/settings.py", "TRUSTED_CALLBACK_ORIGINS", ""))
@@ -128,15 +172,18 @@ FRAMEWORK = ("SPRING_", "OTEL_", "JAVA_", "AWS_", "POSTGRES_", "LOGGING_", "MANA
              "SERVER_PORT", "PYTHON", "UV_", "NODE_", "HOSTNAME", "PORT", "TZ")
 
 
-def yml_paths(name: str) -> set:
-    """yml 의 **모든 키 경로**를 들여쓰기로 훑어 환경변수 이름으로 바꿉니다.
+def yml_paths(profile: str | None = None) -> set:
+    """그 문서의 **모든 키 경로**를 들여쓰기로 훑어 환경변수 이름으로 바꿉니다.
 
     `${VAR}` 로 이름이 박힌 것만 보면 안 됩니다 -- 리터럴로 적힌 키도 환경변수로
     덮을 수 있고(**환경변수가 yml 을 이깁니다**), 그게 랩이 쓰는 주된 길입니다.
-    의존을 안 늘리려고 파서를 안 씁니다. 이 파일들엔 인라인 맵도 앵커도 없습니다.
+    의존을 안 늘리려고 파서를 안 씁니다. 이 파일엔 인라인 맵도 앵커도 없습니다.
+
+    🔴 **문서마다 따로 훑습니다.** 들여쓰기 스택을 `---` 에서 안 비우면 prod 의
+    `datasource` 가 dev 문서 뒤에 이어 붙어 없는 경로가 생깁니다.
     """
     out, stack = set(), []
-    for line in (SERVER / name).read_text().splitlines():
+    for line in documents()[profile][1].splitlines():
         if not line.strip() or line.lstrip().startswith("#") or ":" not in line:
             continue
         indent = len(line) - len(line.lstrip())
@@ -174,10 +221,11 @@ def unreachable() -> list:
     # ⚠️ `yml_keys` 는 **기본값 없는** `${VAR}` 만 봅니다 -- 「넣어야 하는 것」의 정의라
     #    그게 맞습니다. 여기서는 `${VAR:기본}` 도 닿는 이름이라 따로 훑습니다.
     #    안 그러면 `REDIS_HOST` 같은 멀쩡한 줄이 거짓 빨강이 됩니다(처음 판이 여덟 냈습니다).
-    named = set()
-    for name in ("application.yml", "application-prod.yml"):
-        named |= set(re.findall(r"\$\{([A-Z_][A-Z0-9_]*)[:}]", (SERVER / name).read_text()))
-    server = yml_paths("application.yml") | yml_paths("application-prod.yml") | named
+    named, server = set(), set()
+    for profile, (_, body) in documents().items():
+        named |= set(re.findall(r"\$\{([A-Z_][A-Z0-9_]*)[:}]", body))
+        server |= yml_paths(profile)
+    server |= named
     every, _, _ = ai_keys()
     direct = set(re.findall(r'os\.environ\.get\("([A-Z_][A-Z0-9_]*)"',
                             (AI_SETTINGS.parent / "aws_secrets.py").read_text()
@@ -195,8 +243,8 @@ def unreachable() -> list:
 
 
 def report() -> list:
-    common = yml_keys("application.yml")
-    prod_only = yml_keys("application-prod.yml") - common
+    common = yml_keys()
+    prod_only = yml_keys("prod") - common
     _, ai_req, ai_risky = ai_keys()
     lines = []
     lines.append(("server · 없으면 안 뜸", sorted(common)))

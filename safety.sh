@@ -41,7 +41,11 @@ envof() {
   running "$1" || { printf '%s' "$UNREAD"; return; }
   # ⚠️ **`printenv` 의 1 과 `exec` 의 실패는 다른 일입니다.** 둘 다 비-0 이라 구별이 안 됩니다.
   #    그래서 **항상 찍히는 표시**를 같이 받습니다 -- 표시가 없으면 컨테이너를 못 읽은 것입니다.
-  out="$(dc exec -T "$1" sh -c "printenv \"$2\"; echo ___READ_OK___" 2>/dev/null || true)"
+  # 🔴 **`</dev/null` 이 없으면 부르는 쪽의 반복문이 한 바퀴만 돕니다.**
+  #    `docker compose exec` 는 stdin 을 통째로 빨아들입니다 -- `while read … done < 파일`
+  #    안에서 부르면 첫 번째 호출이 나머지 줄을 다 먹고, 반복문이 끝났는데 **전부 봤다고**
+  #    말합니다. secrets 여덟 중 하나만 보고 초록이었습니다 (2026-09-17).
+  out="$(dc exec -T "$1" sh -c "printenv \"$2\"; echo ___READ_OK___" 2>/dev/null </dev/null || true)"
   case "$out" in
     *___READ_OK___*) : ;;
     *) printf '%s' "$UNREAD"; return ;;
@@ -60,6 +64,10 @@ fi
 ok()   { printf '  %s✓%s %s\n' "$G" "$Z" "$1"; }
 bad()  { printf '  %s✗%s %s\n     %s%s%s\n' "$R" "$Z" "$1" "$D" "$2" "$Z"; fails=$((fails+1)); }
 skip() { printf '  %s· %s — %s%s\n' "$D" "$1" "$2" "$Z"; }
+# ⚠️ **없어서 `command not found`(127) 로 조용히 지나갔습니다** (2026-09-17).
+#    `set -e` 가 없어서 멈추지도 않고, 그 검사만 **출력이 통째로 사라졌습니다** --
+#    초록도 빨강도 아닌 무(無)라 아무도 못 알아챕니다. `lab` 에는 있었는데 여기 없었습니다.
+warn() { printf '  %s⚠%s %s\n' "$Y" "$Z" "$1"; }
 
 echo "env-$(printf '%03d' "$SLOT") 안전장치 점검"
 echo
@@ -194,23 +202,46 @@ else
 fi
 
 # ⑤ 쿠키가 환경끼리 안 섞인다
+# 🔴 **무엇이 환경을 가르는가에 따라 정답이 뒤집힙니다.**
+#    공인 주소(env-001.example.com)면 **호스트가 이미 가릅니다** -- 이름까지 가르면
+#    web 의 `AUTH_COOKIE_NAMES` 가 리터럴이라 못 알아보고, proxy 의 SSR 직전 갱신이
+#    통째로 안 돕니다. 로컬 포트(localhost:12101)면 브라우저에게 같은 호스트라
+#    **이름으로 갈라야** 합니다. 2026-09-17 까지 이 검사는 포트만 전제했습니다.
 c="$(envof server AUTH_ACCESS_TOKEN_COOKIE_NAME)"
+origin="$(envof server APP_WEB_BASE_URL)"
+case "$origin" in
+  http://localhost:*|"") by_host=0 ;;
+  *) by_host=1 ;;
+esac
 case "$c" in
   "$UNREAD") skip "쿠키" "server 를 못 읽었습니다 (위에 이미 적었습니다)" ;;
-  *env-*) ok "쿠키 이름이 환경별 · $c" ;;
   "")     bad "쿠키 이름이 비었습니다" "변수가 빠졌습니다 — 환경끼리 세션이 덮입니다." ;;
-  *)      bad "쿠키 이름이 환경별이 아닙니다: $c" "포트는 쿠키를 안 가릅니다 — 환경 둘을 한 브라우저로 열면 세션이 덮입니다." ;;
+  *env-*) if [ "$by_host" = 1 ]; then
+            warn "쿠키 이름이 환경별입니다: $c — 공인 주소라 호스트가 이미 가릅니다. web 이 이 이름을 못 읽어 SSR 갱신이 안 됩니다."
+          else ok "쿠키 이름이 환경별 · $c"; fi ;;
+  *)      if [ "$by_host" = 1 ]; then ok "쿠키 이름이 평범 · $c (호스트가 가릅니다: $origin)"
+          else bad "쿠키 이름이 환경별이 아닙니다: $c" "포트는 쿠키를 안 가릅니다 — 환경 둘을 한 브라우저로 열면 세션이 덮입니다."; fi ;;
 esac
 
 # ⑥ 쿠키가 운영으로 새지 않나
 # 🔴 **형제 서브도메인은 브라우저에게 같은 사이트입니다.** `env-001.lab.heymoa.app` 이
 #    `Domain=.heymoa.app` 쿠키를 심으면 그게 **운영 `heymoa.app` 으로도 갑니다.**
 #    Public Suffix List 에 올리기 전까지는 막을 것이 `Domain` 생략뿐입니다.
-d="$(envof server AUTH_COOKIE_DOMAIN)"
+# 🔴 **`AUTH_COOKIE_DOMAIN` 을 읽고 있었습니다 — 그런 프로퍼티가 없습니다.**
+#    `auth.access-token.cookie.domain` 과 `auth.refresh-token.cookie.domain` **둘**입니다.
+#    죽은 이름은 늘 빈 문자열이라 이 검사가 **무조건 초록**이었습니다. 그동안 실제로는
+#    `Domain=localhost` 가 박혀 있었고, 브라우저가 쿠키를 버려서 **로그인이 무한히
+#    반복**됐습니다 -- 서버 로그에는 「OAuth2 로그인 성공」만 찍혀서 안 보였습니다
+#    (2026-09-17). 거짓 초록은 빨강보다 나쁩니다.
+d="$(envof server AUTH_ACCESS_TOKEN_COOKIE_DOMAIN)"
+dr="$(envof server AUTH_REFRESH_TOKEN_COOKIE_DOMAIN)"
+[ "$d" = "$dr" ] || warn "access 와 refresh 의 쿠키 도메인이 다릅니다: '$d' vs '$dr'"
 case "$d" in
   "$UNREAD") : ;;
   "")        ok "쿠키가 host-only — 운영으로 안 샙니다" ;;
-  localhost) ok "쿠키 도메인 localhost (로컬)" ;;
+  localhost) if [ "$by_host" = 1 ]; then
+               bad "쿠키 도메인이 localhost 인데 주소는 $origin 입니다" "브라우저가 이 쿠키를 **버립니다** — 로그인은 성공한다고 찍히는데 세션이 안 남습니다. ./lab set N LAB_COOKIE_DOMAIN= 로 비우고 restart 하세요."
+             else ok "쿠키 도메인 localhost (로컬)"; fi ;;
   *heymoa.app)
     bad "쿠키 도메인이 $d 입니다" "형제 서브도메인과 **운영**이 같은 사이트입니다 — 랩 쿠키가 heymoa.app 으로 갑니다. 비우세요(host-only)." ;;
   *)         warn "쿠키 도메인이 $d 입니다 — host-only 가 아닙니다." ;;
@@ -268,7 +299,32 @@ elif [ -z "$listen" ]; then
 elif [ "${listen%:*}" = "127.0.0.1" ] || [ "${listen%:*}" = "localhost" ]; then
   ok "관제 화면이 루프백에만 · $listen"
 else
-  bad "관제 화면이 바깥에 열려 있습니다: $listen" "환경을 띄우고 내리고 로그를 읽는 화면입니다. 앞단 인증이 없으면 아무나 만집니다."
+  # 🔴 **묶인 주소만 보고 판정하면 안 됩니다.** 루프백이 아닌 것은 **일부러**입니다 --
+  #    터널 컨테이너가 host-gateway 로 호스트의 7070 을 봐야 하고, 루프백에 묶으면
+  #    관제 화면이 통째로 안 열립니다. 그리고 `platform/server.mjs` 는 루프백이 아닐 때
+  #    **신원 요구를 스스로 켭니다**(`NEEDS_ID = !LOOPBACK.test(BIND)`) -- 헤더가 없으면
+  #    403 입니다. 2026-09-17 까지 이 검사는 그 장치를 모른 채 빨강을 냈습니다.
+  #
+  #    그래서 **묻지 않고 찔러 봅니다.** 신원 없는 요청이 실제로 막히는지가 판정입니다.
+  #    🔴 **헤더 없이 찔러 보는 것만으로는 모자랍니다.** 예전 `actorOf` 는
+  #       `x-forwarded-user` · `x-lab-actor` 도 신원으로 받았습니다 -- 아무나 보낼 수
+  #       있는 헤더라 `curl -H 'x-lab-actor: 아무개'` 한 줄로 403 이 200 이 됐고,
+  #       헤더 **없는** 요청만 보던 이 검사는 그동안 초록이었습니다 (2026-09-17).
+  #       그래서 **위조해서** 찔러 보고, 그것이 막히는지를 판정으로 씁니다.
+  u="http://127.0.0.1:${LAB_PORT:-7070}/"
+  bare="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$u" 2>/dev/null || true)"
+  forged="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 \
+            -H 'x-lab-actor: forged@safety.check' \
+            -H 'x-forwarded-user: forged@safety.check' "$u" 2>/dev/null || true)"
+  case "$bare:$forged" in
+    403:403) ok "관제 화면이 신원을 요구합니다 · $listen (헤더 없음·위조 둘 다 403)" ;;
+    ""*|*:""|000*|*:000)
+      bad "관제 화면을 못 찔러 봤습니다: $listen" "curl 이 없거나 응답이 없습니다. **점검을 안 한 것이지 안전한 것이 아닙니다.**" ;;
+    403:*)
+      bad "관제 화면이 **위조한 신원**을 받습니다: $listen (위조 → $forged)" "헤더 없는 요청은 막는데 \`x-lab-actor\` 같은 헤더는 그대로 믿습니다. 앞단을 한 번 우회하면 관제 전체가 열립니다." ;;
+    *)
+      bad "관제 화면이 신원 없이 열립니다: $listen (→ $bare)" "환경을 띄우고 내리고 로그를 읽는 화면입니다. 앞단 인증이 없으면 아무나 만집니다." ;;
+  esac
 fi
 
 # ⑩ web 이 **목을 보고 있지 않나**

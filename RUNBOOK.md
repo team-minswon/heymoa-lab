@@ -262,7 +262,7 @@ $EDITOR safety.sh
 | 로그인이 안 됨 (오류도 없음) | `__Host-` 에 `Domain` 이 붙음 | `./lab safety 1` 의 쿠키 항목 |
 | 회의 요약이 안 나옴 | ai 가 그 경로를 안 엶 | `./lab smoke 1` |
 | 진짜 키를 넣었는데 가짜로 돔 | `secrets.env` 가 안 닿음 | `./lab safety 1` 의 ⑩ |
-| 다 healthy 인데 unhealthy 로 뜸 | actuator 8081 은 **prod 프로필만** | `./lab doctor 1` 의 상태 줄 |
+| 다 healthy 인데 unhealthy 로 뜸 | actuator 8081 은 **dev·prod** | `./lab doctor 1` 의 상태 줄 |
 | 컨테이너가 자꾸 다시 뜸 | 크래시 루프 | `docker inspect -f '{{.RestartCount}}' <이름>` |
 | 램이 모자란 것 같음 | — | `./lab doctor 1` 끝의 메모리 표 |
 
