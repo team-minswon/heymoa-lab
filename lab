@@ -276,7 +276,7 @@ ecr_login() {
 DOC_UNREAD="__못읽음__"
 envof_c() {   # $1 = slot, $2 = 서비스, $3 = 변수
   local out
-  out="$(dc "$1" exec -T "$2" sh -c "printenv \"$3\"; echo ___READ_OK___" 2>/dev/null || true)"
+  out="$(dc "$1" exec -T "$2" sh -c "printenv \"$3\"; echo ___READ_OK___" 2>/dev/null </dev/null || true)"
   case "$out" in
     *___READ_OK___*) printf '%s' "$(printf '%s' "$out" | tr -d '\r' | sed '$d')" ;;
     *) printf '%s' "$DOC_UNREAD" ;;
@@ -341,9 +341,35 @@ knob_value() {   # $1 = slot, $2 = KEY
 }
 
 # ── up ──────────────────────────────────────────────────────────────────────
+# 주소 모양 하나가 **넷을 같이 정합니다** -- 주소 · 쿠키 도메인 · 쿠키 이름 둘.
+# 따로 두면 갈래마다 빠뜨립니다.
+apply_origin() {
+  local slot="$1" mode="$2"
+  case "$mode" in
+    local)
+      cmd_set "$slot" "LAB_ORIGIN=" >/dev/null
+      # 포트는 쿠키를 안 가릅니다 -- 이름을 갈라야 형제 환경과 안 겹칩니다.
+      cmd_unset "$slot" AUTH_ACCESS_TOKEN_COOKIE_NAME AUTH_REFRESH_TOKEN_COOKIE_NAME >/dev/null 2>&1 || true
+      say "  주소 ${c_dim}로컬 →${c_0} http://localhost:$(( 12000 + slot * 100 + 1 ))" ;;
+    public)
+      [ -n "${LAB_DOMAIN:-}" ] || die "공인 주소는 LAB_DOMAIN 이 필요합니다 (예: LAB_DOMAIN=realillust.com)"
+      cmd_set "$slot" "LAB_ORIGIN=https://$(slot_host "$slot")" >/dev/null
+      # 🔵 **이름을 안 가릅니다.** 서브도메인은 호스트가 이미 가르고, web 의
+      #    `AUTH_COOKIE_NAMES` 는 리터럴이라 가른 이름을 못 알아봅니다.
+      # 🔴 **도메인을 비웁니다(host-only).** 안 주면 compose 기본이 박히고, 브라우저는
+      #    주소와 안 맞는 Domain 쿠키를 버립니다 -- 서버는 「로그인 성공」을 찍는데
+      #    세션이 안 남습니다 (2026-09-17).
+      cmd_set "$slot" "LAB_COOKIE_DOMAIN=" \
+                      "AUTH_ACCESS_TOKEN_COOKIE_NAME=access_token" \
+                      "AUTH_REFRESH_TOKEN_COOKIE_NAME=refresh_token" >/dev/null
+      say "  주소 ${c_dim}공인 →${c_0} https://$(slot_host "$slot")" ;;
+  esac
+}
+
 cmd_up() {
   # web 기본이 0 이었습니다. 실제로는 끌 일이 거의 없어서 기본을 켭니다(L-129).
-  local slot="" web=1 from="" build="--build" real="" origin_mode=""
+  local slot="" web=1 from="" build="--build" fake="" origin_mode=""
+  local svc_envs=()
   local ref_server="" ref_ai="" ref_web=""
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -353,8 +379,15 @@ cmd_up() {
       --build)    build="--build" ;;
       --origin)   shift; origin_mode="${1:?local 또는 public}" ;;
       --origin=*) origin_mode="${1#--origin=}" ;;
-      --real)     shift; real="${1:?pyannote,soniox,llm 중에서}" ;;
-      --real=*)   real="${1#--real=}" ;;
+      # 🔵 **뒤집었습니다** (2026-09-17). 기본이 진짜고, 가짜가 고르는 쪽입니다.
+      --fake)     shift; fake="${1:?pyannote,soniox,llm 중에서}" ;;
+      --fake=*)   fake="${1#--fake=}" ;;
+      --real|--real=*)
+        die "--real 은 없어졌습니다. 이제 **기본이 진짜**입니다 -- 가짜로 쓸 것만 --fake 로 지목하세요.
+     예)  ./lab up N --fake pyannote,soniox" ;;
+      # 저장소별 자유 환경변수. 여러 번 줄 수 있습니다: --env server:K=V --env ai:X=Y
+      --env)      shift; svc_envs+=("${1:?svc:KEY=VALUE}") ;;
+      --env=*)    svc_envs+=("${1#--env=}") ;;
       --from)     shift; from="$SETS/${1:?세트 이름이 필요합니다}.env"
                   [ -f "$from" ] || die "그런 세트가 없습니다: $1 (./lab sets)" ;;
       server=*)   ref_server="${1#server=}" ;;
@@ -372,6 +405,17 @@ cmd_up() {
   # 나중에 풀면 오타 하나에 반쯤 만들어진 환경이 남고, 그게 `lab ls` 에 영영 뜹니다
   # (2026-09-15 실측: `up 3 server=없는브랜치` → env-003 유령이 생겼습니다).
   # 여기 있는 것은 전부 **읽기**입니다 — gh 조회와 ECR describe. 쓰는 것은 아래에서.
+  # 🔴 **--env 도 여기서 봅니다.** 심는 것은 한참 아래(환경을 만든 뒤)인데, 거기서
+  #    죽으면 `ref` 오타 때와 똑같이 **반쯤 만들어진 환경**이 남습니다. 이름 검사는
+  #    슬롯을 안 보니까 여기서 다 할 수 있습니다 -- 죽으려면 아무것도 만들기 전에.
+  local one
+  for one in ${svc_envs[@]+"${svc_envs[@]}"}; do
+    case "$one" in
+      *:*=*) svc_env_check "${one%%:*}" "${one#*:}" ;;
+      *) die "--env 는 svc:KEY=VALUE 모양입니다 (받은 값: $one)" ;;
+    esac
+  done
+
   local sha_server="" sha_ai="" sha_web="" img_server="" img_ai=""
   if [ -n "$ref_server" ]; then
     sha_server="$(resolve_sha server "$ref_server")"
@@ -406,21 +450,27 @@ cmd_up() {
   # 🔴 **안 주면 안 건드립니다.** 이미 정해진 환경의 주소를 셸 사정으로 바꾸지 않습니다.
   if [ -n "$origin_mode" ]; then
     case "$origin_mode" in
-      local)  cmd_set "$slot" "LAB_ORIGIN=" >/dev/null
-              say "  주소 ${c_dim}로컬 →${c_0} http://localhost:$(( 12000 + slot * 100 + 1 ))" ;;
-      public) [ -n "${LAB_DOMAIN:-}" ] || die "--origin public 은 LAB_DOMAIN 이 필요합니다 (예: LAB_DOMAIN=realillust.com)"
-              cmd_set "$slot" "LAB_ORIGIN=https://$(slot_host "$slot")" >/dev/null
-              say "  주소 ${c_dim}공인 →${c_0} https://$(slot_host "$slot")" ;;
+      local|public) apply_origin "$slot" "$origin_mode" ;;
       *) die "--origin 은 local 또는 public 입니다 (받은 값: $origin_mode)" ;;
     esac
   elif ! grep -q '^LAB_ORIGIN=' "$(slot_dir "$slot")/.env" 2>/dev/null; then
-    # 처음 만드는 환경만 기본을 정합니다.
-    if [ -n "${LAB_DOMAIN:-}" ]; then
-      cmd_set "$slot" "LAB_ORIGIN=https://$(slot_host "$slot")" >/dev/null
-    else
-      cmd_set "$slot" "LAB_ORIGIN=" >/dev/null
-    fi
+    # 🔴 **이 갈래도 같은 함수를 지납니다.** 예전에는 여기가 `LAB_ORIGIN` 만 쓰고 쿠키
+    #    도메인·이름을 안 건드려서, `LAB_DOMAIN=… ./lab up 2` 로 만든 환경이 **공인
+    #    주소인데 쿠키는 환경별 이름**인 채로 떴습니다 -- web 이 그 이름을 못 읽어
+    #    SSR 직전 갱신이 통째로 안 돕니다. 갈래가 둘이면 한쪽만 고쳐집니다 (2026-09-17).
+    if [ -n "${LAB_DOMAIN:-}" ]; then apply_origin "$slot" public
+    else apply_origin "$slot" local; fi
   fi
+
+  # 🔵 **저장소별 자유 환경변수를 여기서 심습니다.** 슬롯 디렉터리가 생긴 뒤이고
+  #    컨테이너가 뜨기 전입니다 -- 뜬 뒤에 심으면 한 번 더 재시작해야 합니다.
+  #    이름 검사는 **위에서 이미** 했습니다 -- 여기까지 왔으면 쓰기만 남았습니다.
+  for one in ${svc_envs[@]+"${svc_envs[@]}"}; do
+    case "$one" in
+      *:*=*) svc_set "$slot" "${one%%:*}" "${one#*:}" ;;
+      *) die "--env 는 svc:KEY=VALUE 모양입니다 (받은 값: $one)" ;;
+    esac
+  done
 
   check_ports "$slot"
 
@@ -474,31 +524,38 @@ cmd_up() {
   fi
 
   # ── 가짜 셋 ──
-  # 기본은 셋 다 가짜입니다. `--real` 로 지목한 것만 프로필에서 빼고 **진짜**를 씁니다.
-  # 🔴 **주소를 안 주고 빼면 아무 데도 안 붙습니다.** 가짜 호스트가 기본값이라
-  #    컨테이너를 지우기만 하면 `fake-pyannote` 라는 없는 이름을 계속 찾습니다.
-  #    그래서 여기서 **먼저 있는지 보고, 없으면 시작을 안 합니다.**
-  local want_fake="fake-model fake-pyannote fake-soniox"
+  # 🔵 **기본이 진짜입니다.** compose 기본값이 업체 주소이고, `--fake` 로 지목한 것만
+  #    가짜 컨테이너를 띄우고 주소를 그쪽으로 돌립니다.
+  #
+  # 🔴 **프로필만 켜면 안 됩니다 — 주소를 같이 박아야 합니다.** 반대로 두었을 때
+  #    `secrets.env` 에 `GATEWAY_BASE_URL` 이 있다는 이유만으로 LLM 이 **진짜
+  #    OpenRouter 를 부르고 있었습니다.** `fake-model` 은 떠 있는데 아무도 안 불렀고요
+  #    (2026-09-17 에 잡았습니다). 「띄웠다」와 「그쪽으로 간다」는 다릅니다.
+  local want_fake=""
   local r
-  for r in $(printf '%s' "$real" | tr ',' ' '); do
-    local drop="" need_url="" need_key=""
+  for r in $(printf '%s' "$fake" | tr ',' ' '); do
+    local prof="" var="" url=""
     case "$r" in
-      pyannote) drop=fake-pyannote; need_url=PYANNOTE_BASE_URL; need_key=PYANNOTE_API_KEY ;;
-      soniox)   drop=fake-soniox;   need_url=SONIOX_ENDPOINT;   need_key=SONIOX_API_KEY ;;
-      llm)      drop=fake-model;    need_url=GATEWAY_BASE_URL;  need_key=LLM_API_KEY ;;
+      pyannote) prof=fake-pyannote; var=PYANNOTE_BASE_URL; url="http://fake-pyannote:8200/v1" ;;
+      soniox)   prof=fake-soniox;   var=SONIOX_ENDPOINT;   url="ws://fake-soniox:8300/transcribe-websocket" ;;
+      llm)      prof=fake-model;    var=GATEWAY_BASE_URL;  url="http://fake-model:8100/v1" ;;
       "")       continue ;;
-      *) die "--real 은 pyannote·soniox·llm 중에서입니다 (받은 값: $r)" ;;
+      *) die "--fake 는 pyannote·soniox·llm 중에서입니다 (받은 값: $r)" ;;
     esac
-    local have_url="" have_key=""
-    have_url="$(knob_value "$slot" "$need_url")"
-    have_key="$(knob_value "$slot" "$need_key")"
-    [ -n "$have_url" ] || die "--real $r 를 하려면 $need_url 이 있어야 합니다.
-     secrets.env 에 넣거나  ./lab set $slot $need_url=<주소>"
-    [ -n "$have_key" ] || warn "$need_key 가 비어 있습니다 — $r 가 인증에서 막힐 수 있습니다."
-    want_fake="$(printf '%s' "$want_fake" | tr ' ' '\n' | grep -vx "$drop" | tr '\n' ' ')"
-    say "  ${c_b}$r${c_0} ${c_dim}→ 진짜${c_0} $have_url"
+    want_fake="$want_fake $prof"
+    cmd_set "$slot" "$var=$url" >/dev/null
+    say "  ${c_b}$r${c_0} ${c_dim}→ 가짜${c_0} $url"
   done
-  cmd_set "$slot" "LAB_REAL=${real:-}" >/dev/null
+  # 가짜로 안 고른 것은 노브를 **비웁니다** -- 안 비우면 지난번 가짜 주소가 남습니다.
+  for r in pyannote soniox llm; do
+    case " $fake " in *"$r"*) continue ;; esac
+    case "$r" in
+      pyannote) cmd_unset "$slot" PYANNOTE_BASE_URL >/dev/null 2>&1 || true ;;
+      soniox)   cmd_unset "$slot" SONIOX_ENDPOINT   >/dev/null 2>&1 || true ;;
+      llm)      cmd_unset "$slot" GATEWAY_BASE_URL  >/dev/null 2>&1 || true ;;
+    esac
+  done
+  cmd_set "$slot" "LAB_FAKE=${fake:-}" >/dev/null
 
   local profs="$want_fake"
   if [ "$web" = 1 ]; then profs="$profs web"; fi
@@ -594,6 +651,96 @@ cmd_ports() {
 }
 
 # ── 노브 ────────────────────────────────────────────────────────────────────
+
+# ── 저장소별 자유 환경변수 ──────────────────────────────────────────────────
+# `./lab set 1 server:FOO=bar` 가 `envs/env-001/server.env` 에 씁니다. compose 가 그
+# 파일을 `env_file` 로 물고 있어서, **제품을 안 고치고** 아무 키나 줄 수 있습니다.
+# Spring 은 relaxed binding 이라 `application.yml` 의 모든 프로퍼티가 이미 환경변수입니다.
+
+svc_env_file() { printf '%s/%s.env' "$(slot_dir "$1")" "$2"; }
+
+# compose 의 `environment:` 에 이미 박힌 키인가. **박혀 있으면 env_file 이 못 덮습니다**
+# -- compose 에서 environment 가 env_file 보다 셉니다. 조용히 무시되는 대신 여기서 막습니다.
+pinned_in_compose() {
+  local svc="$1" key="$2"
+  awk -v svc="  $svc:" -v key="$key" '
+    $0 == svc { inside=1; next }
+    /^  [a-z][a-z0-9-]*:[[:space:]]*$/ { inside=0 }
+    inside && $0 ~ "^      " key ":" {
+      found=1; v=$0; sub("^      " key ":[[:space:]]*", "", v); print v
+    }
+    END { exit found ? 0 : 1 }
+  ' "$COMPOSE"
+}
+
+# web 은 `process.env.KEY` 가 **소스에 리터럴로** 있어야 읽습니다. 없는 이름을 주면
+# 아무 일도 안 일어납니다 -- 예전에 그렇게 넣은 다섯을 나중에 통째로 지웠습니다.
+web_reads() {
+  local key="$1" dir="$HERE/../heymoa-web"
+  [ -d "$dir" ] || return 0
+  grep -rqI --include='*.ts' --include='*.tsx' --include='*.mjs' --include='*.js' \
+    --exclude-dir=node_modules --exclude-dir=.next \
+    "process\.env\.$key\b" "$dir" 2>/dev/null
+}
+
+# 이 이름을 이 저장소에 줘도 되나. **쓰기 전에 혼자 답할 수 있어야 합니다** --
+# `up` 은 환경을 만들기 전에 이걸 먼저 돌립니다(아래 참고). 그래서 `$n` 을 안 봅니다.
+svc_env_check() {
+  local svc="$1" kv="$2"
+  local k="${kv%%=*}"
+  case "$svc" in server|ai|web) ;; *) die "저장소는 server · ai · web 입니다 (받은 것: $svc)" ;; esac
+  case "$k" in
+    ""|*[!A-Za-z0-9_]*) die "환경변수 이름이 이상합니다: $k" ;;
+  esac
+  # 박혀 있다고 다 같은 것은 아닙니다. compose 값이 `${VAR:-기본}` 이면 그 VAR 이 노브라
+  # 바꿀 길이 있고, 통짜 리터럴(`SERVER_PORT: 8080`)이면 길이 없습니다. 둘 다에게
+  # 「노브 쪽입니다」라고 하면 시킨 대로 해도 아무 일이 안 납니다 -- 무시되는 자리만
+  # 한 칸 뒤로 옮긴 셈입니다 (2026-09-17).
+  local pinned
+  if pinned="$(pinned_in_compose "$svc" "$k")"; then
+    if [ "$pinned" = "${pinned#*\$\{}" ]; then
+      die "$k 는 compose 가 $svc 에 값까지 박아 뒀습니다: $pinned
+     env_file 은 compose 의 environment 보다 약해서 무시됩니다.
+     이 값은 compose.yml 을 고쳐야 바뀝니다."
+    fi
+    local via="${pinned#*\$\{}"; via="${via%%[:\}]*}"
+    local hint=""
+    [ "$via" = "$k" ] || hint=" (이름이 $k 가 아니라 $via 입니다)"
+    die "$k 는 compose 가 $svc 에 박아 뒀습니다: $pinned
+     env_file 은 그보다 약해서 무시됩니다. 대신 노브로 주세요$hint:
+       ./lab set <번호> ${via}=${kv#*=}"
+  fi
+  if [ "$svc" = web ] && ! web_reads "$k"; then
+    die "heymoa-web 이 $k 를 안 읽습니다 (소스에 process.env.$k 가 없습니다).
+     Next 는 이름이 소스에 있어야 읽습니다 -- 주면 아무 일도 안 일어납니다."
+  fi
+}
+
+svc_set() {
+  # ⚠️ **한 `local` 안에서 앞 변수를 뒤에서 쓰지 않습니다.** `local kv="$3" k="${kv%%=*}"`
+  #    로 썼다가 `k` 가 **부르는 쪽의 `kv`**(같은 이름의 바깥 local)를 집었습니다 --
+  #    bash 의 동적 스코프 때문이고, 오류가 아니라 엉뚱한 값으로 조용히 갑니다.
+  local n="$1" svc="$2" kv="$3" f
+  local k="${kv%%=*}"
+  svc_env_check "$svc" "$kv"
+  f="$(svc_env_file "$n" "$svc")"
+  [ -d "$(dirname "$f")" ] || die "$(slot_name "$n") 가 없습니다. 먼저 ./lab up $n"
+  [ -f "$f" ] || : > "$f"
+  grep -v "^$k=" "$f" > "$f.tmp" 2>/dev/null || : > "$f.tmp"
+  mv "$f.tmp" "$f"
+  say "$kv" >> "$f"
+  say "${c_g}✓${c_0} $svc: $kv"
+}
+
+svc_unset() {
+  local n="$1" svc="$2" k="$3" f
+  f="$(svc_env_file "$n" "$svc")"
+  [ -f "$f" ] || return 0
+  grep -v "^$k=" "$f" > "$f.tmp" 2>/dev/null || : > "$f.tmp"
+  mv "$f.tmp" "$f"
+  say "${c_g}✓${c_0} $svc: $k 를 뺐습니다"
+}
+
 cmd_set() {
   local n="${1:?환경 번호}"; shift
   valid_slot "$n" || die "환경 번호는 1..$MAX_SLOT"
@@ -602,6 +749,10 @@ cmd_set() {
   local kv k
   for kv in "$@"; do
     case "$kv" in *=*) ;; *) die "KEY=VALUE 모양이어야 합니다: $kv" ;; esac
+    # `server:KEY=VAL` 이면 그 저장소의 자유 환경변수입니다.
+    case "${kv%%=*}" in
+      *:*) svc_set "$n" "${kv%%:*}" "${kv#*:}"; continue ;;
+    esac
     k="${kv%%=*}"
     case "$k" in
       PORT_*|LAB_ENV) die "$k 는 lab 이 계산합니다. 바꾸지 마세요." ;;
@@ -623,6 +774,7 @@ cmd_unset() {
   local f; f="$(slot_dir "$n")/.env"
   local k
   for k in "$@"; do
+    case "$k" in *:*) svc_unset "$n" "${k%%:*}" "${k#*:}"; continue ;; esac
     awk -v k="$k" -v mark="$MARK" '
       $0==mark { inset=1; print; next }
       inset && index($0, k"=")==1 { next }
@@ -718,7 +870,7 @@ cmd_knobs() {
     [ "$inset" = 1 ] || continue
     case "$line" in *=*) ;; *) continue ;; esac
     local k v; k="${line%%=*}"; v="${line#*=}"
-    case "$k" in LAB_REAL|LAB_PROFILES|SERVER_IMAGE|AI_IMAGE|WEB_SOURCE|LAB_REF_*) continue ;; esac
+    case "$k" in LAB_FAKE|LAB_PROFILES|SERVER_IMAGE|AI_IMAGE|WEB_SOURCE|LAB_REF_*) continue ;; esac
     # 빈 값은 「compose 기본값을 쓰겠다」는 뜻입니다 -- 대조하면 늘 어긋나 보입니다.
     [ -n "$v" ] || continue
     seen=$((seen+1))
@@ -732,7 +884,10 @@ cmd_knobs() {
     while IFS=$'\t' read -r svc var; do
       [ -n "$svc" ] || continue
       local got
-      got="$(dc "$n" exec -T "$svc" sh -c "printenv \"$var\"; echo ___OK___" 2>/dev/null || true)"
+      # 🔴 `</dev/null` 이 없으면 `while read … done <<< "$wiring"` 이 한 바퀴만 돕니다 --
+      #    `docker compose exec` 가 stdin 을 먹습니다. 노브 하나의 **첫 목적지만** 보고
+      #    「전부 닿았습니다」라고 말했습니다 (2026-09-17).
+      got="$(dc "$n" exec -T "$svc" sh -c "printenv \"$var\"; echo ___OK___" 2>/dev/null </dev/null || true)"
       case "$got" in
         *___OK___*) got="$(printf '%s' "$got" | tr -d '\r' | sed '$d')" ;;
         *) unread=$((unread+1))
@@ -769,7 +924,7 @@ cmd_sets() {
 
 # ── 앞단 ────────────────────────────────────────────────────────────────────
 # 환경 하나가 주소 하나로 보이게 합니다. **같은 출처**로 만드는 것이 핵심입니다 —
-# `/v1`·`/ws`·`/actuator` 만 server 로 보내고 나머지는 web 으로 보내면, CORS 사전 요청 ·
+# `/v1`·`/ws` 만 server 로 보내고 나머지는 web 으로 보내면, CORS 사전 요청 ·
 # 쿠키의 SameSite/Secure/Domain 조합 · WebSocket Origin 검사가 **한꺼번에** 사라집니다.
 PROXY="$HERE/proxy"
 
@@ -817,7 +972,13 @@ $cookie_guard
 	handle /internal/* {
 		respond "밖에서는 안 엽니다." 403
 	}
-	@api path /v1/* /ws/* /actuator/*
+	# actuator 는 일부러 빼 둡니다. dev 프로필이 8081 로 뗐고(APP-640) 그 포트에서는
+	# 진단 넷이 인증 없이 열립니다 -- 앞단이 그걸 인터넷으로 흘릴 이유가 없습니다.
+	# 보려면 박스 안에서 lab ports N 이 알려 주는 actuator 포트로 부르세요.
+	#
+	# 여기는 **따옴표 없는 heredoc 안**입니다. 백틱과 달러를 쓰면 셸이 실행하고
+	# 풀어 버립니다 -- 주석 한 줄에 백틱을 넣었다가 lab ports N 이 실제로 돌았습니다.
+	@api path /v1/* /ws/*
 	handle @api {
 		reverse_proxy server-$name:8080 {
 			# 나가는 쪽도 막습니다. 랩 server 는 Domain 을 안 붙이지만(host-only),
@@ -991,8 +1152,8 @@ cmd_doctor() {
   if say "$ps" | grep -q '^server .*unhealthy'; then
     if dc "$n" logs server 2>/dev/null | grep -q 'Started ApplicationKt'; then
       warn "server 가 unhealthy 인데 로그에는 'Started ApplicationKt' 가 있습니다."
-      say "     앱이 아니라 ${c_b}헬스체크${c_0} 문제입니다. local 프로필은 actuator 가 8080 에 같이 붙습니다"
-      say "     — 8081 을 치면 영원히 unhealthy 입니다. compose.yml 의 server healthcheck 를 보세요."
+      say "     앱이 아니라 ${c_b}헬스체크${c_0} 문제입니다. dev·prod 는 actuator 가 ${c_b}8081${c_0} 이고"
+      say "     local 은 8080 에 같이 붙습니다 — 프로필과 healthcheck 가 짝이 맞는지 보세요."
     else
       warn "server 가 unhealthy 이고 기동 로그도 없습니다 — ./lab logs $n server"
     fi
@@ -1017,10 +1178,14 @@ cmd_doctor() {
   #    멀쩡히 `heymoa-lab-audio` 가 있었습니다(2026-09-16, [L-133]).
   #    `safety.sh` 가 첫 줄에 적어 둔 규칙을 **doctor 가 어기고 있었습니다** --
   #    설정 파일이 아니라 **돌고 있는 컨테이너에 묻습니다.**
-  local bucket soniox pyannote gateway
+  local bucket soniox pyannote soniox_url gateway
   bucket="$(envof_c "$n" server AUDIO_S3_BUCKET)"
   soniox="$(envof_c "$n" server SONIOX_API_KEY)"
-  pyannote="$(envof_c "$n" server PYANNOTE_BASE_URL)"
+  # 🔴 **컨테이너의 이름으로 묻습니다.** `PYANNOTE_BASE_URL` 은 compose 가 보간에 쓰는
+  #    이름이지 컨테이너 안에 있는 이름이 아닙니다 -- 그래서 늘 빈 값이 왔고, 아래 `""`
+  #    갈래에 걸려 **진짜로 돌고 있는데 「가짜입니다」**라고 답했습니다 (2026-09-17).
+  pyannote="$(envof_c "$n" server DIARIZATION_PYANNOTE_BASE_URL)"
+  soniox_url="$(envof_c "$n" server TRANSCRIPTION_SONIOX_ENDPOINT)"
   gateway="$(envof_c "$n" ai GATEWAY_BASE_URL)"
 
   if [ "$bucket" = "$DOC_UNREAD" ]; then
@@ -1032,14 +1197,21 @@ cmd_doctor() {
     fi
     [ -n "$soniox" ] || \
       say "${c_y}·${c_0} SONIOX_API_KEY 가 비었습니다 → 녹음은 돌지만 ${c_dim}전사가 안 붙습니다.${c_0}"
-    case "$pyannote" in
-      ""|*fake-pyannote*) say "${c_dim}·${c_0} 화자 분리는 ${c_b}가짜${c_0}입니다 (fake-pyannote). ${c_dim}노브: PYANNOTE_MODE·_DROP·_SKEW·_DELAY${c_0}" ;;
-    esac
+    # 🔵 **기본이 진짜가 된 뒤로는 빈 값이 「가짜」를 뜻하지 않습니다.** 넷을 갈라 말합니다:
+    #    가짜 · 진짜(요금) · 빈 값(둘 다 아님) · 못 읽음.
+    vendor() {   # $1 이름  $2 주소  $3 가짜 컨테이너 이름  $4 꼬리말
+      local pad; pad="$(printf '%-11s' "$1")"
+      case "$2" in
+        "$DOC_UNREAD") say "${c_y}?${c_0} ${pad} ${c_dim}못 읽음${c_0}" ;;
+        *"$3"*)        say "${c_dim}·${c_0} ${pad} ${c_b}가짜${c_0}  ${c_dim}$3${4:+  ·  $4}${c_0}" ;;
+        "")            warn "${pad} 주소가 비었습니다 — 진짜도 가짜도 아닙니다" ;;
+        *)             say "${c_dim}·${c_0} ${pad} ${c_b}진짜${c_0}  ${c_dim}$2  ·  요금 나감${c_0}" ;;
+      esac
+    }
+    vendor "화자 분리" "$pyannote" fake-pyannote "노브: PYANNOTE_MODE·_DROP·_SKEW·_DELAY"
+    vendor "실시간 전사" "$soniox_url" fake-soniox "노브: SONIOX_MODE"
   fi
-  case "$gateway" in
-    "$DOC_UNREAD") say "${c_y}?${c_0} ai 를 못 읽어서 ${c_dim}LLM 이 진짜인지 확인하지 못했습니다.${c_0}" ;;
-    ""|*fake-model*) say "${c_dim}·${c_0} LLM 은 ${c_b}가짜${c_0}입니다 (fake-model)." ;;
-  esac
+  vendor "모델 호출" "$gateway" fake-model ""
 
   say ""
   say "${c_dim}건강${c_0}"
@@ -1075,7 +1247,8 @@ cmd_doctor() {
       *) say "  ${c_y}⚠${c_0} $svc 이미지가 ${c_b}$built${c_0} 입니다 ${c_dim}(작업 트리를 구운 것이 아닙니다)${c_0}" ;;
     esac
   done
-  probe "server /actuator/health" "http://localhost:$(grep '^PORT_SERVER=' "$ports" | cut -d= -f2)/actuator/health" ""
+  # 🔴 PORT_SERVER 가 아니라 PORT_ACTUATOR 입니다 -- dev·prod 는 actuator 를 8081 로 뗍니다.
+  probe "server /actuator/health" "http://localhost:$(grep '^PORT_ACTUATOR=' "$ports" | cut -d= -f2)/actuator/health" ""
   probe "ai     /health" "http://localhost:$(grep '^PORT_AI=' "$ports" | cut -d= -f2)/health" \
         "${c_dim}살아있음만 봅니다 -- DB 가 죽어도 ok 입니다${c_0}"
 
@@ -1117,7 +1290,8 @@ cmd_help() {
 heymoa-lab — heymoa 한 벌을 띄웠다 내립니다. 여러 벌이 동시에 뜹니다.
 
   ./lab up [N] [server=REF] [ai=REF] [web=REF] [--no-web] [--from 세트]
-                [--origin local|public] [--real pyannote,soniox,llm]
+                [--origin local|public] [--fake pyannote,soniox,llm]  (기본은 진짜)
+                [--env svc:KEY=VALUE]  (여러 번)
                           띄웁니다. N 을 빼면 빈 자리를 고릅니다
                           REF 는  #210 (PR) · dev (브랜치) · 40자 SHA · local (작업 트리)
                           ref 를 주면 SHA 로 고정하고 ECR 이미지를 씁니다 — 빌드를 건너뜁니다
@@ -1127,6 +1301,8 @@ heymoa-lab — heymoa 한 벌을 띄웠다 내립니다. 여러 벌이 동시에
   ./lab logs N [서비스]    ./lab logs 1 server -f
   ./lab sh N [서비스]      컨테이너 안으로
   ./lab set N KEY=VAL     노브를 돌립니다 → ./lab restart N
+  ./lab set N svc:KEY=VAL 그 저장소에만 주는 자유 환경변수 (svc: server·ai·web)
+                          compose 에 이미 박힌 키면 막습니다 — env_file 이 더 약합니다
   ./lab unset N KEY
   ./lab show N            지금 이 환경의 설정 전부
   ./lab restart N [서비스] 안 내리고 다시 (기본: server)
@@ -1208,7 +1384,7 @@ case "${1:-help}" in
   down)   shift; cmd_down "$@" ;;
   doctor)  shift; cmd_doctor "$@" ;;
   audit)   shift; cmd_audit "$@" ;;
-  # 랩은 `local` 프로필로 돌아서 운영이 요구하는 `${VAR}` 를 **한 번도 안 풉니다.**
+  # 랩은 이제 `dev` 프로필이라 `${VAR}` 를 실제로 풉니다 -- 그래도 ECS 태스크 정의는
   # 그래서 이건 컨테이너가 아니라 **소스**에 묻습니다 -- 띄우지 않고도 답합니다.
   config)  shift; exec python3 "$HERE/config.py" "$@" ;;
   # 띄우지 않고 봅니다 -- 두 슬롯을 렌더해서 **밖을 가리키면서 같은 값**을 찾습니다.
