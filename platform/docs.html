@@ -19,31 +19,14 @@
 section { scroll-margin-top: calc(var(--nav-h) + var(--s4)) }
 section + section { margin-top: var(--s7) }
 .cmds { font-family: var(--mono); font-size: var(--t-md) }
-.cmds td:first-child { white-space: nowrap; color: var(--run); font-weight: 600 }
+.cmds td:first-child { white-space: nowrap; font-weight: 600 }
 .flow { display: flex; flex-direction: column; gap: var(--s1); margin: 0 0 var(--s4) }
 .flow-row { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: var(--s3);
   align-items: baseline; padding: var(--s2) var(--s3); background: var(--surface);
   border: 1px solid var(--line-2); border-radius: var(--r-sm) }
 .flow-row b { font-family: var(--mono); font-size: var(--t-sm) }
 .flow-row span { font-size: var(--t-sm); color: var(--ink-2) }
-.flow-row.hi { border-left: 3px solid var(--run) }
-.stat { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
-  gap: 1px; background: var(--line); border: 1px solid var(--line);
-  border-radius: var(--r-md); overflow: hidden; margin: 0 0 var(--s4) }
-.stat > div { background: var(--surface); padding: var(--s3) }
-.stat dt { font-size: var(--t-sm);
-  color: var(--ink-3); margin: 0 0 2px }
-.stat dd { margin: 0; font-family: var(--mono); font-size: var(--t-xl); font-weight: 600;
-  font-variant-numeric: tabular-nums }
-.stat dd small { font-size: var(--t-sm); color: var(--ink-3); font-weight: 400 }
-.log-entry { border-left: 2px solid var(--line); padding: 0 0 var(--s4) var(--s4);
-  position: relative }
-.log-entry::before { content: ""; position: absolute; left: -5px; top: 6px;
-  width: 8px; height: 8px; border-radius: 50%; background: var(--run);
-  border: 2px solid var(--bg) }
-.log-entry time { font-family: var(--mono); font-size: var(--t-xs); color: var(--ink-3) }
-.log-entry h4 { margin: 2px 0 var(--s1); font-size: var(--t-md); font-weight: 650 }
-.log-entry p { font-size: var(--t-sm); color: var(--ink-2); margin: 0 }
+td code { overflow-wrap: anywhere }
 /* ⚠️ **여기도 `minmax(0, …)` 입니다.** 위만 고치고 여기를 빼면 좁은 화면에서
    같은 일이 납니다 -- 375px 에서 문서가 725px 로 넘쳤습니다 (2026-09-15 확인). */
 @media (max-width: 860px) { .layout { grid-template-columns: minmax(0, 1fr) } .toc { display: none } }
@@ -62,314 +45,289 @@ section + section { margin-top: var(--s7) }
 
 <aside class="toc">
   <div class="grp">시작</div>
-  <a href="#what">이게 뭔가</a>
-  <a href="#quick">처음 한 번</a>
+  <a href="#quick">표준 흐름</a>
   <a href="#cmds">명령</a>
+  <a href="#map">정본</a>
+  <div class="grp">QA</div>
+  <a href="#fresh">새 env 원칙</a>
+  <a href="#queue">대기열 · 잠금</a>
+  <a href="#keep">보관</a>
+  <a href="#detail">실행 상세</a>
+  <a href="#checks">판정</a>
+  <div class="grp">식별자</div>
+  <a href="#ids">접두와 뜻</a>
   <div class="grp">구조</div>
   <a href="#shape">한 벌의 구성</a>
-  <a href="#split">여러 벌이 안 부딪히는 이유</a>
-  <a href="#outside">밖으로 나가는 것</a>
+  <a href="#split">env 사이 격리</a>
+  <a href="#outside">바깥 의존</a>
   <div class="grp">지키는 것</div>
-  <a href="#safety">안전장치 열하나</a>
-  <a href="#traps">밟았던 것들</a>
-  <div class="grp">옮기고 다루기</div>
-  <a href="#migrate">노트북 → 호스트</a>
-  <a href="#incident">운영을 건드렸다면</a>
-  <div class="grp">기록</div>
-  <a href="#numbers">실측</a>
-  <a href="#changes">무엇이 바뀌었나</a>
+  <a href="#safety">안전장치</a>
+  <a href="#traps">함정</a>
+  <a href="#incident">사고 대응</a>
 </aside>
 
 <main>
-<section id="what">
-  <p class="eyebrow"><span style="font-weight:600">HeyMoa</span> <span style="font-family:var(--mono);letter-spacing:.18em;color:var(--mark)">LAB</span></p>
-  <h1>띄웠다 내린다. 여러 벌이 동시에.</h1>
-  <p class="lede">특정 버전을 골라 한 벌 세우고, 망가뜨려 보고, 흔적 없이 지웁니다.
-     도커가 도는 곳이면 어디서든 같은 것이 돕니다.</p>
-
-  <div class="note ok">
-    <b class="h">원격 실행 껍데기가 없습니다</b>
-    <p>노트북이면 노트북에서, 호스트면 거기 들어가서 같은 <code>./lab</code> 을 칩니다.
-       그게 없어야 두 곳에서 <b>진짜로 같은 것</b>이 돕니다.</p>
-  </div>
-</section>
-
 <section id="quick">
-  <h2>처음 한 번</h2>
-  <pre class="sh">cp secrets.env.example secrets.env    <span class="c">비워 둬도 됩니다 — 전부 가짜로 돕니다</span>
-<span class="p">./lab up</span>                              <span class="c">빈 자리에 한 벌</span></pre>
-  <p><code>server</code> 와 <code>ai</code> 는 옆 저장소의 <b>지금 작업 트리</b>를 그 자리에서 굽습니다.
-     첫 빌드는 gradle·uv 때문에 몇 분 걸리고 두 번째부터 캐시를 탑니다.</p>
-  <p>특정 버전을 보려면 ref 를 줍니다 — <code>#210</code>(PR) · <code>dev</code>(브랜치) ·
-     40자 SHA · <code>local</code>(작업 트리).</p>
-  <pre class="sh"><span class="p">./lab up 1</span> server=#210 ai=dev   <span class="c">SHA 로 고정하고 ECR 이미지를 씁니다 — 빌드를 건너뜁니다</span></pre>
+  <h1>heymoa-lab</h1>
+  <h2>표준 흐름</h2>
+  <pre class="sh"><span class="p">./lab up 1</span> server=&lt;40자 SHA&gt; ai=&lt;40자 SHA&gt; web=&lt;40자 SHA&gt; --origin public
+<span class="p">qa/seed.sh 1</span>
+<span class="p">qa/run.sh 1 smoke</span>          <span class="c">조합 목록: qa/run.sh --list</span></pre>
+  <div class="scroll"><table>
+    <tr><th>항목</th><th>값</th></tr>
+    <tr><td class="n">ref</td><td>40자 SHA. 박스는 server·ai 를 fetch 못 함 — 브랜치 이름이면 <code>lab up</code> 이 멈춤</td></tr>
+    <tr><td class="n">업체</td><td>기본 진짜(요금 발생). 가짜는 <code>--fake pyannote,soniox,llm</code> 중 지목한 것만</td></tr>
+    <tr><td class="n">주소</td><td><code>--origin public</code> → <code>https://env-00N.realillust.com</code> · <code>--origin local</code> → localhost 포트</td></tr>
+    <tr><td class="n">web</td><td>기본으로 뜸. 끄기 <code>--no-web</code></td></tr>
+  </table></div>
 </section>
 
 <section id="cmds">
   <h2>명령</h2>
   <div class="scroll"><table class="cmds">
-    <tr><td>up [N] [ref…]</td><td>띄웁니다. N 을 빼면 빈 자리를 고릅니다</td></tr>
-    <tr><td>ls</td><td>뭐가 떠 있나</td></tr>
-    <tr><td>ports N</td><td>이 환경의 주소들</td></tr>
-    <tr><td>logs N [서비스]</td><td>tail</td></tr>
-    <tr><td>doctor N</td><td><b>왜 안 되나</b> — 로그만으론 안 보이는 것들</td></tr>
-    <tr><td>safety N</td><td><b>운영을 안 건드리나</b> — 돌고 있는 컨테이너에 직접 묻습니다</td></tr>
-    <tr><td>set / unset / show N</td><td>노브. 바꾼 뒤 <code>restart</code></td></tr>
-    <tr><td>restart N [서비스]</td><td>안 내리고 다시</td></tr>
-    <tr><td>reset N</td><td>데이터만 비웁니다 — 마이그레이션 기록은 남깁니다
-      (DB 가 <b>둘</b>입니다 · <code>heymoa</code>·<code>heymoa_ai</code>)</td></tr>
-    <tr><td>audit [N줄]</td><td><b>누가 언제 무엇을</b> — 실패한 것에 표시가 붙습니다.
-      2 MiB 에서 한 세대 회전합니다</td></tr>
-    <tr><td>sh N [서비스]</td><td>컨테이너 안으로</td></tr>
-    <tr><td>save N 이름 / sets</td><td>노브 묶음을 이름으로</td></tr>
-    <tr><td>down N | all</td><td>내립니다. <b>볼륨까지</b></td></tr>
-    <tr><td>proxy up/sync/down</td><td>앞단 — 공개 주소가 필요할 때만</td></tr>
+    <tr><td>up [N] [ref…]</td><td>띄우기. N 생략 시 빈 자리</td></tr>
+    <tr><td>ls</td><td>떠 있는 env</td></tr>
+    <tr><td>ports N</td><td>env 주소</td></tr>
+    <tr><td>doctor N</td><td>안 뜨는 원인 · 지금 램</td></tr>
+    <tr><td>knobs N</td><td>적은 노브가 컨테이너까지 닿았나</td></tr>
+    <tr><td>safety N</td><td>안전장치 점검 — 도는 컨테이너에 직접</td></tr>
+    <tr><td>set / unset / show N</td><td>노브. 반영은 <code>restart</code></td></tr>
+    <tr><td>restart N [서비스]</td><td>안 내리고 다시. 새 배포(<code>dep_</code>)</td></tr>
+    <tr><td>reset N</td><td>데이터만 비움. 새 데이터 세대(<code>data_</code>)</td></tr>
+    <tr><td>deploys [N]</td><td>배포 이력 — 컨테이너에서 읽은 SHA · 실패 사유</td></tr>
+    <tr><td>db runs | show &lt;id&gt;</td><td>관제 DB 조회</td></tr>
+    <tr><td>audit [N줄]</td><td>누가 언제 무엇을</td></tr>
+    <tr><td>logs · sh N [서비스]</td><td>로그 tail · 컨테이너 셸</td></tr>
+    <tr><td>save N 이름 / sets</td><td>노브 묶음</td></tr>
+    <tr><td>config · isolate</td><td>배포 설정 목록 · env 격리 확인</td></tr>
+    <tr><td>down N | all</td><td>내리기. 볼륨까지 지움</td></tr>
+    <tr><td>proxy up/sync/down</td><td>앞단(Caddy + cloudflared)</td></tr>
+  </table></div>
+  <p class="dim">정본 <code>lab help</code></p>
+</section>
+
+<section id="map">
+  <h2>정본</h2>
+  <div class="scroll"><table>
+    <tr><th>무엇</th><th>파일</th></tr>
+    <tr><td class="n">운영 원칙</td><td><code>CLAUDE.md</code></td></tr>
+    <tr><td class="n">구조 · 식별자 · 함정</td><td><code>AGENTS.md</code></td></tr>
+    <tr><td class="n">띄우기 · 노브 · 진짜/가짜</td><td><code>README.md</code></td></tr>
+    <tr><td class="n">붙여 넣을 명령 · 사고 순서</td><td><code>RUNBOOK.md</code></td></tr>
+    <tr><td class="n">QA</td><td><code>qa/AGENTS.md</code> · <code>qa/README.md</code></td></tr>
+    <tr><td class="n">관제</td><td><code>platform/AGENTS.md</code></td></tr>
+    <tr><td class="n">결정 (L-NN)</td><td><code>결정사항.md</code></td></tr>
+    <tr><td class="n">포트</td><td><code>lab</code> 의 <code>write_ports</code> · <code>./lab ports N</code></td></tr>
+    <tr><td class="n">메모리 상한</td><td><code>compose.yml</code> 의 <code>mem_limit</code></td></tr>
+    <tr><td class="n">문서 숫자 검사</td><td><code>python3 check-docs.py</code></td></tr>
+  </table></div>
+</section>
+
+<section id="fresh">
+  <h2>새 env 원칙</h2>
+  <pre class="sh"><span class="p">./lab down N</span>          <span class="c">볼륨까지 지움 — 남이 쓰는 env 인지 먼저 확인</span>
+<span class="p">./lab up N</span> …
+<span class="p">qa/seed.sh N</span>
+<span class="p">qa/run.sh N</span> &lt;조합&gt;</pre>
+  <div class="scroll"><table>
+    <tr><th>항목</th><th>규칙</th></tr>
+    <tr><td class="n">볼륨</td><td>E2E 검증에 기존 볼륨 재사용 안 함</td></tr>
+    <tr><td class="n">통과 판정</td><td>증거 확인 — 보낸 질문 문장 · 범위 칩이 실제로 들어갔나</td></tr>
+    <tr><td class="n">범위</td><td>회의 → 전사 → 분석 → 할 일·담당 → 채팅. 개별 요구를 판정으로 늘리지 않음</td></tr>
+    <tr><td class="n">실패 배포</td><td><code>run.sh</code> 가 멈춤. 우회 <code>QA_ALLOW_FAILED_DEPLOY=1</code></td></tr>
+  </table></div>
+</section>
+
+<section id="queue">
+  <h2>대기열 · 잠금</h2>
+  <div class="scroll"><table>
+    <tr><th>항목</th><th>동작</th></tr>
+    <tr><td class="n">넣기</td><td>QA 가 도는 중에도 가능. 관제 「실행」 → 대기열(<code>q_</code>)</td></tr>
+    <tr><td class="n">동시 실행</td><td><code>LAB_QA_MAX</code> — 기본값은 <code>platform/server.mjs</code></td></tr>
+    <tr><td class="n">env 잠금</td><td>env 하나에 실행 하나. <code>qa/runs/.lock-env-00N</code>(flock) — 다른 env 끼리는 동시</td></tr>
+    <tr><td class="n">보존</td><td>대기열은 관제 DB. 관제 재시작 뒤에도 남음</td></tr>
+    <tr><td class="n">취소</td><td>관제 「도는 중 · 대기」 목록. API <code>POST /api/qa/cancel</code></td></tr>
+    <tr><td class="n">실패 배포</td><td>넣기 전에 거절(409)</td></tr>
+    <tr><td class="n">터미널 실행</td><td><code>qa/run.sh</code> 도 관제에 「도는 중」으로 보임</td></tr>
+    <tr><td class="n">관제 재시작</td><td><code>systemctl restart heymoa-lab-ui</code> 는 관제가 띄운 QA 까지 죽임 — QA 없을 때만</td></tr>
+  </table></div>
+</section>
+
+<section id="keep">
+  <h2>보관</h2>
+  <div class="scroll"><table>
+    <tr><th>파일</th><th>S3</th><th>로컬</th></tr>
+    <tr><td class="n">보고서 · 로그 · 캡처 · <code>db.txt</code> 등 작은 것</td><td>항상</td><td>최근 N건</td></tr>
+    <tr><td class="n">영상 · <code>trace.zip</code> · <code>html/</code></td><td>실패 · 끊김만</td><td>실패 · 끊김 + 조합별 최신 통과 영상 1건</td></tr>
+  </table></div>
+  <div class="scroll"><table>
+    <tr><th>항목</th><th>값</th></tr>
+    <tr><td class="n">원본</td><td><code>s3://heymoa-lab-audio/qa/runs/&lt;ID&gt;/</code></td></tr>
+    <tr><td class="n">N</td><td><code>LAB_QA_KEEP</code> — 기본값은 <code>platform/labdb.mjs</code></td></tr>
+    <tr><td class="n">지우는 조건</td><td>파일마다 S3 <code>head-object</code> 크기 일치. 불일치 · 없음은 남김</td></tr>
+    <tr><td class="n">안 지움</td><td>도는 실행 · 하루 안 된 미완 실행 · S3 쪽 전부</td></tr>
+    <tr><td class="n">실행 시점</td><td><code>run.sh</code> 끝 · 관제 하루 한 번</td></tr>
+    <tr><td class="n">손으로</td><td><code>node platform/labdb.mjs qa-prune --dry-run</code></td></tr>
+    <tr><td class="n">흔적</td><td><code>pruned.json</code> · <code>qa_runs.pruned_at</code></td></tr>
+    <tr><td class="n">열람</td><td>로컬에 없는 파일은 실행 상세가 S3 에서 냄</td></tr>
+    <tr><td class="n">바닥 띠 「회수」</td><td>S3 확인 전 추정치</td></tr>
+    <tr><td class="n">로컬 증거 폴더</td><td>두지 않음</td></tr>
+  </table></div>
+  <p class="dim">결정 L-147</p>
+</section>
+
+<section id="detail">
+  <h2>실행 상세</h2>
+  <div class="scroll"><table>
+    <tr><th>탭</th><th>내용</th></tr>
+    <tr><td class="n">요약</td><td>실패 단계 · 에러 · 실패 캡처 → 전사·채팅 판정 한 줄씩 → 단계 표(직전 통과 대비 소요, 「새 실패」)</td></tr>
+    <tr><td class="n">보고서</td><td><code>report.md</code></td></tr>
+    <tr><td class="n">캡처 · 영상</td><td><code>steps/</code> · <code>pw/*/video-{A,B}</code></td></tr>
+    <tr><td class="n">로그 · 파일</td><td>컨테이너 로그 · 실행 폴더 전체</td></tr>
+  </table></div>
+  <div class="scroll"><table>
+    <tr><th>요소</th><th>동작</th></tr>
+    <tr><td class="n">이력 띠</td><td>조합별 최근 끝난 실행. 왼쪽이 오래된 것. 결과가 두 번 이상 뒤집히면 「흔들림」</td></tr>
+    <tr><td class="n">느려짐 표시</td><td>단계 소요가 직전 통과보다 크게 늘면 표시 — 기준은 <code>Qa.tsx</code> 의 <code>Summary</code></td></tr>
+    <tr><td class="n">다시 돌리기</td><td>같은 env · 조합을 대기열로. 확인 창에 지금 배포</td></tr>
+  </table></div>
+  <p class="dim">결정 L-148</p>
+</section>
+
+<section id="checks">
+  <h2>판정</h2>
+  <div class="scroll"><table>
+    <tr><th>이름</th><th>자리</th><th>실패 조건</th></tr>
+    <tr><td class="n">단계</td><td>Playwright <code>expect</code> · DB(<code>check.sh</code>)</td><td>단계 실패</td></tr>
+    <tr><td class="n"><code>transcript</code></td><td><code>transcript_check.py</code> — 원고 대비 실시간 전사</td><td>기준 미달(파일 맨 위 상수)</td></tr>
+    <tr><td class="n"><code>chat-assignee</code></td><td>동선 2 마지막 — 회의 범위 채팅 담당자 질문</td><td>답에 QA 계정 이름 없음</td></tr>
+    <tr><td class="n">업체 판단</td><td>화자 수 · 요약 품질</td><td><code>expect.soft</code> — 멈추지 않고 기록</td></tr>
+  </table></div>
+  <p class="dim">결과 읽는 순서 <code>qa/AGENTS.md</code></p>
+</section>
+
+<section id="ids">
+  <h2>식별자</h2>
+  <div class="scroll"><table>
+    <tr><th>접두</th><th>무엇</th><th>바뀌는 때</th></tr>
+    <tr><td class="n"><code>env-00N</code></td><td>슬롯</td><td>안 바뀜 — 같은 이름 아래 SHA · 설정 · DB 가 바뀜</td></tr>
+    <tr><td class="n"><code>dep_</code></td><td>배포</td><td><code>lab up</code> · <code>lab restart</code> 마다. 컨테이너에서 읽은 SHA · 설정 스냅샷</td></tr>
+    <tr><td class="n"><code>data_</code></td><td>데이터 세대</td><td>postgres 볼륨 생성 · <code>lab reset</code></td></tr>
+    <tr><td class="n"><code>run_</code></td><td>QA 실행</td><td><code>qa/run.sh</code> 한 번. 폴더 이름은 시각. 시작 때의 <code>dep_</code> · <code>data_</code> 에 묶임</td></tr>
+    <tr><td class="n"><code>q_</code></td><td>대기열 항목</td><td>대기열에 넣을 때</td></tr>
+    <tr><td class="n"><code>act_</code></td><td>활동 기록 줄</td><td>관제 조작마다(<code>audit.jsonl</code>)</td></tr>
+  </table></div>
+  <div class="scroll"><table>
+    <tr><th>항목</th><th>값</th></tr>
+    <tr><td class="n">화면 표기</td><td>접두 + 짧은 꼬리. hover 전체 · 클릭 복사 — <code>ui/src/components/Id.tsx</code></td></tr>
+    <tr><td class="n">정본</td><td>관제 DB <code>platform/data/lab.db</code>. 쓰는 길은 <code>platform/labdb.mjs</code> 하나</td></tr>
+    <tr><td class="n">조회</td><td><code>./lab deploys N</code> · <code>./lab db show &lt;id&gt;</code></td></tr>
+    <tr><td class="n">요청 ≠ 실제</td><td>배포 <code>failed</code>, 비0 종료. 그 위에서 QA 안 돔</td></tr>
   </table></div>
 </section>
 
 <section id="shape">
   <h2>한 벌의 구성</h2>
   <div class="flow">
-    <!-- 🔴 숫자는 **정점**(memory.peak)입니다. 예전엔 `docker stats` 의 지금 쓰는 양이라
-         한 벌이 1,344 로 적혀 있었는데, 컨테이너는 정점에서 죽습니다 (결정사항 L-84·L-92).
-         그리고 fake-soniox 가 생긴 뒤로도 이 목록에 **한 번도 안 올라와 있었습니다**. -->
-    <div class="flow-row hi"><b>server</b><span>Spring · API·WebSocket · 975 MiB</span></div>
-    <div class="flow-row hi"><b>ai</b><span>FastAPI · LangGraph · 364 MiB</span></div>
-    <div class="flow-row"><b>postgres</b><span>pgvector/pg18 · database 둘(heymoa · heymoa_ai) · 157 MiB</span></div>
-    <div class="flow-row"><b>valkey</b><span>9.1 평문 · 18 MiB</span></div>
-    <div class="flow-row"><b>ministack</b><span>SQS 대신. AWS 87개가 한 통에 · 86 MiB</span></div>
-    <div class="flow-row"><b>fake-model</b><span>LLM 게이트웨이 자리 · 61 MiB</span></div>
-    <div class="flow-row"><b>fake-pyannote</b><span>화자 분리 업체 자리. 제출 본문의 webhook 주소로 되돌아 칩니다 · 60 MiB</span></div>
-    <div class="flow-row"><b>fake-soniox</b><span>실시간 전사 업체 자리. <b>빈 text frame 이 끝</b>입니다 · 58 MiB</span></div>
-    <div class="flow-row"><b>web</b><span>`--web` 일 때만. <b>1,981 MiB</b> — 환경 전체보다 큽니다</span></div>
+    <div class="flow-row"><b>server</b><span>Spring · API · WebSocket</span></div>
+    <div class="flow-row"><b>ai</b><span>FastAPI · LangGraph</span></div>
+    <div class="flow-row"><b>web</b><span><code>pnpm build &amp;&amp; pnpm start</code> · 기본으로 뜸</span></div>
+    <div class="flow-row"><b>postgres</b><span>pgvector/pg18 · database 둘(heymoa · heymoa_ai)</span></div>
+    <div class="flow-row"><b>valkey</b><span>캐시</span></div>
+    <div class="flow-row"><b>ministack</b><span>SQS 대역</span></div>
+    <div class="flow-row"><b>fake-model</b><span>LLM 게이트웨이 대역 · <code>--fake llm</code></span></div>
+    <div class="flow-row"><b>fake-pyannote</b><span>화자 분리 대역 · <code>--fake pyannote</code></span></div>
+    <div class="flow-row"><b>fake-soniox</b><span>실시간 전사 대역 · <code>--fake soniox</code></span></div>
   </div>
-  <p><b>DB 와 캐시도 환경마다 자기 것입니다.</b> 공유하는 상태가 하나도 없어서,
-     한 환경에서 뭘 부수든 옆 환경이 모릅니다. 운영 RDS 는 당연히 안 건드립니다.</p>
+  <p class="dim">메모리 상한 <code>compose.yml</code> · 지금 값 <code>./lab doctor N</code></p>
 </section>
 
 <section id="split">
-  <h2>여러 벌이 안 부딪히는 이유</h2>
+  <h2>env 사이 격리</h2>
   <div class="scroll"><table>
-    <tr><th></th><th></th></tr>
-    <tr><td class="n">프로젝트 이름</td><td><code>compose -p heymoa-env-002</code> 하나로 네트워크·볼륨·컨테이너 이름이 전부 갈립니다</td></tr>
-    <tr><td class="n">포트</td><td><code>env-001</code> → <code>12101..12109</code>, <code>env-002</code> → <code>12201..12209</code></td></tr>
-    <tr><td class="n">상태</td><td>DB·캐시·큐가 환경마다라 섞일 것이 없습니다</td></tr>
-    <tr><td class="n">쿠키</td><td>이름이 환경마다 (<code>access_token_env-001</code>) — <b>포트는 쿠키를 안 가릅니다</b></td></tr>
-    <tr><td class="n">CORS·WS</td><td>옆 환경 출처는 <b>403</b>. 둘이 같은 목록을 씁니다</td></tr>
+    <tr><th>축</th><th>가르는 것</th></tr>
+    <tr><td class="n">프로젝트 이름</td><td><code>compose -p heymoa-env-00N</code> — 네트워크 · 볼륨 · 컨테이너 이름</td></tr>
+    <tr><td class="n">포트</td><td>슬롯 번호로 정해짐. <code>./lab ports N</code></td></tr>
+    <tr><td class="n">DB · 캐시 · 큐</td><td>env 마다 자기 컨테이너. IP 로는 서로 닿음(L-48)</td></tr>
+    <tr><td class="n">쿠키</td><td>local — 이름에 env(<code>access_token_env-001</code>) · public — 서브도메인 + host-only</td></tr>
+    <tr><td class="n">CORS · WS</td><td>옆 env 출처는 403</td></tr>
   </table></div>
 </section>
 
 <section id="outside">
-  <h2>밖으로 나가는 것 — 열여섯</h2>
-  <p>기본값은 <b>밖으로 아무것도 안 나갑니다.</b> 하나씩 켤 수 있고 켜는 비용이 다릅니다.</p>
+  <h2>바깥 의존</h2>
   <div class="scroll"><table>
-    <tr><th></th><th>기본</th><th>진짜로 바꾸려면</th></tr>
-    <tr><td class="n">LLM</td><td><span class="tag alt">fake-model</span></td><td>키만 있으면 됩니다</td></tr>
-    <tr><td class="n">화자 분리</td><td><span class="tag alt">fake-pyannote</span></td><td>터널이 선행조건 — 업체가 되돌려 칩니다</td></tr>
-    <tr><td class="n">SQS</td><td><span class="tag alt">ministack</span></td><td>엔드포인트를 돌려두면 <b>운영 큐에 못 갑니다</b></td></tr>
-    <tr><td class="n">전사 Soniox</td><td><span class="tag off">꺼짐</span></td><td>키. 시간당 $0.12</td></tr>
-    <tr><td class="n">메일 SES</td><td><span class="tag off">로그만</span></td><td>샌드호스트 수신자 등록이 먼저</td></tr>
-    <tr><td class="n">Langfuse</td><td><span class="tag off">꺼짐</span></td><td>켜면 <b>재현성을 잃습니다</b></td></tr>
-    <tr><td class="n">OTel</td><td><span class="tag off">꺼짐</span></td><td>로그·트레이스 따로. <b>메트릭은 금지</b></td></tr>
-    <tr><td class="n">S3</td><td><span class="tag off">없음</span></td><td><b>진짜밖에 길이 없습니다</b> — dev 버킷 + 환경별 폴더</td></tr>
-    <tr><td class="n">OAuth2 셋</td><td><span class="tag off">가짜</span></td><td><b>진짜밖에 길이 없습니다</b> — 와일드카드 불가</td></tr>
-    <tr><td class="n">Linear·GitHub API</td><td><span class="tag">읽기만</span></td><td>🔴 <b>쓰기는 막혀 있습니다</b> — 되돌릴 수 없는 일입니다</td></tr>
-    <tr><td class="n">분석 셋 (GA4·Vercel)</td><td><span class="tag off">자동 꺼짐</span></td><td>할 것 없음 — <code>VERCEL_ENV</code> 로 갈립니다</td></tr>
+    <tr><th>대상</th><th>기본</th><th>바꾸는 법</th></tr>
+    <tr><td class="n">LLM</td><td><span class="tag">진짜</span></td><td><code>--fake llm</code></td></tr>
+    <tr><td class="n">화자 분리</td><td><span class="tag">진짜</span></td><td><code>--fake pyannote</code>. 진짜는 <code>--origin public</code> 필요(webhook)</td></tr>
+    <tr><td class="n">전사 Soniox</td><td><span class="tag">진짜</span></td><td><code>--fake soniox</code></td></tr>
+    <tr><td class="n">S3</td><td><span class="tag">진짜만</span></td><td>대역 없음 — 공용 버킷 + env 접두</td></tr>
+    <tr><td class="n">Google 로그인</td><td><span class="tag">진짜만</span></td><td>QA 는 <code>qa/seed.sh</code> 가 토큰 발급</td></tr>
+    <tr><td class="n">SQS</td><td><span class="tag alt">ministack</span></td><td>—</td></tr>
+    <tr><td class="n">Linear · GitHub OAuth</td><td><span class="tag off">가짜 값</span></td><td>dev 전용 OAuth 앱</td></tr>
+    <tr><td class="n">Linear · GitHub API (ai)</td><td><span class="tag off">쓰기 막힘</span></td><td><code>EXTERNAL_WRITES_ENABLED</code> — 운영 태스크 정의만</td></tr>
+    <tr><td class="n">메일 SES</td><td><span class="tag off">로그만</span></td><td><code>INVITATION_EMAIL_ENABLED=true</code></td></tr>
+    <tr><td class="n">Langfuse</td><td><span class="tag off">꺼짐</span></td><td>키 셋</td></tr>
+    <tr><td class="n">OTel</td><td><span class="tag off">꺼짐</span></td><td>로그 · 트레이스만. 메트릭 금지</td></tr>
+    <tr><td class="n">GA4 · Vercel</td><td><span class="tag off">자동 꺼짐</span></td><td>—</td></tr>
   </table></div>
+  <p class="dim">전수 <code>README.md</code> 「밖으로 나가는 것 전수」</p>
 </section>
 
 <section id="safety">
-  <h2>안전장치 열하나</h2>
-  <pre class="sh"><span class="p">./lab safety 1</span></pre>
-  <p>막은 것은 한 번이고 <b>풀리는 것은 언제든지</b>입니다. 설정 한 줄이면 도로 열리는데
-     열린 것을 알아챌 방법이 없었고, 열려 있을 때 나는 일은 전부 <b>되돌릴 수 없는 것</b>들입니다.</p>
+  <h2>안전장치</h2>
+  <pre class="sh"><span class="p">./lab safety N</span>     <span class="c">파일이 아니라 도는 컨테이너에 묻습니다. 못 읽으면 실패</span></pre>
   <div class="scroll"><table>
-    <tr><th></th><th>무엇이 열리면 무슨 일이 나나</th></tr>
-    <tr><td class="n">SQS 엔드포인트</td><td>운영 큐의 메시지를 받아 소비하고 <b>지웁니다</b></td></tr>
-    <tr><td class="n">AWS 자격</td><td>S3 만이 아니라 SES·Secrets Manager 로도 나갑니다</td></tr>
-    <tr><td class="n">ai 바깥 쓰기</td><td>에이전트가 <b>진짜 Linear 이슈</b>를 만듭니다</td></tr>
-    <tr><td class="n">OTel 환경 라벨</td><td>운영 대시보드·알림에 섞입니다</td></tr>
-    <tr><td class="n">OTel 메트릭</td><td>활성 시리즈 10k 를 넘으면 <b>운영 메트릭까지</b> 조용히 버려집니다</td></tr>
-    <tr><td class="n">쿠키 이름</td><td>환경 둘을 한 브라우저로 열면 세션이 덮입니다</td></tr>
-    <tr><td class="n">IMDS hop limit</td><td>2면 <b>컨테이너가 인스턴스 롤 자격을 받습니다</b></td></tr>
+    <tr><th>항목</th><th>열리면</th></tr>
+    <tr><td class="n">SQS 엔드포인트</td><td>운영 큐 메시지 소비 · 삭제</td></tr>
+    <tr><td class="n">AWS 자격</td><td>S3 · SES · Secrets Manager 로 나감</td></tr>
+    <tr><td class="n">ai 바깥 쓰기</td><td>진짜 Linear · GitHub 이슈 생성</td></tr>
+    <tr><td class="n">관측 라벨 · 메트릭</td><td>운영 대시보드 · 알림 오염, 시리즈 한도 초과 시 운영 메트릭 유실</td></tr>
+    <tr><td class="n">쿠키 env 분리</td><td>한 브라우저에서 env 세션 덮임</td></tr>
+    <tr><td class="n">쿠키 도메인</td><td>랩 쿠키가 운영으로</td></tr>
+    <tr><td class="n"><code>__Host-</code> + Domain</td><td>브라우저가 쿠키 거부 — 로그인 조용히 실패</td></tr>
+    <tr><td class="n">IMDS hop limit</td><td>컨테이너가 인스턴스 롤 자격 획득</td></tr>
+    <tr><td class="n">관제 바인드</td><td>관제가 바깥에 열림</td></tr>
+    <tr><td class="n">web 목</td><td>web 이 MSW 목으로 돌아 server 를 안 부름</td></tr>
+    <tr><td class="n">시크릿 도달</td><td>받은 키가 컨테이너에 안 닿고 기본값으로 돔</td></tr>
   </table></div>
-  <div class="note">
-    <b class="h">설정 파일을 안 읽습니다</b>
-    <p>돌고 있는 <b>컨테이너에 직접</b> 묻습니다 — <code>lab set</code> 한 줄이 덮었을 수 있고,
-       볼 것은 「무엇을 적었나」가 아니라 「지금 무엇이 도는가」입니다.</p>
-    <p>그리고 <b>「못 읽었다」를 「안전하다」로 읽지 않습니다.</b> 첫 판이 기동 중인 ai 를
-       못 읽고 「막혀 있습니다 ✓」라고 답했습니다 — 지금은 실패로 셉니다.</p>
-  </div>
+  <p class="dim">정본 <code>safety.sh</code> 의 번호 주석</p>
 </section>
 
 <section id="traps">
-  <h2>밟았던 것들</h2>
-  <p><code>./lab doctor N</code> 이 이걸 짚습니다. 전부 실제로 밟은 것입니다.</p>
+  <h2>함정</h2>
   <div class="scroll"><table>
-    <tr><th>보이는 증상</th><th>진짜 원인</th></tr>
-    <tr><td>server 가 영원히 unhealthy<br><span class="faint">로그엔 <code>Started ApplicationKt</code></span></td>
-        <td>actuator 를 8081 에 두는 건 <b>dev·prod</b>. local 은 8080</td></tr>
+    <tr><th>증상</th><th>원인</th></tr>
+    <tr><td>server 가 계속 unhealthy<br><span class="faint">로그엔 <code>Started ApplicationKt</code></span></td>
+        <td>actuator 포트 — 8081 은 dev·prod, local 은 8080</td></tr>
     <tr><td>postgres 가 깨끗한 볼륨에서 <code>exit 1</code></td>
-        <td>PG18 의 마운트 자리는 <code>/var/lib/postgresql</code></td></tr>
-    <tr><td>ai 가 계속 <code>Created</code></td><td>server 가 healthy 가 되기를 기다립니다</td></tr>
-    <tr><td>화자 분리가 <em>조용히</em> 안 됨</td><td><code>AUDIO_S3_BUCKET</code> 이 비었습니다</td></tr>
-    <tr><td><code>ps</code> 는 running 인데 계속 처음부터 뜸</td>
-        <td>크래시 루프. <code>RestartCount</code> 가 진실을 말합니다</td></tr>
-    <tr><td>로그가 헬스체크로 가득</td><td>기동용·정상용 주기를 안 가름 — 187줄 중 187줄</td></tr>
+        <td>PG18 마운트 자리 <code>/var/lib/postgresql</code></td></tr>
+    <tr><td>ai 가 계속 <code>Created</code></td><td>server healthy 대기</td></tr>
+    <tr><td>화자 분리가 조용히 안 됨</td><td><code>AUDIO_S3_BUCKET</code> 비어 있음</td></tr>
+    <tr><td><code>ps</code> 는 running, 계속 처음부터 뜸</td><td>크래시 루프 — <code>RestartCount</code></td></tr>
+    <tr><td>노브를 넣었는데 동작이 그대로</td><td><code>restart</code> 안 함 · compose 기본값 우선 — <code>./lab knobs N</code></td></tr>
+    <tr><td><code>web=&lt;SHA&gt;</code> 로 올렸는데 옛 화면</td><td>배포 <code>failed</code> 확인 — <code>./lab deploys N</code></td></tr>
+    <tr><td>채팅 판정 통과인데 질문이 안 들어감</td><td><code>fill()</code> 이 범위 칩까지 지움 — <code>qa/AGENTS.md</code></td></tr>
+    <tr><td><code>logs/web.log</code> 0줄</td><td>정상 — <code>next start</code> 는 요청을 안 찍음</td></tr>
   </table></div>
-</section>
-
-<section id="migrate">
-  <h2>노트북 → 호스트</h2>
-  <p>스크립트는 <b>그대로</b> 돕니다. 바뀌는 것은 노브 여섯과 호스트 쪽 준비 셋입니다.</p>
-
-  <h3>호스트 쪽 (한 번)</h3>
-  <div class="scroll"><table>
-    <tr><th></th><th></th><th>왜</th></tr>
-    <tr><td class="n">인스턴스 크기</td><td><code>t4g.nano</code> → <code>t4g.large</code></td>
-        <td>지금은 0.5 GiB — <b>한 벌도 안 뜹니다</b></td></tr>
-    <tr><td class="n">IMDS hop limit</td><td>2 → <b>1</b></td>
-        <td>2면 <b>컨테이너가 인스턴스 롤 자격을 받습니다</b>. 1이어야 호스트에 롤을 붙여도 안전합니다</td></tr>
-    <tr><td class="n">IAM</td><td><code>heymoa/*/dev</code> 한정 인라인 정책</td>
-        <td>지금 배스천 롤은 <code>AmazonSSMManagedInstanceCore</code> 하나 —
-            <b><code>secrets.sh</code> 를 호스트에서 못 돌립니다</b></td></tr>
-    <tr><td class="n">도커</td><td>engine + compose plugin</td><td>—</td></tr>
-  </table></div>
-  <p class="dim">앞 둘은 <b>돌고 있는 EC2 를 바꾸는 일</b>입니다. 명령은 결정사항 L-29 에 있습니다.</p>
-
-  <h3>노브 (환경마다)</h3>
-  <pre class="sh"><span class="p">LAB_RESTART</span>=unless-stopped   <span class="c">호스트를 껐다 켜면 환경이 따라옵니다. 안 주면 안 돌아옵니다</span>
-<span class="p">LAB_COOKIE_DOMAIN</span>=          <span class="c">🔴 반드시 비웁니다. 안 비우면 랩 쿠키가 운영으로 갑니다</span>
-<span class="p">LAB_DOMAIN</span>=lab.heymoa.app  <span class="c">앞단이 호스트로 환경을 가릅니다</span>
-<span class="p">LAB_ORIGIN</span>=https://env-001.lab.heymoa.app
-                            <span class="c">있으면 web·server 가 같은 출처가 됩니다 — CORS·쿠키·WS 가 한꺼번에 풀립니다</span>
-<span class="p">LAB_SAME_ORIGIN</span>=true       <span class="c">web 이 상대 경로로 부릅니다</span>
-<span class="p">LAB_INSTANCE_ID</span>=i-…        <span class="c">안전검사가 IMDS 를 볼 수 있게</span></pre>
-
-  <h3>바깥에서 들어와야 할 때만</h3>
-  <p><b>대부분 필요 없습니다.</b> 브라우저로 보기만 하면 SSM 포트 포워딩으로 충분합니다.
-     공개가 필요한 것은 둘뿐입니다 — <b>진짜 pyannote webhook</b> 과 <b>Vercel preview</b>.</p>
-  <pre class="sh"><span class="p">./lab proxy up</span>     <span class="c">Caddy + (토큰이 있으면) cloudflared</span>
-<span class="p">./lab proxy sync</span>   <span class="c">환경을 띄우거나 내린 뒤. 무중단 reload</span></pre>
-  <p>진짜 pyannote 를 <b>한 번만</b> 볼 거면 도메인도 계정도 필요 없습니다 —
-     <code>cloudflared tunnel --url http://localhost:12101</code> 이면 됩니다.
-     주소가 매번 바뀌는 건 webhook 이 요청 본문에 들어가니 상관없습니다.</p>
-
-  <h3>잊기 쉬운 것</h3>
-  <div class="scroll"><table>
-    <tr><td class="n">OAuth 리디렉션</td><td>주소가 바뀝니다 — <code>https://env-00N.lab.heymoa.app/v1/auth/oauth2/callback/google</code>
-      를 <b>환경 수만큼</b> 미리 등록합니다. 와일드카드가 안 됩니다</td></tr>
-    <tr><td class="n">시크릿</td><td><code>heymoa/{server,ai}/dev</code> 가 <b>아직 없습니다</b>.
-      <code>./secrets.sh</code> 가 없으면 만드는 명령을 찍고 멈춥니다</td></tr>
-    <tr><td class="n">첫 기동</td><td>gradle·uv 빌드라 몇 분. ref 를 주면 ECR 이미지를 써서 건너뜁니다</td></tr>
-    <tr><td class="n">검사</td><td>옮긴 뒤 <code>./lab doctor N</code> 과 <code>./lab safety N</code> 을 돌립니다 —
-      노브를 하나라도 빠뜨리면 거기서 걸립니다</td></tr>
-  </table></div>
+  <p class="dim">나머지 <code>AGENTS.md</code> 「함정」 · <code>./lab doctor N</code></p>
 </section>
 
 <section id="incident">
-  <h2>운영을 건드렸다면</h2>
-  <p>안전장치가 열하나이지만 <b>열릴 수 있습니다.</b> 열려 있을 때 나는 일은 전부
-     되돌릴 수 없는 것들이라, 순서를 미리 정해 둡니다.</p>
-
-  <div class="note bad">
-    <b class="h">① 먼저 멈춥니다 — 원인을 찾기 전에</b>
-    <p><code>./lab down all</code>. 진단은 그 다음입니다. 돌고 있는 동안은
-       스케줄러가 계속 돌고 큐를 계속 읽습니다.</p>
-  </div>
-
+  <h2>사고 대응</h2>
   <div class="flow">
-    <div class="flow-row hi"><b>② 무엇이 열렸나</b><span><code>./lab safety N</code> — 열하나 중 어느 것이 빨간지 봅니다</span></div>
-    <div class="flow-row"><b>③ 누가 언제</b><span><code>audit.jsonl</code> — 되돌릴 수 없는 일만 남아 있습니다</span></div>
-    <div class="flow-row"><b>④ 무엇이 나갔나</b><span>아래 표 — 열린 항목마다 확인할 곳이 다릅니다</span></div>
-    <div class="flow-row"><b>⑤ 다시 안 나게</b><span>검사에 항목을 더합니다. 고친 것보다 <b>다시 안 나는 것</b>이 중요합니다</span></div>
+    <div class="flow-row"><b>① 멈춤</b><span><code>./lab down all</code> — 진단보다 먼저</span></div>
+    <div class="flow-row"><b>② 무엇이</b><span><code>./lab safety N</code> 의 빨간 항목</span></div>
+    <div class="flow-row"><b>③ 누가 언제</b><span><code>audit.jsonl</code></span></div>
+    <div class="flow-row"><b>④ 무엇이 나감</b><span>항목별 운영 쪽 확인 자리 — <code>RUNBOOK.md</code> E</span></div>
+    <div class="flow-row"><b>⑤ 재발 방지</b><span><code>safety.sh</code> 에 항목 추가</span></div>
   </div>
-
-  <div class="scroll"><table>
-    <tr><th>열린 것</th><th>운영 쪽에서 확인할 곳</th></tr>
-    <tr><td class="n">SQS 엔드포인트</td>
-        <td><code>heymoa-outbound</code> 의 메시지 수와 DLQ. 소비된 것은 <b>안 돌아옵니다</b> —
-            아웃호스트 행의 <code>published_at</code> 으로 무엇이 나갔는지 셉니다</td></tr>
-    <tr><td class="n">AWS 자격</td>
-        <td>CloudTrail 로 그 시각의 호출. S3 는 <code>heymoa-audio</code> 의 객체 변경</td></tr>
-    <tr><td class="n">ai 바깥 쓰기</td>
-        <td>🔴 <b>Linear 이슈와 GitHub 이슈.</b> 되돌릴 수 없습니다 —
-            해당 시각의 생성물을 사람이 지워야 합니다</td></tr>
-    <tr><td class="n">OTel 메트릭</td>
-        <td>Grafana <b>Administration → Usage</b>. 10k 를 넘었으면 그동안의
-            <b>운영 메트릭도 버려졌습니다</b></td></tr>
-    <tr><td class="n">쿠키 도메인</td>
-        <td>운영 세션이 랩 쿠키로 덮였을 수 있습니다. 해당 사용자에게 재로그인</td></tr>
-  </table></div>
-
-  <div class="note">
-    <b class="h">제일 흔한 건 사고가 아니라 「조용히 안 됨」입니다</b>
-    <p><code>AUDIO_S3_BUCKET</code> 이 비어 화자 분리가 안 되는 것, <code>__Host-</code> 에
-       <code>Domain</code> 이 붙어 로그인이 안 되는 것 — 둘 다 <b>오류가 안 납니다.</b>
-       <code>./lab doctor</code> 와 <code>./lab safety</code> 가 그걸 짚습니다.</p>
-  </div>
-</section>
-
-<section id="numbers">
-  <h2>실측</h2>
-  <div class="stat">
-    <div><dt>환경 하나</dt><dd>1,796<small> MiB 정점</small></dd></div>
-    <div><dt>web 하나</dt><dd>1,981<small> MiB</small></dd></div>
-    <div><dt>t4g.large 상시</dt><dd>$60.6<small>/월</small></dd></div>
-    <div><dt>하루 4시간이면</dt><dd>$7.3<small>/월</small></dd></div>
-    <div><dt>Loki 스트림</dt><dd>8<small> / 5,000</small></dd></div>
-    <div><dt>로그 인제스트</dt><dd>308<small> B/s · 한도 5MB/s</small></dd></div>
-  </div>
-  <p class="dim">2026-09-15 · ap-northeast-2 · Linux · 730시간 기준.
-     <b>제일 큰 절약은 크기가 아니라 시간</b>입니다 — 상시의 1/8.</p>
-</section>
-
-<section id="changes">
-  <h2>무엇이 바뀌었나</h2>
-  <div style="margin-left:var(--s2)">
-    <div class="log-entry">
-      <time>2026-09-15</time>
-      <h4>연기 검사와 안전장치</h4>
-      <p><code>lab smoke</code>(조합이 맞물리나) · <code>lab safety</code>(일곱) · <code>lab reset</code> 추가. <i>(<code>smoke</code> 는 2026-09-16 에 걷어냈습니다)</i>
-         관제에 밖에서 찌르는 줄, 크래시 루프 탐지, 재시작 정책 노브.
-         화면을 공용 토큰 체계로 다시 그리고 이 문서 페이지를 냈습니다.</p>
-    </div>
-    <div class="log-entry">
-      <time>2026-09-15</time>
-      <h4>MiniStack 으로 갈아탐 · S3 환경별 폴더</h4>
-      <p>ElasticMQ → MiniStack(87개 서비스, 60 MiB). 아웃호스트 → 큐 → 리스너 왕복 53ms.
-         S3 키에 <code>env-001/</code> 접두어 — 버킷 하나를 환경 여럿이 나눠 씁니다.</p>
-    </div>
-    <div class="log-entry">
-      <time>2026-09-15</time>
-      <h4>ai 의 바깥 쓰기를 막음</h4>
-      <p>ai 가 Linear·GitHub API 를 직접 부릅니다 — 진짜 계정을 연결하면 진짜 이슈를
-         만들고 되돌릴 수 없었습니다. 도구 목 한 곳에서 막았고 <b>기본이 꺼짐</b>입니다.</p>
-    </div>
-    <div class="log-entry">
-      <time>2026-09-14</time>
-      <h4>운영 SQS 를 먹을 수 있었던 구멍</h4>
-      <p>리스너가 <code>matchIfMissing = true</code> 라 로컬에서도 켜지고 큐 이름 기본값이
-         운영 큐였습니다. 엔드포인트를 돌려 막았습니다 — 큐 이름보다 강한 방어입니다.</p>
-    </div>
-    <div class="log-entry">
-      <time>2026-09-14</time>
-      <h4>랩을 세움</h4>
-      <p><code>dev/</code> 와 <code>tf/</code> 를 합쳐 <code><span style="font-weight:600">HeyMoa</span> <span style="font-family:var(--mono);letter-spacing:.18em;color:var(--mark)">LAB</span></code> 으로.
-         compose 프로젝트로 환경을 가르고, 관제 화면과 앞단을 붙였습니다.</p>
-    </div>
-  </div>
-  <p class="faint" style="font-size:var(--t-sm)">
-    절차는 <code>RUNBOOK.md</code> 에 있습니다 — 사고 순서와 옮기는 길을 명령으로.
-    판단의 원본은 <code>결정사항.md</code> 입니다 — 133건, 항목마다
-    [결정 · 왜 · <b>되돌리는 신호</b>] 셋.</p>
 </section>
 </main>
 </div>
 </div>
 
 <script>
-// 읽고 있는 자리를 목차가 따라갑니다. 문서가 길어서 어디쯤인지가 안 보입니다.
 const links = [...document.querySelectorAll(".toc a")];
 const byId = new Map(links.map((a) => [a.getAttribute("href").slice(1), a]));
 const obs = new IntersectionObserver((entries) => {
