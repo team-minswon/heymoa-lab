@@ -123,6 +123,28 @@ test("대표 동선 2 — 분석 이후", async ({ a: page }) => {
     await snap(page, "화자분리");
   });
 
+  await test.step("화자 지정 — 두 화자에 참여자를 붙인다", async () => {
+    // 사람이 하는 순서 그대로: 줄의 「화자 X 화자 지정」을 열고 참여자를 고른다. 기본 범위는 그 화자의 모든 발화다.
+    const panel = page.getByRole("tabpanel", { name: "스크립트" });
+    const unnamed = panel.getByRole("combobox", { name: /^화자 \S+ 화자 지정$/ });
+    const assigned: string[] = [];
+    for (const name of ["QA 에이", "QA 비"]) {
+      if ((await unnamed.count()) === 0) break;
+      const before = await unnamed.count();
+      await unnamed.first().click();
+      await page.getByRole("option", { name: new RegExp(name) }).click();
+      // 개별 지정이 남은 화자면 확인을 묻는다 — 새 노트라 보통 안 뜨지만 뜨면 누른다.
+      const confirm = page.getByRole("button", { name: "모든 발화에 적용" });
+      if (await confirm.isVisible().catch(() => false)) await confirm.click();
+      await expect.poll(() => unnamed.count(), { timeout: 15_000 }).toBeLessThan(before);
+      await expect(panel.getByRole("combobox", { name: `${name} 화자 지정` }).first()).toBeVisible();
+      assigned.push(name);
+    }
+    note("speakers-assigned", { assigned, left: await unnamed.count() });
+    expect.soft(assigned.length, "화자 둘에 참여자를 붙이지 못했습니다").toBe(2);
+    await snap(page, "화자지정");
+  });
+
   // 같은 노트로 다시 돌리면 이미 확정돼 있습니다 — 그땐 수정·검토 완료를 건너뜁니다.
   let reviewed = false;
   await test.step("분석 → 요약 검토 화면", async () => {
