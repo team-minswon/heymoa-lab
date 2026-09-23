@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { LogPane, type Line } from "@/components/LogPane";
 import { Markdown } from "@/components/Markdown";
-import { getQaCombos, getQaRun, qaFile, type Qa, type QaCombo, type QaFile, type QaRun } from "@/lib/api";
+import { getQa, getQaCombos, getQaRun, qaFile, type Qa, type QaCombo, type QaFile, type QaQuery, type QaRun } from "@/lib/api";
 import { identColor } from "@/lib/palette";
 import type { Env } from "@/lib/lab";
 import { cn } from "@/lib/utils";
@@ -41,6 +41,25 @@ function Result({ r }: { r: QaRun }) {
   );
 }
 
+const ALL = "__all";
+/** 기록 거르기 하나. 「전체」는 값 없음입니다. */
+function Filter({ value, onChange, label, items }: {
+  value?: string; onChange: (v: unknown) => void; label: string; items: [string, string][];
+}) {
+  const names = new Map(items);
+  return (
+    <Select value={value ?? ALL} onValueChange={onChange}>
+      <SelectTrigger className="h-7 max-w-[180px] text-[12px]">
+        <SelectValue>{(v: string) => v === ALL ? `${label} 전체` : names.get(v) ?? v}</SelectValue>
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value={ALL}>{label} 전체</SelectItem>
+        {items.map(([v, t]) => <SelectItem key={v} value={v}>{t}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  );
+}
+
 /** 조합 칸. 관제에서 돌린 것은 고른 이름, 터미널에서 돌린 것은 스펙 파일 이름을 냅니다. */
 const comboOf = (r: QaRun) => r.combo ?? (r.specs.map((s) => s.replace(/^tests\/|\.spec\.ts$/g, "")).join(" + ") || "—");
 
@@ -67,6 +86,27 @@ export function QaView({
   React.useEffect(() => { if (!slot && envs[0]) setSlot(envs[0].name); }, [envs, slot]);
 
   const running = qa?.running ?? null;
+
+  // 기록은 여기서 따로 받습니다(거르기·더 보기). App 의 4초 폴링(첫 쪽)이 바뀌면 첫 쪽부터 다시.
+  const [filter, setFilter] = React.useState<QaQuery>({});
+  const [list, setList] = React.useState<Qa | null>(null);
+  const [paging, setPaging] = React.useState(false);
+  const sig = qa ? qa.runs.map((r) => r.id + r.state).join() : "";
+  const fkey = JSON.stringify(filter);
+  React.useEffect(() => {
+    let off = false;
+    getQa(filter).then((r) => { if (!off && r) setList(r); });
+    return () => { off = true; };
+  }, [sig, fkey]);
+  const more = () => {
+    if (!list?.next) return;
+    setPaging(true);
+    getQa({ ...filter, cursor: list.next }).then((r) => {
+      if (r) setList((l) => l && { ...r, runs: [...l.runs, ...r.runs.filter((x) => !l.runs.some((y) => y.id === x.id))] });
+      setPaging(false);
+    });
+  };
+  const pick = (k: keyof QaQuery) => (v: unknown) => setFilter((f) => ({ ...f, [k]: v === ALL ? undefined : String(v) }));
   const [, tick] = React.useReducer((n: number) => n + 1, 0);
   React.useEffect(() => { const t = setInterval(tick, 1000); return () => clearInterval(t); }, []);
 
@@ -131,10 +171,17 @@ export function QaView({
           <section className="flex flex-col gap-2">
             <div className="flex items-baseline gap-2">
               <span className="text-[14px] font-semibold text-ink">기록</span>
-              <span className="num text-[12px] text-faint">{qa?.runs.length ?? 0}건 · 최신순</span>
+              <span className="num text-[12px] text-faint">{list?.runs.length ?? 0}건{list && ` / 전체 ${list.total}`} · 최신순</span>
+              <span className="flex-1" />
+              <Filter value={filter.state} onChange={pick("state")} label="결과"
+                items={[["pass", "통과"], ["fail", "실패"], ["cut", "끊김"], ["running", "도는 중"]]} />
+              <Filter value={filter.combo} onChange={pick("combo")} label="조합"
+                items={(combos ?? []).map((c) => [c.name, c.name])} />
+              <Filter value={filter.actor} onChange={pick("actor")} label="실행자"
+                items={(list?.actors ?? []).map((a) => [a, a])} />
             </div>
-            {!qa ? <p className="text-[13px] text-faint">읽는 중</p> : !qa.runs.length ? (
-              <p className="text-[13px] text-dim">실행 기록 없음</p>
+            {!list ? <p className="text-[13px] text-faint">읽는 중</p> : !list.runs.length ? (
+              <p className="text-[13px] text-dim">{fkey === "{}" ? "실행 기록 없음" : "맞는 실행 없음"}</p>
             ) : (
               <div className="overflow-hidden rounded-panel border border-line bg-panel">
                 <div className="grid grid-cols-[92px_64px_minmax(0,1fr)_minmax(0,1.3fr)_44px] gap-3 border-b border-line-soft px-3.5 py-2">
@@ -142,7 +189,7 @@ export function QaView({
                   <span className="tag">결과</span><span className="tag text-right">소요</span>
                 </div>
                 <div className="divide-y divide-line-soft">
-                  {qa.runs.map((r) => (
+                  {list.runs.map((r) => (
                     <button key={r.id} onClick={() => onOpen(r.id)}
                       className="grid w-full cursor-pointer grid-cols-[92px_64px_minmax(0,1fr)_minmax(0,1.3fr)_44px] items-center gap-3 px-3.5 py-2 text-left transition-colors hover:bg-secondary/50">
                       <span className="num text-[12.5px] text-dim">{when(r.at)}</span>
@@ -158,6 +205,11 @@ export function QaView({
                     </button>
                   ))}
                 </div>
+                {list.next && (
+                  <div className="border-t border-line-soft px-3.5 py-2">
+                    <Button size="sm" variant="outline" disabled={paging} onClick={more}>{paging ? "읽는 중" : "더 보기"}</Button>
+                  </div>
+                )}
               </div>
             )}
           </section>

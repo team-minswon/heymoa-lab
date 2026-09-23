@@ -582,20 +582,40 @@ async function runSummary(id) {
   return out;
 }
 
-async function qaRuns() {
-  const ids = (await readdir(RUNS).catch(() => [])).filter((d) => RUN_ID.test(d)).sort().reverse().slice(0, 200);
+async function qaContext() {
   const byRun = new Map((await auditAll()).filter((r) => r.action === "qa" && r.run).map((r) => [r.run, r]));
-  const live = qaJob && !qaJob.done ? await qaRunId(qaJob) : null;
-  return Promise.all(ids.map(async (id) => {
-    const s = await runSummary(id);
-    const a = byRun.get(id) ?? (id === live ? { actor: qaJob.actor, args: qaJob.args.slice(1) } : null);
-    return {
-      ...s,
-      // 끝을 못 봤으면(exit 없음) 도는 중이거나 도중에 죽은 것입니다. 둘을 가릅니다.
-      state: s.exit !== null ? (s.exit === 0 ? "pass" : "fail") : id === live ? "running" : "cut",
-      actor: a?.actor ?? null, combo: a?.args?.[1] ?? null,
-    };
-  }));
+  return { byRun, live: qaJob && !qaJob.done ? await qaRunId(qaJob) : null };
+}
+
+async function qaRow(id, { byRun, live }) {
+  const s = await runSummary(id);
+  const a = byRun.get(id) ?? (id === live ? { actor: qaJob.actor, args: qaJob.args.slice(1) } : null);
+  return {
+    ...s,
+    // 끝을 못 봤으면(exit 없음) 도는 중이거나 도중에 죽은 것입니다. 둘을 가릅니다.
+    state: s.exit !== null ? (s.exit === 0 ? "pass" : "fail") : id === live ? "running" : "cut",
+    actor: a?.actor ?? null, combo: a?.args?.[1] ?? null,
+  };
+}
+
+const QA_PAGE = 25, QA_PAGE_MAX = 100, QA_STATES = ["pass", "fail", "running", "cut"];
+/** 최신순 한 쪽. `cursor` 는 앞 쪽 마지막 RUN ID 이고 그보다 옛것부터 냅니다.
+ *  거르기는 옛것 쪽으로 하나씩 요약하며 limit+1 개를 찾으면 멈춥니다(끝난 요약은 캐시).
+ *  `combo` 는 관제에서 돌린 것만 압니다 -- 터미널 실행은 조합으로 걸리지 않습니다. */
+async function qaPage({ cursor, limit, state, combo, actor }) {
+  const ids = (await readdir(RUNS).catch(() => [])).filter((d) => RUN_ID.test(d)).sort().reverse();
+  const ctx = await qaContext();
+  const runs = [];
+  for (let i = cursor ? ids.findIndex((id) => id < cursor) : 0; i >= 0 && i < ids.length && runs.length <= limit; i++) {
+    const r = await qaRow(ids[i], ctx);
+    if ((!state || r.state === state) && (!combo || r.combo === combo) && (!actor || r.actor === actor)) runs.push(r);
+  }
+  const more = runs.length > limit;
+  if (more) runs.pop();
+  return {
+    runs, next: more ? runs.at(-1).id : null, total: ids.length,
+    actors: [...new Set([...ctx.byRun.values()].map((r) => r.actor).filter(Boolean))].sort(),
+  };
 }
 
 /** `qa/runs/<id>/` 밑의 파일 목록. Playwright html 보고서(`html/`)는 뺍니다 -- 수백 개입니다. */
@@ -659,7 +679,13 @@ async function qaRoute(req, res, p, actor) {
       ? { jobId: qaJob.id, actor: qaJob.actor, slot: qaJob.slot, combo: qaJob.combo, at: qaJob.at,
           runId: await qaRunId(qaJob) }
       : null;
-    json(res, 200, { running, runs: await qaRuns() });
+    const q = new URL(req.url, "http://lab").searchParams;
+    const cursor = q.get("cursor") || "", state = q.get("state") || "", n = Number(q.get("limit") || QA_PAGE);
+    if (cursor && !RUN_ID.test(cursor)) return json(res, 400, { error: "cursor 는 RUN ID 입니다 (예: 20260923T101911Z)" }), true;
+    if (state && !QA_STATES.includes(state)) return json(res, 400, { error: `state 는 ${QA_STATES.join("·")} 중 하나입니다` }), true;
+    if (!Number.isInteger(n) || n < 1) return json(res, 400, { error: "limit 은 1 이상 정수입니다" }), true;
+    const limit = Math.min(n, QA_PAGE_MAX);
+    json(res, 200, { running, limit, ...await qaPage({ cursor, state, limit, combo: q.get("combo") || "", actor: q.get("actor") || "" }) });
     return true;
   }
   if (p === "/api/qa/combos") {
@@ -701,8 +727,7 @@ async function qaRoute(req, res, p, actor) {
   }
   if ((m = /^\/api\/qa\/run\/(\d{8}T\d{6}Z)$/.exec(p))) {
     if (!existsSync(join(RUNS, m[1]))) return json(res, 404, { error: "그 실행이 없습니다" }), true;
-    const all = await qaRuns();
-    json(res, 200, { ...(all.find((r) => r.id === m[1]) ?? await runSummary(m[1])), files: await runFiles(m[1]) });
+    json(res, 200, { ...await qaRow(m[1], await qaContext()), files: await runFiles(m[1]) });
     return true;
   }
   if ((m = /^\/api\/qa\/file\/(\d{8}T\d{6}Z)\/(.+)$/.exec(p))) {

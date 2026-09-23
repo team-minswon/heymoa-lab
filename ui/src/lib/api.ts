@@ -64,12 +64,15 @@ export type QaRun = {
   actor: string | null; combo: string | null;
 };
 export type QaRunning = { jobId: string; actor: string; slot: number; combo: string; at: number; runId: string | null };
-export type Qa = { running: QaRunning | null; runs: QaRun[] };
+/** 한 쪽(기본 25건, 최신순). `next` 가 있으면 `cursor` 로 넘겨 다음 쪽을 받습니다. `total` 은 거르기 전 전체. */
+export type Qa = { running: QaRunning | null; runs: QaRun[]; next: string | null; total: number; actors: string[] };
+export type QaQuery = { cursor?: string; state?: string; combo?: string; actor?: string };
 export type QaCombo = { name: string; desc: string };
 export type QaFile = { path: string; size: number };
 
-export async function getQa(): Promise<Qa | null> {
-  try { const r = await fetch("/api/qa"); return r.ok ? await r.json() : null; } catch { return null; }
+export async function getQa(q: QaQuery = {}): Promise<Qa | null> {
+  const s = new URLSearchParams(Object.entries(q).filter((e): e is [string, string] => !!e[1])).toString();
+  try { const r = await fetch(`/api/qa${s ? `?${s}` : ""}`); return r.ok ? await r.json() : null; } catch { return null; }
 }
 export async function getQaCombos(): Promise<{ source: "list" | "specs"; combos: QaCombo[] } | null> {
   try { const r = await fetch("/api/qa/combos"); return r.ok ? await r.json() : null; } catch { return null; }
