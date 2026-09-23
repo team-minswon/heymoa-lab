@@ -154,7 +154,7 @@ function EnvDeploy({ env }: { env?: Env }) {
 }
 
 /** 도는 것과 대기열. 관제가 띄운 것·대기 중인 것은 여기서 취소합니다. */
-function Active({ qa, onCancel }: { qa: Qa; onCancel: (id: string, queued: boolean) => void }) {
+function Active({ qa, onCancel, onOpen }: { qa: Qa; onCancel: (id: string, queued: boolean) => void; onOpen: (id: string) => void }) {
   if (!qa.running.length && !qa.queue.length) return null;
   return (
     <section aria-label="도는 중 · 대기" className="flex flex-col">
@@ -171,6 +171,7 @@ function Active({ qa, onCancel }: { qa: Qa; onCancel: (id: string, queued: boole
             <Id id={r.runId ?? r.id} className="text-dim" />
             <span className="num text-faint">{r.actor}{r.source === "cli" && " · 터미널"} · {dur(Date.now() - r.at)}</span>
             <span className="flex-1" />
+            {r.runId && <Button size="xs" variant="ghost" onClick={() => onOpen(r.runId!)}>열기</Button>}
             {r.jobId
               ? <Button size="xs" variant="ghost" onClick={() => onCancel(r.runId ?? r.id, false)}>취소</Button>
               : <span className="text-[11.5px] text-faint">터미널</span>}
@@ -193,30 +194,27 @@ function Active({ qa, onCancel }: { qa: Qa; onCancel: (id: string, queued: boole
 }
 
 export function QaView({
-  envs, qa, lines, jobLabel, onRun, onCancel, onOpen,
+  envs, qa, onRun, onCancel, onOpen,
 }: {
-  envs: Env[]; qa: Qa | null; lines: Line[]; jobLabel: string | null;
+  envs: Env[]; qa: Qa | null;
   onRun: (slot: number, entry: ComboEntry) => void; onCancel: (id: string, queued: boolean) => void; onOpen: (id: string) => void;
 }) {
   const [catalog, setCatalog] = React.useState<ComboEntry[] | null>(null);
   const [slot, setSlot] = React.useState<string>("");
   const [combo, setCombo] = React.useState<string>("");
-  const [preview, setPreview] = React.useState<string | null>(null);
   const running = qa?.running ?? [];
   const busy = running.length + (qa?.queue.length ?? 0) > 0;
   const runSig = running.map((r) => r.id).join();
   // 끝나면 지난 실행 겹침·예상 시간이 바뀝니다.
   React.useEffect(() => {
     getQaCatalog().then((c) => {
-      setCatalog(c?.combos ?? []);
-      if (c?.combos[0]) setCombo((v) => v || c.combos[0].name);
+      // 단계 0개(explore 같은 터미널 도우미)는 관제에서 돌릴 게 없습니다.
+      const combos = (c?.combos ?? []).filter((x) => x.tests.some((t) => t.steps.length));
+      setCatalog(combos);
+      if (combos[0]) setCombo((v) => v || combos[0].name);
     });
   }, [runSig]);
   React.useEffect(() => { if (!slot && envs[0]) setSlot(envs[0].name); }, [envs, slot]);
-
-  const [pane, setPane] = React.useState<"flow" | "log">("flow");
-  const hasLog = running.some((r) => r.jobId);
-  React.useEffect(() => { if (hasLog) setPane("log"); }, [hasLog]);
 
   const [filter, setFilter] = React.useState<QaQuery>({});
   const [page, setPage] = React.useState(1);
@@ -241,7 +239,7 @@ export function QaView({
 
   const env = envs.find((e) => e.name === slot);
   const byName = (n?: string | null) => catalog?.find((c) => c.name === n);
-  const shown = byName(pane === "flow" && preview ? preview : combo);
+  const shown = byName(combo);
   const blocked = env?.deployment?.status === "failed";
   const entry = byName(combo);
 
@@ -277,10 +275,10 @@ export function QaView({
               <p role="alert" className="text-[12.5px] text-bad">배포 실패 · {env?.deployment?.note}</p>
             )}
             {!catalog ? <p className="text-[12.5px] text-faint">…</p>
-              : <ComboCards combos={catalog} value={combo} onChange={(n) => { setCombo(n); setPane("flow"); }} onPreview={setPreview} />}
+              : <ComboCards combos={catalog} value={combo} onChange={setCombo} />}
           </section>
 
-          {qa && <Active qa={qa} onCancel={onCancel} />}
+          {qa && <Active qa={qa} onCancel={onCancel} onOpen={onOpen} />}
 
           <section className="flex flex-col" aria-label="기록">
             <div className="flex flex-wrap items-center gap-2 pb-1.5">
@@ -307,25 +305,12 @@ export function QaView({
         </div>
 
         <section className="flex h-[75vh] min-w-0 flex-col border-t border-line lg:h-auto lg:min-h-0 lg:border-t-0">
-          <div role="tablist" aria-label="오른쪽 칸" className="flex h-10 shrink-0 items-center gap-1 border-b border-line px-3">
-            {([["flow", "흐름"], ["log", "출력"]] as const).map(([k, t]) => (
-              <button key={k} role="tab" aria-selected={pane === k} aria-controls={`qa-pane-${k}`} onClick={() => setPane(k)}
-                className={cn("cursor-pointer rounded-[5px] px-2.5 py-1 text-[12.5px] transition-colors focus-visible:outline-2 focus-visible:outline-[color:var(--lab-accent)]",
-                  pane === k ? "bg-secondary text-ink" : "text-dim hover:text-body")}>
-                {t}{k === "log" && hasLog && <span className="ml-1.5 inline-block size-1.5 rounded-full bg-[color:var(--lab-warn)] align-middle" aria-label="도는 중" />}
-              </button>
-            ))}
-            {pane === "flow" && preview && preview !== combo && <span className="num ml-2 text-[11.5px] text-faint">미리보기</span>}
+          <div className="flex h-10 shrink-0 items-center border-b border-line px-4 md:px-5">
+            <h2 className="text-[13px] font-semibold text-ink">흐름</h2>
           </div>
-          {pane === "flow" ? (
-            <div id="qa-pane-flow" role="tabpanel" className="thin-scroll min-h-0 flex-1 overflow-y-auto px-4 py-3 md:px-5">
-              {shown ? <FlowDiagram entry={shown} /> : null}
-            </div>
-          ) : (
-            <div id="qa-pane-log" role="tabpanel" className="grid min-h-0 flex-1">
-              <LogPane title={jobLabel ?? "출력"} lines={lines} live={hasLog} />
-            </div>
-          )}
+          <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-4 py-3 md:px-5">
+            {shown ? <FlowDiagram entry={shown} /> : null}
+          </div>
         </section>
       </div>
     </div>

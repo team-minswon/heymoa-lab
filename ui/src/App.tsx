@@ -180,14 +180,7 @@ export default function App() {
     fire(`/api/env/${slot}/${a}`, {}, slot, `${env.name} · ${LABEL[a] ?? a}`);
   }
 
-  // QA 화면에 오면 관제가 띄운 도는 QA 하나에 붙습니다(터미널 실행은 jobId 가 없습니다).
   const qaRunning = qa?.running ?? [];
-  const qaJob = qaRunning.find((r) => r.jobId) ?? null;
-  React.useEffect(() => {
-    if (view?.kind !== "qa" || !qaJob?.jobId || watching.current) return;
-    watchJob(qaJob.jobId, qaJob.slot, `QA · env-00${qaJob.slot} · ${qaJob.combo}`);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view?.kind, qaJob?.jobId]);
 
   async function runQa(slot: number, entry: ComboEntry) {
     const env = state.slots.find((e) => e.slot === slot);
@@ -224,7 +217,6 @@ export default function App() {
     if (!go) return;
     const r = await post("/api/qa/run", { slot, combo: entry.name });
     if (isFail(r)) { say(r.title, r.body); return; }
-    if (r.jobId && !watching.current) watchJob(r.jobId, slot, `QA · env-00${slot} · ${entry.name}`);
     load();
   }
 
@@ -266,9 +258,7 @@ export default function App() {
         ) : loading ? (
           <div className="p-6"><div className="h-full animate-pulse rounded-panel border border-line bg-panel" /></div>
         ) : view?.kind === "qa" ? (
-          <QaView envs={state.slots} qa={qa} lines={jobLabel?.startsWith("QA") ? lines : []}
-            jobLabel={jobLabel?.startsWith("QA") ? jobLabel : null}
-            onRun={runQa} onCancel={cancelQa} onOpen={(id) => setView({ kind: "qa-run", id })} />
+          <QaView envs={state.slots} qa={qa} onRun={runQa} onCancel={cancelQa} onOpen={(id) => setView({ kind: "qa-run", id })} />
         ) : view?.kind === "qa-run" ? (
           <QaRunView key={view.id} id={view.id} onBack={() => setView({ kind: "qa" })}
             onIdent={openIdent} onOpen={(id) => setView({ kind: "qa-run", id })}

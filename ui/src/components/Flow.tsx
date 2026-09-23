@@ -194,23 +194,22 @@ export function FlowDiagram({ entry, compact }: { entry: ComboEntry; compact?: b
  * 조합 고르기. 라디오라 화살표 키로 옮겨 다니고, 마우스를 올리거나 키보드로 머물면
  * 그 조합의 흐름을 미리 봅니다(`onPreview`) — 고르기 전에 무엇이 도는지 봅니다.
  */
-export function ComboCards({ combos, value, onChange, onPreview }: {
-  combos: ComboEntry[]; value: string; onChange: (name: string) => void; onPreview: (name: string | null) => void;
+export function ComboCards({ combos, value, onChange }: {
+  combos: ComboEntry[]; value: string; onChange: (name: string) => void;
 }) {
   return (
-    <div role="radiogroup" aria-label="조합" className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-1.5"
-      onMouseLeave={() => onPreview(null)}>
+    <div role="radiogroup" aria-label="조합" className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-1.5">
       {combos.map((c) => {
         const on = c.name === value;
         const steps = c.tests.reduce((n, t) => n + t.steps.length, 0);
         const two = c.tests.some((t) => t.accounts.length > 1);
         return (
-          <label key={c.name} onMouseEnter={() => onPreview(c.name)}
+          <label key={c.name}
             className={cn("flex cursor-pointer flex-col gap-0.5 rounded-[6px] border px-2.5 py-1.5 transition-colors",
               "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[color:var(--lab-accent)]",
               on ? "border-body bg-secondary" : "border-line hover:bg-secondary/50")}>
             <input type="radio" name="qa-combo" value={c.name} checked={on} className="sr-only"
-              onChange={() => onChange(c.name)} onFocus={() => onPreview(c.name)} onBlur={() => onPreview(null)} />
+              onChange={() => onChange(c.name)} />
             <span className="flex items-baseline gap-2">
               <span className={cn("num text-[13.5px] font-semibold", on ? "text-ink" : "text-body")}>{c.name}</span>
             </span>
