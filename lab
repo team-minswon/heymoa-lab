@@ -126,6 +126,11 @@ dc() {   # $1 = slot, 나머지 = compose 인자
   # 🔴 server 만 갈라 놓고 ai 를 빼 뒀다가 **같은 글에서 「아직 안 갈랐습니다」로
   #    남겼습니다**(L-118). 구멍을 알면서 남기는 것이 이 세션에서 세 번째라 같이 답니다.
   ctx_tag() { printf %s "$(basename "$1")" | tr -c 'a-zA-Z0-9_.-' '-'; }
+  # 나무는 셸만이 아니라 슬롯 .env 에서도 읽습니다. 셸에만 있으면 `up` 뒤의 `restart` 가
+  # 기본 태그(heymoa-server:local)로 돌아가 남의 나무를 집습니다. `up` 이 셸 값을 .env 에 적어 둡니다.
+  local ctx
+  ctx="$(knob_value "$n" SERVER_CONTEXT)"; [ -z "$ctx" ] || export SERVER_CONTEXT="$ctx"
+  ctx="$(knob_value "$n" AI_CONTEXT)";     [ -z "$ctx" ] || export AI_CONTEXT="$ctx"
   if [ -n "${SERVER_CONTEXT:-}" ] && [ "${SERVER_CONTEXT}" != "../heymoa-server" ]; then
     export SERVER_IMAGE="${SERVER_IMAGE:-heymoa-server:ctx-$(ctx_tag "$SERVER_CONTEXT")}"
   fi
@@ -445,6 +450,8 @@ cmd_up() {
   fi
 
   ensure_env "$slot" "$from"
+  [ -z "${SERVER_CONTEXT:-}" ] || cmd_set "$slot" "SERVER_CONTEXT=$SERVER_CONTEXT" >/dev/null
+  [ -z "${AI_CONTEXT:-}" ]     || cmd_set "$slot" "AI_CONTEXT=$AI_CONTEXT" >/dev/null
 
   # ── 이 환경이 쓸 주소 ──
   # 구글 OAuth 는 와일드카드를 안 받아서 **주소 모양마다 콘솔에 등록**해야 합니다.
@@ -484,18 +491,20 @@ cmd_up() {
   # ── 버전 고정 ──
   # ref 를 준 것만 ECR 이미지로 갑니다. 안 준 것은 작업 트리를 굽습니다.
   # 위에서 이미 풀었습니다. 여기는 **쓰기만** 합니다.
-  local pinned=0
   # ref 를 하나라도 줬으면 ECR 에서 받습니다 -- 받기 전에 도커를 로그인시킵니다.
   if [ -n "$img_server" ] || [ -n "$img_ai" ]; then ecr_login; fi
+  # `local` 은 지난 고정을 걷어야 합니다. set 구역은 up 을 넘어 살아남아서, 안 걷으면
+  # 옛 ECR 태그 이름으로 작업 트리를 굽습니다.
+  [ "$sha_server" != local ] || cmd_unset "$slot" SERVER_IMAGE LAB_REF_SERVER >/dev/null
+  [ "$sha_ai" != local ]     || cmd_unset "$slot" AI_IMAGE LAB_REF_AI >/dev/null
+  [ "$ref_web" != local ]    || cmd_unset "$slot" WEB_SOURCE LAB_REF_WEB >/dev/null
   if [ -n "$img_server" ]; then
     cmd_set "$slot" "SERVER_IMAGE=$img_server" "LAB_REF_SERVER=$ref_server" >/dev/null
     say "  server  ${c_dim}$ref_server →${c_0} ${sha_server:0:12}"
-    pinned=1
   fi
   if [ -n "$img_ai" ]; then
     cmd_set "$slot" "AI_IMAGE=$img_ai" "LAB_REF_AI=$ref_ai" >/dev/null
     say "  ai      ${c_dim}$ref_ai →${c_0} ${sha_ai:0:12}"
-    pinned=1
   fi
   if [ -n "$sha_web" ]; then
     local sha="$sha_web"
@@ -503,14 +512,16 @@ cmd_up() {
     cmd_set "$slot" "WEB_SOURCE=$wt" "LAB_REF_WEB=$ref_web" >/dev/null
     say "  web     ${c_dim}$ref_web →${c_0} ${sha:0:12}"
   fi
-  # 전부 고정했으면 굽지 않습니다 -- gradle·uv 를 통째로 건너뜁니다.
-  # 🔴 `server=local ai=<sha>` 처럼 섞으면 ref 는 둘 다 있어 굽기를 통째로 건너뛰었고,
-  #    local 쪽 이미지가 없어 「No such image」로 죽었습니다(2026-09-23). `--build` 로 돌리면
-  #    반대로 ECR 태그를 단 쪽까지 로컬 나무로 덮어 굽습니다. **local 인 것만 먼저 굽습니다.**
-  if [ "$pinned" = 1 ] && [ -n "$ref_server" ] && [ -n "$ref_ai" ]; then
+  # 🔴 **ECR 로 고정된 것이 하나라도 있으면 `--build` 를 통째로 걸지 않습니다.** compose 는
+  #    image 이름이 ECR 태그여도 build 가 있으면 로컬 나무를 그 이름으로 덮어 굽습니다.
+  #    `server=local ai=<sha>` 에서 굽기를 통째로 건너뛰어 「No such image」로 죽었고(2026-09-23),
+  #    반대로 한쪽 ref 만 주면 고정한 쪽이 로컬 나무로 덮였습니다. **고정 안 된 것만 먼저 굽습니다.**
+  #    고정 여부는 이번 인자가 아니라 슬롯 .env 로 봅니다 -- 지난 up 의 고정이 남아 있습니다.
+  local envf; envf="$(slot_dir "$slot")/.env"
+  if [ "$build" = --build ] && grep -qE '^(SERVER|AI)_IMAGE=.' "$envf"; then
     build="--no-build"
-    [ "$sha_server" = local ] && { dc "$slot" build server || die "server 를 못 구웠습니다."; }
-    [ "$sha_ai" = local ] && { dc "$slot" build ai || die "ai 를 못 구웠습니다."; }
+    grep -q '^SERVER_IMAGE=.' "$envf" || dc "$slot" build server || die "server 를 못 구웠습니다."
+    grep -q '^AI_IMAGE=.' "$envf"     || dc "$slot" build ai     || die "ai 를 못 구웠습니다."
     # 🔴 **가짜 셋은 레지스트리에 없습니다.** `--no-build` 가 그것들까지 건너뛰어
     #    「No such image: heymoa-lab-fake-model:latest」로 죽었습니다(2026-09-16 호스트).
     #    server·ai 만 건너뛰고 싶었던 건데 compose 는 그 구분을 모릅니다.
@@ -571,7 +582,6 @@ cmd_up() {
   # 공백을 하나로 눌러 둡니다 — 값이 `.env` 한 줄로 갑니다.
   profs="$(printf '%s' "$profs" | tr -s ' ' | sed 's/^ //; s/ $//')"
   cmd_set "$slot" "LAB_PROFILES=$profs" >/dev/null
-  # shellcheck disable=SC2086
   # shellcheck disable=SC2086
   dc "$slot" up -d $build --remove-orphans
 
@@ -941,7 +951,7 @@ cmd_proxy() {
   local sub="${1:-help}"; shift || true
   case "$sub" in
     sync)
-      : "${LAB_DOMAIN:?LAB_DOMAIN 이 필요합니다 (예: LAB_DOMAIN=lab.heymoa.app)}"
+      : "${LAB_DOMAIN:?LAB_DOMAIN 이 필요합니다 (예: LAB_DOMAIN=realillust.com)}"
       # 🔴 **운영 쿠키를 앞단에서 끊습니다 -- heymoa.app 아래일 때만.**
       #    운영이 `Domain=.heymoa.app` 으로 심으면 그 쿠키가 랩 주소에도 붙습니다. 그러면:
       #      ① 유효한 운영 refresh token 이 랩 호스트로 들어오고
@@ -1101,14 +1111,7 @@ cmd_reset() {
 }
 
 
-# ── 연기 검사 ──────────────────────────────────────────────────────────────
-# **이 버전 조합이 실제로 맞물리는가.** 각 저장소의 테스트는 자기 안에서만 초록이라,
-# 두 저장소의 계약이 어긋난 것은 띄워서 한 번 돌려봐야 보입니다 — 2026-09-15 에
-# 손으로 그렇게 찾았고, 손으로 찾은 것은 다시 안 찾아져서 여기 굳혔습니다.
-
-# ── doctor ──────────────────────────────────────────────────────────────────
-# 여기 적힌 것들은 전부 2026-09-14 에 실제로 밟은 것들입니다. 로그만 봐서는
-# 원인이 안 보이는 것들이라 진단을 따로 둡니다.
+# ── audit ───────────────────────────────────────────────────────────────────
 # 사고 났을 때 ③ 「누가 언제 무엇을」. 파이썬 한 줄을 붙여 넣게 두지 않습니다 --
 # 사고 중에 필요한 건 명령 하나입니다.
 cmd_audit() {
@@ -1132,6 +1135,9 @@ for line in sys.stdin:
 '
 }
 
+# ── doctor ──────────────────────────────────────────────────────────────────
+# 여기 적힌 것들은 전부 2026-09-14 에 실제로 밟은 것들입니다. 로그만 봐서는
+# 원인이 안 보이는 것들이라 진단을 따로 둡니다.
 cmd_doctor() {
   local n="${1:?환경 번호}"; valid_slot "$n" || die "환경 번호는 1..$MAX_SLOT"
   local f; f="$(slot_dir "$n")/.env"
@@ -1303,7 +1309,9 @@ heymoa-lab — heymoa 한 벌을 띄웠다 내립니다. 여러 벌이 동시에
                 [--env svc:KEY=VALUE]  (여러 번)
                           띄웁니다. N 을 빼면 빈 자리를 고릅니다
                           REF 는  #210 (PR) · dev (브랜치) · 40자 SHA · local (작업 트리)
-                          ref 를 주면 SHA 로 고정하고 ECR 이미지를 씁니다 — 빌드를 건너뜁니다
+                          ref 를 주면 SHA 로 고정하고 ECR 이미지를 씁니다 — 고정 안 된 것만 굽습니다
+                          박스는 server·ai 저장소를 fetch 못 합니다 — 40자 SHA 로 주세요
+                          다른 나무를 구우려면 SERVER_CONTEXT=경로 ./lab up N (.env 에 남습니다)
   ./lab ls                뭐가 떠 있나
   ./lab ports N           이 환경의 주소들
   ./lab doctor N          왜 안 되나 (로그만으론 안 보이는 것들)
@@ -1313,8 +1321,9 @@ heymoa-lab — heymoa 한 벌을 띄웠다 내립니다. 여러 벌이 동시에
   ./lab set N svc:KEY=VAL 그 저장소에만 주는 자유 환경변수 (svc: server·ai·web)
                           compose 에 이미 박힌 키면 막습니다 — env_file 이 더 약합니다
   ./lab unset N KEY
-  ./lab show N            지금 이 환경의 설정 전부
-  ./lab restart N [서비스] 안 내리고 다시 (기본: server)
+  ./lab show N            이 환경의 .env (적어 둔 것 — 도는 것은 doctor·knobs)
+  ./lab knobs N           적어 둔 노브가 컨테이너 안까지 닿았나
+  ./lab restart N [서비스] 안 내리고 다시 (안 대면 설정이 바뀐 것만, 대면 그것만 강제로)
   ./lab reset N           데이터만 비웁니다 — 안 내리고 시나리오를 다시 돌릴 때
   ./lab audit [N줄]       누가 언제 무엇을 (기본 50줄)
   ./lab config            배포할 때 넣어야 하는 설정 목록 (--write 로 갱신)
@@ -1326,7 +1335,7 @@ heymoa-lab — heymoa 한 벌을 띄웠다 내립니다. 여러 벌이 동시에
 
 앞단 (공개 주소가 필요할 때만)
 
-  LAB_DOMAIN=lab.heymoa.app ./lab proxy sync    떠 있는 환경에 맞춰 다시 씁니다
+  LAB_DOMAIN=realillust.com ./lab proxy sync    떠 있는 환경에 맞춰 다시 씁니다
   ./lab proxy up / down / logs / show
 
 자주 쓰는 노브
@@ -1381,28 +1390,20 @@ case "${1:-help}" in
 esac
 
 case "${1:-help}" in
-  up)     shift; cmd_up "$@" ;;
+  # up·down·restart·reset·set·unset·knobs·proxy 는 위에서 기록을 남기며 끝났습니다.
   ls|list) shift; cmd_ls "$@" ;;
   ports)   shift; cmd_ports "$@" ;;
-  set)    shift; cmd_set "$@" ;;
-  unset)  shift; cmd_unset "$@" ;;
   show)    shift; cmd_show "$@" ;;
-  restart)shift; cmd_restart "$@" ;;
   logs)    shift; cmd_logs "$@" ;;
   sh|shell) shift; cmd_sh "$@" ;;
-  down)   shift; cmd_down "$@" ;;
   doctor)  shift; cmd_doctor "$@" ;;
   audit)   shift; cmd_audit "$@" ;;
-  # 랩은 이제 `dev` 프로필이라 `${VAR}` 를 실제로 풉니다 -- 그래도 ECS 태스크 정의는
-  # 그래서 이건 컨테이너가 아니라 **소스**에 묻습니다 -- 띄우지 않고도 답합니다.
+  # 컨테이너가 아니라 **소스**에 묻습니다 -- 띄우지 않고도 답합니다.
   config)  shift; exec python3 "$HERE/config.py" "$@" ;;
   # 띄우지 않고 봅니다 -- 두 슬롯을 렌더해서 **밖을 가리키면서 같은 값**을 찾습니다.
   isolate) shift; exec python3 "$HERE/isolate.py" "$@" ;;
-  proxy)   shift; cmd_proxy "$@" ;;
-  reset)  shift; cmd_reset "$@" ;;
   safety)  shift; "$HERE/safety.sh" "$@" ;;
   save)    shift; cmd_save "$@" ;;
-  knobs)   shift; cmd_knobs "$@" ;;
   sets)    shift; cmd_sets "$@" ;;
   help|-h|--help) cmd_help ;;
   *) die "모르는 명령: $1  (./lab help)" ;;
