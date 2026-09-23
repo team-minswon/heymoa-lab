@@ -658,6 +658,14 @@ cmd_up() {
   say "${c_dim}로그  ./lab logs $slot server -f${c_0}"
   say "${c_dim}진단  ./lab doctor $slot${c_0}"
   dep_finish_or_die "$slot"
+  prune_ecr_images
+}
+
+# 컨테이너가 쓰지 않는 ECR 이미지를 지웁니다. 배포마다 ~1.3GB 가 쌓여 디스크가 찹니다.
+# -f 없이 지우므로 멈춘 컨테이너가 쓰는 이미지는 도커가 거절하고 남습니다. 다시 필요하면 ECR 에서 받습니다.
+prune_ecr_images() {
+  docker images --format '{{.Repository}}:{{.Tag}}' | grep "^$LAB_REGISTRY/" \
+    | xargs -r docker rmi >/dev/null 2>&1 || true
 }
 
 # ── 앞단 붙였다 떼기 ────────────────────────────────────────────────────────

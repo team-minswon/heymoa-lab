@@ -163,6 +163,7 @@ td code { overflow-wrap: anywhere }
   <div class="scroll"><table>
     <tr><th>항목</th><th>값</th></tr>
     <tr><td class="n">원본</td><td><code>s3://heymoa-lab-audio/qa/runs/&lt;ID&gt;/</code></td></tr>
+    <tr><td class="n">S3 보관 기한</td><td>7일 — 버킷 수명 규칙 <code>expire-7d</code>. 녹음·합본도 같은 버킷이라 같이 만료</td></tr>
     <tr><td class="n">N</td><td><code>LAB_QA_KEEP</code> — 기본값은 <code>platform/labdb.mjs</code></td></tr>
     <tr><td class="n">지우는 조건</td><td>파일마다 S3 <code>head-object</code> 크기 일치. 불일치 · 없음은 남김</td></tr>
     <tr><td class="n">안 지움</td><td>도는 실행 · 하루 안 된 미완 실행 · S3 쪽 전부</td></tr>
