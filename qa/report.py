@@ -102,6 +102,20 @@ if len(sel) > 600:
     w(f"... {len(sel) - 600}줄 더 — logs/ 원본을 보세요")
 w("```\n")
 
+# ── 전사 대조 ─────────────────────────────────────────────────────────────
+tj = run / "transcript.json"
+if tj.exists():
+    for t in json.loads(tj.read_text()):
+        mark = "✅" if t["verdict"] == "pass" else "❌"
+        w(f"## {mark} 전사 대조 — 노트 {t['note']}\n")
+        w(f"들은 줄 {t['heard']}/{t['total']} · 평균 닮음 {t['mean']:.2f} · 화자 {t['voice_label']} · 화자 틀린 줄 {t['misassigned']}/{t['labeled']}")
+        if t["reasons"]:
+            w("\n실패 사유: " + "; ".join(t["reasons"]))
+        w("\n| # | 목소리 | 닮음 | 화자 | 원고 | 전사(정규화) |\n|---|---|---|---|---|---|")
+        for i, r in enumerate(t["lines"], 1):
+            w(f"| {i} | {r['voice']} | {r['ratio']:.2f} | {r['label'] or '-'} | {r['text'][:40]} | {r['match'][:40]} |")
+        w("")
+
 # ── 사람이 할 일 ─────────────────────────────────────────────────────────
 chats = [json.loads(x) for x in (ev.read_text().splitlines() if ev.exists() else []) if '"kind": "chat"' in x or '"kind":"chat"' in x]
 w("## 사람이 할 일\n")

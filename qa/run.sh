@@ -71,6 +71,9 @@ NOTE="$( { [ -n "${QA_NOTE_URL:-}" ] && echo "$QA_NOTE_URL"; grep '"kind":"note"
 ' ' ')"
 : > "$RUN/db.txt"; for n in $NOTE; do echo "######## $n" >> "$RUN/db.txt"; ./check.sh "$N" "$n" >> "$RUN/db.txt" 2>&1; done
 cp audio/lines.txt "$RUN/" 2>/dev/null
+# 실시간 전사를 원고와 대조합니다. 대표 동선 노트가 있을 때만 돌고, 기준을 못 넘으면 이 실행을 실패로 올립니다.
+python3 transcript_check.py "$N" "$RUN" > "$RUN/transcript.txt" 2>&1 || { [ "$CODE" = 0 ] && CODE=1; }
+head -1 "$RUN/transcript.txt"
 sudo chown -R "$(id -u):$(id -g)" "$RUN" 2>/dev/null
 echo "$CODE" > "$RUN/exit"
 python3 report.py "$RUN" "$NOTE" >/dev/null && echo "📄 $RUN/report.md"

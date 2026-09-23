@@ -52,11 +52,13 @@ test("대표 동선 1 — 프로젝트·노트·참여자·녹음", async ({ a: 
     await snap(page, "참여자-수정");
   });
 
-  await test.step("녹음 시작", async () => {
+  // 가짜 마이크는 멈췄다 다시 켜면 wav 를 처음부터 다시 틉니다(2026-09-23 확인 — 앞 7줄만 두 번 전사되고 뒤 6줄은 0번).
+  // 그래서 원고 전체(111.6초)를 한 번에 흘린 뒤에 중지·재개를 봅니다. 재개 뒤 10초는 첫 줄이 다시 들어와도 판정에 무해합니다.
+  await test.step("녹음 시작 — 원고 전체를 한 번 흘린다", async () => {
     await dock(page).getByRole("button", { name: "회의 시작" }).click();
     await expect(topBar(page).getByText("기록 중", { exact: true })).toBeVisible({ timeout: 30_000 });
     await page.getByRole("tab", { name: "스크립트" }).click().catch(() => {});
-    await page.waitForTimeout(60_000);
+    await page.waitForTimeout(115_000);
     await snap(page, "녹음중");
   });
 
@@ -70,7 +72,7 @@ test("대표 동선 1 — 프로젝트·노트·참여자·녹음", async ({ a: 
   await test.step("재개", async () => {
     await dock(page).getByRole("button", { name: "재개" }).click();
     await expect(topBar(page).getByText("기록 중", { exact: true })).toBeVisible({ timeout: 30_000 });
-    await page.waitForTimeout(60_000);
+    await page.waitForTimeout(10_000);
     await snap(page, "재개후");
   });
 
