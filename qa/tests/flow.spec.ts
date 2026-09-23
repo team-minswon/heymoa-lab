@@ -212,21 +212,39 @@ test("대표 동선 2 — 분석 이후", async ({ a: page }) => {
     await page.goto(back);
   });
 
+  const ask = async (q: string) => {
+    const before = await page.getByTestId("assistant-message").count();
+    await page.getByLabel("메시지").fill(q);
+    await page.getByRole("button", { name: "보내기", exact: true }).click();
+    await expect(page.getByTestId("assistant-message")).toHaveCount(before + 1, { timeout: 60_000 });
+    await expect(page.getByRole("button", { name: "보내기", exact: true })).toBeVisible({ timeout: 3 * 60_000 });
+    const a = await page.getByTestId("assistant-message").last().innerText();
+    note("chat", { q, a: a.slice(0, 800) });
+    return a;
+  };
+
   await test.step("에이전트 채팅 — 질의·연속 질의·새 대화", async () => {
     await page.getByRole("tab", { name: "내 에이전트" }).click();
-    const ask = async (q: string) => {
-      const before = await page.getByTestId("assistant-message").count();
-      await page.getByLabel("메시지").fill(q);
-      await page.getByRole("button", { name: "보내기", exact: true }).click();
-      await expect(page.getByTestId("assistant-message")).toHaveCount(before + 1, { timeout: 60_000 });
-      await expect(page.getByRole("button", { name: "보내기", exact: true })).toBeVisible({ timeout: 3 * 60_000 });
-      note("chat", { q, a: (await page.getByTestId("assistant-message").last().innerText()).slice(0, 800) });
-    };
     await ask("방금 끝난 QA 회의에서 정해진 할 일을 담당자와 함께 알려줘");
     await ask("그중 가장 급한 건 뭐야?");
     await snap(page, "채팅-연속질의");
     await page.getByRole("button", { name: "새 대화" }).click();
     await ask("출시 공지 초안은 누가 언제까지 쓰기로 했어?");
     await snap(page, "채팅-새대화");
+  });
+
+  // 화자 지정(QA 에이·QA 비)이 노트 문맥까지 가는가. 할 일 줄의 「담당 QA 비」, 전사 줄의 「QA 에이: …」를 모델이 받으면
+  // 이름으로 답합니다. 못 받으면 「확인되지 않습니다」·「발화자 A」로 답합니다(server #259 · ai #175 전).
+  await test.step("에이전트 채팅 — 담당자를 참여자 이름으로 답하는가", async () => {
+    await expect(page.getByText(/현재 회의 범위/).first()).toBeVisible();
+    await page.getByRole("button", { name: "새 대화" }).click();
+    const q = "누가 무슨 할 일을 맡았어? 담당자 이름으로 알려줘";
+    const a = await ask(q);
+    const names = ["QA 에이", "QA 비"].filter((n) => a.includes(n));
+    const bad = ["확인되지 않", "발화자"].filter((w) => a.includes(w));
+    const verdict = names.length && !bad.length ? "pass" : "fail";
+    note("chat-assignee", { q, a: a.slice(0, 1500), names, bad, verdict });
+    expect.soft(verdict, `채팅 답에 담당자 이름이 없습니다 — 이름 ${names.join(",") || "없음"} · 금지어 ${bad.join(",") || "없음"}`).toBe("pass");
+    await snap(page, "채팅-담당자");
   });
 });

@@ -126,6 +126,12 @@ if tj.exists():
             w(f"| {i} | {r['voice']} | {r['ratio']:.2f} | {r['label'] or '-'} | {r['text'][:40]} | {r['match'][:40]} |")
         w("")
 
+# ── 채팅 담당자 판정 ──────────────────────────────────────────────────────
+for e in (json.loads(x) for x in (ev.read_text().splitlines() if ev.exists() else []) if '"chat-assignee"' in x):
+    w(f"## {'✅' if e['verdict'] == 'pass' else '❌'} 채팅 담당자 판정\n")
+    w(f"이름 {', '.join(e['names']) or '없음'} · 금지어 {', '.join(e['bad']) or '없음'} — 이름이 하나 이상이고 「확인되지 않」·「발화자」가 없으면 통과\n")
+    w(f"- Q. {e['q']}\n- A. {e['a'][:600].replace(chr(10), ' ')}\n")
+
 # ── 사람이 할 일 ─────────────────────────────────────────────────────────
 chats = [json.loads(x) for x in (ev.read_text().splitlines() if ev.exists() else []) if '"kind": "chat"' in x or '"kind":"chat"' in x]
 w("## 사람이 할 일\n")

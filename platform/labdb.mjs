@@ -322,6 +322,12 @@ function qaFinish(db, id, exitCode, dir) {
         note: t.note, heard: t.heard, total: t.total, mean: t.mean, labeled: t.labeled,
         misassigned: t.misassigned, voice_label: t.voice_label, reasons: t.reasons }));
     else if (txt.startsWith("SKIP")) chk.run(id, "transcript", "skip", JSON.stringify({ reason: txt.split("\n")[0].slice(5) }));
+    // 동선이 브라우저에서 내린 판정(events.jsonl 의 verdict 가 있는 줄). 지금은 채팅 담당자 하나입니다.
+    const ev = existsSync(join(dir, "events.jsonl")) ? readFileSync(join(dir, "events.jsonl"), "utf8").split("\n") : [];
+    for (const raw of ev) {
+      let e; try { e = JSON.parse(raw); } catch { continue; }
+      if (e.kind === "chat-assignee") chk.run(id, e.kind, e.verdict, JSON.stringify({ q: e.q, a: e.a, names: e.names, bad: e.bad }));
+    }
     const status = exitCode === null || exitCode >= 128 ? "cut" : exitCode === 0 ? "pass" : "fail";
     db.prepare(`UPDATE qa_runs SET status = ?, exit_code = ?, passed = ?, failed = ?, flaky = ?, skipped = ?, ms = ?, ended_at = ?
         WHERE id = ?`)
