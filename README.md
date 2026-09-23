@@ -358,7 +358,7 @@ aws-init.sh         MiniStack 에 큐를 만듭니다 (DLQ · maxReceiveCount 3)
 fake-soniox/        같은 것, 실시간 전사
 patches/            저장소에 얹을 것의 장부 — 상태는 patches/README.md 가 정본
 qa/                 박스 안 Playwright 회귀 — qa/AGENTS.md
-qa-조사/             QA 에이전트를 붙일 수 있나 — 조사 일곱 편
+창고/창고/qa-조사/             QA 에이전트를 붙일 수 있나 — 조사 일곱 편
 ui/                 관제 화면 소스 (맥에서 구워 platform/dist/ 로)
 창고/                지금 안 쓰는 것 — 조사 12편 · terraform · 디자인 원본 · 옛 관제 화면
 ```
