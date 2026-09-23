@@ -370,7 +370,7 @@ export const qaAbandon = (db, id, note) =>
 export function qaReap(db, alive) {
   let n = 0;
   for (const r of db.prepare("SELECT id, pid FROM qa_runs WHERE status IN ('running','starting')").all())
-    if (!alive(r.pid)) n += db.prepare("UPDATE qa_runs SET status = 'cut', note = coalesce(note, '프로세스가 사라졌습니다'), ended_at = ? WHERE id = ? AND status IN ('running','starting')")
+    if (!alive(r.pid)) n += db.prepare("UPDATE qa_runs SET status = 'cut', note = coalesce(note, '프로세스 없음'), ended_at = ? WHERE id = ? AND status IN ('running','starting')")
       .run(now(), r.id).changes;
   return n;
 }
@@ -581,7 +581,7 @@ function main(argv) {
       if (dep.status === "failed" && process.env.QA_ALLOW_FAILED_DEPLOY !== "1") {
         console.error(`✗ ${envName(slot)} 의 지금 배포가 실패 상태입니다 — ${dep.id}\n  ${dep.note}\n` +
           `  다시 띄우세요(./lab up …). 그래도 돌리려면 QA_ALLOW_FAILED_DEPLOY=1`);
-        if (q) qaAbandon(db, queue, `배포 ${dep.id} 가 실패 상태라 돌지 않았습니다`);
+        if (q) qaAbandon(db, queue, `실패 배포 ${dep.id}`);
         return 4;
       }
       const gen = ensureDataGen(db, slot);

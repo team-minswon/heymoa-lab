@@ -650,8 +650,11 @@ async function qaCatalog() {
     const lastRow = db.prepare(`SELECT * FROM qa_runs WHERE combo = ? AND status IN ('pass','fail') ORDER BY started_at DESC LIMIT 1`).get(c.name);
     const walls = db.prepare(`SELECT (julianday(ended_at) - julianday(started_at)) * 86400000 AS w FROM qa_runs
         WHERE combo = ? AND status IN ('pass','fail') AND ended_at IS NOT NULL ORDER BY started_at DESC LIMIT 5`).all(c.name).map((r) => r.w);
+    const history = db.prepare(`SELECT id, status, started_at, ended_at, flaky FROM qa_runs
+        WHERE combo = ? AND status IN ('pass','fail') ORDER BY started_at DESC LIMIT 12`).all(c.name)
+      .map((r) => ({ id: r.id, state: r.status, flaky: r.flaky ?? 0, wallMs: r.ended_at ? Date.parse(r.ended_at) - Date.parse(r.started_at) : null }));
     out.push({
-      name: c.name, desc: c.desc, specs: c.specs, needsSet: c.needsSet,
+      name: c.name, desc: c.desc, specs: c.specs, needsSet: c.needsSet, history,
       tests: parsed.flatMap((p) => p.tests), post,
       estimateMs: walls.length ? Math.round(median(walls)) : null, samples: walls.length,
       last: lastRow ? {
@@ -740,16 +743,16 @@ async function pumpQueue() {
       if (busy.has(q.slot)) continue;
       const holder = busySlot.get(String(q.slot));
       if (holder && !jobs.get(holder)?.done) continue;
-      if (!existsSync(join(ENVS, `env-${String(q.slot).padStart(3, "0")}`, ".env"))) { qaAbandon(db, q.id, `env-00${q.slot} 가 없습니다`); continue; }
+      if (!existsSync(join(ENVS, `env-${String(q.slot).padStart(3, "0")}`, ".env"))) { qaAbandon(db, q.id, `env-00${q.slot} 없음`); continue; }
       const combo = (await qaCombos()).combos.find((c) => c.name === q.combo);
-      if (!combo) { qaAbandon(db, q.id, `모르는 조합입니다: ${q.combo}`); continue; }
+      if (!combo) { qaAbandon(db, q.id, `조합 없음 · ${q.combo}`); continue; }
       // 셸을 지나지만 **값은 인자로만** 갑니다(`$1`·`$@`). 조합은 위 목록에서 왔습니다.
       const job = runLab(["qa", String(q.slot), combo.name], {
         actor: q.actor ?? "local", slot: q.slot, combo: combo.name, detached: true, cmd: "bash",
         env: { QA_SOURCE: q.source ?? "ui", QA_QUEUE_ID: q.id },
         cmdArgs: ["-c", 'qa/seed.sh "$1" && exec qa/run.sh "$@"', "qa", String(q.slot), ...combo.args],
         onClose: async (j) => {
-          qaAbandon(db, q.id, `run.sh 까지 못 갔습니다 (exit ${j.code ?? "?"}) — 출력의 seed 를 보세요`);
+          qaAbandon(db, q.id, `seed 실패 · exit ${j.code ?? "?"}`);
           qaJobs.delete(j.id);
           setTimeout(pumpQueue, 500);
           return { run: qaRunId(j), queue: q.id, ...(j.cancelledBy ? { cancelledBy: j.cancelledBy } : {}) };
@@ -882,6 +885,18 @@ async function sendS3File(res, id, rel) {
   res.end();
 }
 
+const qaSteps = (id) => db.prepare("SELECT test, idx, title, status, ms, error FROM qa_steps WHERE run_id = ? ORDER BY test, idx").all(id);
+/** 같은 조합에서 이 실행 전의 마지막 통과. 비교(SHA·단계 소요·새 실패)의 기준입니다. */
+function qaBaseline(r) {
+  if (!r.combo) return null;
+  const b = db.prepare(`SELECT r.id, r.started_at, r.ended_at, r.deployment_id, d.act_server, d.act_ai, d.act_web
+      FROM qa_runs r LEFT JOIN deployments d ON d.id = r.deployment_id
+      WHERE r.combo = ? AND r.status = 'pass' AND r.started_at < ? ORDER BY r.started_at DESC LIMIT 1`).get(r.combo, r.started_at);
+  return b && { id: b.id, at: b.started_at, deploymentId: b.deployment_id,
+    wallMs: b.ended_at ? Date.parse(b.ended_at) - Date.parse(b.started_at) : null,
+    sha: { server: b.act_server, ai: b.act_ai, web: b.act_web }, steps: qaSteps(b.id) };
+}
+
 /** `/api/qa*` 를 받습니다. 처리했으면 true, 아니면 undefined (아래 404 로 갑니다). */
 async function qaRoute(req, res, p, actor) {
   let m;
@@ -948,6 +963,8 @@ async function qaRoute(req, res, p, actor) {
       checks: db.prepare("SELECT name, verdict, summary FROM qa_checks WHERE run_id = ?").all(m[1])
         .map((k) => ({ ...k, summary: parseJson(k.summary) })),
       files, s3: `${QA_S3}/${m[1]}/`,
+      steps: qaSteps(m[1]),
+      baseline: qaBaseline(r),
     });
     return true;
   }
