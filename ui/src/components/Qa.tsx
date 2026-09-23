@@ -60,6 +60,33 @@ function Filter({ value, onChange, label, items }: {
   );
 }
 
+/** 1 … 4 5 6 … 12 -- 처음·끝·현재 앞뒤 하나. 하나만 빠지는 틈은 부호 대신 번호로 메웁니다. */
+function pageList(cur: number, n: number): (number | null)[] {
+  const keep = [...new Set([1, cur - 1, cur, cur + 1, n])].filter((p) => p >= 1 && p <= n).sort((a, b) => a - b);
+  const out: (number | null)[] = [];
+  let prev = 0;
+  for (const p of keep) {
+    if (p - prev === 2) out.push(prev + 1);
+    else if (p - prev > 2) out.push(null);
+    out.push(p);
+    prev = p;
+  }
+  return out;
+}
+
+function Pager({ page, pages, onPage }: { page: number; pages: number; onPage: (p: number) => void }) {
+  return (
+    <nav className="flex items-center gap-1" aria-label="쪽">
+      <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => onPage(page - 1)}>이전</Button>
+      {pageList(page, pages).map((p, i) => p === null
+        ? <span key={`gap${i}`} className="px-1.5 text-[12px] text-faint">…</span>
+        : <Button key={p} size="sm" variant={p === page ? "default" : "ghost"} className="num min-w-8"
+            aria-current={p === page ? "page" : undefined} onClick={() => onPage(p)}>{p}</Button>)}
+      <Button size="sm" variant="outline" disabled={page >= pages} onClick={() => onPage(page + 1)}>다음</Button>
+    </nav>
+  );
+}
+
 /** 조합 칸. 관제에서 돌린 것은 고른 이름, 터미널에서 돌린 것은 스펙 파일 이름을 냅니다. */
 const comboOf = (r: QaRun) => r.combo ?? (r.specs.map((s) => s.replace(/^tests\/|\.spec\.ts$/g, "")).join(" + ") || "—");
 
@@ -87,26 +114,26 @@ export function QaView({
 
   const running = qa?.running ?? null;
 
-  // 기록은 여기서 따로 받습니다(거르기·더 보기). App 의 4초 폴링(첫 쪽)이 바뀌면 첫 쪽부터 다시.
+  // 기록은 여기서 따로 받습니다(거르기·쪽). App 의 4초 폴링(첫 쪽)이 바뀌면 지금 쪽을 다시 받습니다.
+  // 새 실행은 1쪽 맨 위로 들어오므로 1쪽에 있을 때만 보이고, 다른 쪽은 한 칸씩 밀립니다.
   const [filter, setFilter] = React.useState<QaQuery>({});
+  const [page, setPage] = React.useState(1);
   const [list, setList] = React.useState<Qa | null>(null);
-  const [paging, setPaging] = React.useState(false);
   const sig = qa ? qa.runs.map((r) => r.id + r.state).join() : "";
   const fkey = JSON.stringify(filter);
   React.useEffect(() => {
     let off = false;
-    getQa(filter).then((r) => { if (!off && r) setList(r); });
-    return () => { off = true; };
-  }, [sig, fkey]);
-  const more = () => {
-    if (!list?.next) return;
-    setPaging(true);
-    getQa({ ...filter, cursor: list.next }).then((r) => {
-      if (r) setList((l) => l && { ...r, runs: [...l.runs, ...r.runs.filter((x) => !l.runs.some((y) => y.id === x.id))] });
-      setPaging(false);
+    getQa({ ...filter, page: String(page) }).then((r) => {
+      if (off || !r) return;
+      setList(r);
+      if (r.page !== page) setPage(r.page);   // 거른 결과가 줄어 쪽이 사라졌으면 서버가 맞춘 쪽으로
     });
+    return () => { off = true; };
+  }, [sig, fkey, page]);
+  const pick = (k: keyof QaQuery) => (v: unknown) => {
+    setFilter((f) => ({ ...f, [k]: v === ALL ? undefined : String(v) }));
+    setPage(1);
   };
-  const pick = (k: keyof QaQuery) => (v: unknown) => setFilter((f) => ({ ...f, [k]: v === ALL ? undefined : String(v) }));
   const [, tick] = React.useReducer((n: number) => n + 1, 0);
   React.useEffect(() => { const t = setInterval(tick, 1000); return () => clearInterval(t); }, []);
 
@@ -171,7 +198,7 @@ export function QaView({
           <section className="flex flex-col gap-2">
             <div className="flex items-baseline gap-2">
               <span className="text-[14px] font-semibold text-ink">기록</span>
-              <span className="num text-[12px] text-faint">{list?.runs.length ?? 0}건{list && ` / 전체 ${list.total}`} · 최신순</span>
+              <span className="num text-[12px] text-faint">{list?.matched ?? 0}건{list && list.matched !== list.total && ` / 전체 ${list.total}`} · 최신순</span>
               <span className="flex-1" />
               <Filter value={filter.state} onChange={pick("state")} label="결과"
                 items={[["pass", "통과"], ["fail", "실패"], ["cut", "끊김"], ["running", "도는 중"]]} />
@@ -205,9 +232,9 @@ export function QaView({
                     </button>
                   ))}
                 </div>
-                {list.next && (
-                  <div className="border-t border-line-soft px-3.5 py-2">
-                    <Button size="sm" variant="outline" disabled={paging} onClick={more}>{paging ? "읽는 중" : "더 보기"}</Button>
+                {list.pages > 1 && (
+                  <div className="flex justify-center border-t border-line-soft px-3.5 py-2">
+                    <Pager page={list.page} pages={list.pages} onPage={setPage} />
                   </div>
                 )}
               </div>

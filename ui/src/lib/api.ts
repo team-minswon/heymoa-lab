@@ -64,9 +64,13 @@ export type QaRun = {
   actor: string | null; combo: string | null;
 };
 export type QaRunning = { jobId: string; actor: string; slot: number; combo: string; at: number; runId: string | null };
-/** 한 쪽(기본 25건, 최신순). `next` 가 있으면 `cursor` 로 넘겨 다음 쪽을 받습니다. `total` 은 거르기 전 전체. */
-export type Qa = { running: QaRunning | null; runs: QaRun[]; next: string | null; total: number; actors: string[] };
-export type QaQuery = { cursor?: string; state?: string; combo?: string; actor?: string };
+/** `page` 쪽(1부터, 기본 25건, 최신순). 범위 밖 page 는 서버가 마지막 쪽으로 맞추고 `page` 에 실제 쪽을 줍니다.
+ *  `matched` 는 거른 뒤, `total` 은 거르기 전 전체. */
+export type Qa = {
+  running: QaRunning | null; runs: QaRun[];
+  page: number; pages: number; limit: number; matched: number; total: number; actors: string[];
+};
+export type QaQuery = { page?: string; state?: string; combo?: string; actor?: string };
 export type QaCombo = { name: string; desc: string };
 export type QaFile = { path: string; size: number };
 

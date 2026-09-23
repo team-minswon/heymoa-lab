@@ -599,21 +599,27 @@ async function qaRow(id, { byRun, live }) {
 }
 
 const QA_PAGE = 25, QA_PAGE_MAX = 100, QA_STATES = ["pass", "fail", "running", "cut"];
-/** 최신순 한 쪽. `cursor` 는 앞 쪽 마지막 RUN ID 이고 그보다 옛것부터 냅니다.
- *  거르기는 옛것 쪽으로 하나씩 요약하며 limit+1 개를 찾으면 멈춥니다(끝난 요약은 캐시).
+/** 최신순 `page` 쪽(1부터). **범위 밖 page 는 마지막 쪽으로 맞춥니다** -- 응답의 `page` 가 실제 쪽입니다.
+ *  거르면 `matched` 를 세려고 전부 요약합니다(끝난 요약은 캐시라 두 번째부터는 Map 조회).
+ *  안 거르면 그 쪽만 요약합니다.
  *  `combo` 는 관제에서 돌린 것만 압니다 -- 터미널 실행은 조합으로 걸리지 않습니다. */
-async function qaPage({ cursor, limit, state, combo, actor }) {
+async function qaPage({ page, limit, state, combo, actor }) {
   const ids = (await readdir(RUNS).catch(() => [])).filter((d) => RUN_ID.test(d)).sort().reverse();
   const ctx = await qaContext();
-  const runs = [];
-  for (let i = cursor ? ids.findIndex((id) => id < cursor) : 0; i >= 0 && i < ids.length && runs.length <= limit; i++) {
-    const r = await qaRow(ids[i], ctx);
-    if ((!state || r.state === state) && (!combo || r.combo === combo) && (!actor || r.actor === actor)) runs.push(r);
+  let rows = ids;
+  if (state || combo || actor) {
+    rows = [];
+    for (const id of ids) {
+      const r = await qaRow(id, ctx);
+      if ((!state || r.state === state) && (!combo || r.combo === combo) && (!actor || r.actor === actor)) rows.push(r);
+    }
   }
-  const more = runs.length > limit;
-  if (more) runs.pop();
+  const pages = Math.max(1, Math.ceil(rows.length / limit));
+  page = Math.min(page, pages);
+  const runs = await Promise.all(rows.slice((page - 1) * limit, page * limit)
+    .map((r) => typeof r === "string" ? qaRow(r, ctx) : r));
   return {
-    runs, next: more ? runs.at(-1).id : null, total: ids.length,
+    runs, page, pages, matched: rows.length, total: ids.length,
     actors: [...new Set([...ctx.byRun.values()].map((r) => r.actor).filter(Boolean))].sort(),
   };
 }
@@ -680,12 +686,12 @@ async function qaRoute(req, res, p, actor) {
           runId: await qaRunId(qaJob) }
       : null;
     const q = new URL(req.url, "http://lab").searchParams;
-    const cursor = q.get("cursor") || "", state = q.get("state") || "", n = Number(q.get("limit") || QA_PAGE);
-    if (cursor && !RUN_ID.test(cursor)) return json(res, 400, { error: "cursor 는 RUN ID 입니다 (예: 20260923T101911Z)" }), true;
+    const state = q.get("state") || "", n = Number(q.get("limit") || QA_PAGE), page = Number(q.get("page") || 1);
+    if (!Number.isInteger(page) || page < 1) return json(res, 400, { error: "page 는 1 이상 정수입니다" }), true;
     if (state && !QA_STATES.includes(state)) return json(res, 400, { error: `state 는 ${QA_STATES.join("·")} 중 하나입니다` }), true;
     if (!Number.isInteger(n) || n < 1) return json(res, 400, { error: "limit 은 1 이상 정수입니다" }), true;
     const limit = Math.min(n, QA_PAGE_MAX);
-    json(res, 200, { running, limit, ...await qaPage({ cursor, state, limit, combo: q.get("combo") || "", actor: q.get("actor") || "" }) });
+    json(res, 200, { running, limit, ...await qaPage({ page, state, limit, combo: q.get("combo") || "", actor: q.get("actor") || "" }) });
     return true;
   }
   if (p === "/api/qa/combos") {
