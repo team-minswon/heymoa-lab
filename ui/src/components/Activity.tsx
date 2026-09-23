@@ -1,11 +1,13 @@
 import * as React from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Id } from "@/components/Id";
 import { identColor } from "@/lib/palette";
 import type { AuditRow } from "@/lib/lab";
 import { cn } from "@/lib/utils";
 
 const PER = 25;
+const COLS = "grid-cols-[auto_minmax(0,1fr)_auto] md:grid-cols-[112px_104px_72px_minmax(0,1fr)_64px]";
 
 /** `2026-09-16T10:14:47.464Z` → `09-16  19:14:47`. 🔴 **시각만 찍으면 어제 것인지 모릅니다** —
  *  랩은 며칠씩 켜 두는 물건이라 「09:47」이 오늘인지 그제인지가 실제로 헷갈렸습니다. */
@@ -31,10 +33,9 @@ export function Activity({ rows, err }: { rows: AuditRow[]; err?: string }) {
   const fails = rows.filter((r) => r.exit !== 0).length;
 
   return (
-    <div className="mx-auto flex w-full max-w-[920px] flex-col gap-5 px-6 py-7">
+    <div className="mx-auto flex w-full max-w-[960px] flex-col gap-3 px-4 py-4 md:px-6">
       <header className="flex flex-wrap items-center gap-3">
-        <h1 className="text-[19px] font-semibold text-ink">기록</h1>
-        <span className="text-[13px] text-dim">관제·터미널에서 한 일</span>
+        <h1 className="text-[17px] font-semibold text-ink">활동</h1>
         <span className="flex-1" />
         <div className="flex rounded-control border border-line p-0.5">
           {([["all", `전체 ${rows.length}`], ["fail", `실패 ${fails}`]] as const).map(([k, label]) => (
@@ -48,19 +49,15 @@ export function Activity({ rows, err }: { rows: AuditRow[]; err?: string }) {
       </header>
 
       {err && (
-        <div className="rounded-block border border-[color:var(--lab-bad)]/35 bg-destructive/10 px-3.5 py-2.5 text-[13px] text-[color:var(--el-error-strong)]">
-          기록 실패 ({err}) — 여기서 한 일이 <span className="num">audit.jsonl</span> 에 안 남습니다.
-        </div>
+        <p role="alert" className="num text-[12.5px] text-bad">audit.jsonl 쓰기 실패 · {err}</p>
       )}
 
       {!slice.length ? (
-        <p className="text-[13.5px] text-dim">
-          {only === "fail" ? "실패 없음" : "기록 없음"}
-        </p>
+        <p className="text-[12.5px] text-faint">없음</p>
       ) : (
-        <div className="overflow-hidden rounded-panel border border-line bg-panel">
-          <div className="grid grid-cols-[58px_80px_88px_minmax(0,1fr)_86px] gap-4 border-b border-line-soft px-4 py-2.5">
-            <span className="tag">날짜</span><span className="tag">시각</span>
+        <div className="border-y border-line">
+          <div className={cn("hidden gap-3 border-b border-line-soft px-3 py-1.5 md:grid", COLS)}>
+            <span className="tag">시각</span><span className="tag">ID</span>
             <span className="tag">환경</span><span className="tag">한 일</span>
             <span className="tag text-right">결과</span>
           </div>
@@ -71,17 +68,17 @@ export function Activity({ rows, err }: { rows: AuditRow[]; err?: string }) {
               const slot = (r.args ?? []).find((a) => /^[1-9]$/.test(a));
               const rest = (r.args ?? []).filter((a) => a !== slot);
               return (
-                <div key={i} className="grid grid-cols-[58px_80px_88px_minmax(0,1fr)_86px] items-baseline gap-4 px-4 py-2.5">
-                  <span className="num text-[12.5px] text-faint">{t.day}</span>
-                  <span className="num text-[12.5px] text-dim">{t.time}</span>
+                <div key={r.id ?? i} className={cn("grid items-baseline gap-x-3 gap-y-0.5 px-3 py-1.5", COLS)}>
+                  <span className="num text-[12px] text-dim"><span className="text-faint">{t.day}</span> {t.time}</span>
+                  <Id id={r.id} className="hidden text-[12px] text-faint md:inline-flex" />
                   <span className="num truncate text-[12.5px]"
                     style={slot ? { color: identColor(`env-00${slot}`) } : undefined}>
                     {slot ? `env-00${slot}` : <span className="text-faint">—</span>}
                   </span>
-                  <span className="num truncate text-[13.5px] text-body">
+                  <span className="num col-span-2 truncate text-[13px] text-body md:col-span-1">
                     {r.action} <span className="text-faint">{rest.join(" ")}</span>
                   </span>
-                  <span className={cn("num text-right text-[12.5px]", r.exit === 0 ? "text-faint" : "text-bad")}>
+                  <span className={cn("num col-start-3 row-start-1 text-right text-[12px] md:col-start-auto md:row-start-auto", r.exit === 0 ? "text-faint" : "text-bad")}>
                     {r.exit === 0 ? "성공" : `실패 ${r.exit}`}
                   </span>
                 </div>
@@ -93,17 +90,15 @@ export function Activity({ rows, err }: { rows: AuditRow[]; err?: string }) {
 
       {pages > 1 && (
         <div className="flex items-center gap-3">
-          <Button size="sm" variant="outline" disabled={p === 0} onClick={() => setPage(p - 1)}>
+          <Button size="sm" variant="ghost" disabled={p === 0} onClick={() => setPage(p - 1)}>
             <ChevronLeft /> 이전
           </Button>
           <span className="num text-[12.5px] text-dim">
             {p * PER + 1}–{Math.min(list.length, (p + 1) * PER)} <span className="text-faint">/ {list.length}</span>
           </span>
-          <Button size="sm" variant="outline" disabled={p >= pages - 1} onClick={() => setPage(p + 1)}>
+          <Button size="sm" variant="ghost" disabled={p >= pages - 1} onClick={() => setPage(p + 1)}>
             다음 <ChevronRight />
           </Button>
-          <span className="flex-1" />
-          <span className="text-[12px] text-faint">최근 200건</span>
         </div>
       )}
     </div>

@@ -19,24 +19,18 @@ export function NewEnvView({
 
   if (slot === null) {
     return (
-      <div className="mx-auto max-w-[760px] px-6 py-6">
-        <h1 className="text-[19px] font-semibold text-ink">빈 자리 없음</h1>
-        <p className="mt-2 text-[13.5px] text-dim">하나 내리고 다시 오세요.</p>
+      <div className="px-5 py-5">
+        <h1 className="text-[15px] font-semibold text-ink">빈 자리 없음</h1>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto flex max-w-[1040px] flex-col gap-6 px-6 py-7">
-      <header>
-        <h1 className="num text-[21px] font-semibold tracking-[.01em] text-ink">env-00{slot}</h1>
-        <p className="mt-2 text-[13.5px] text-dim">
-          <b className="text-ink">오른쪽이 지금 뜰 모양.</b> 고칠 것은 왼쪽에서.
-        </p>
-      </header>
+    <div className="mx-auto flex max-w-[1040px] flex-col gap-5 px-4 py-4 md:px-6 md:py-6">
+      <h1 className="num text-[17px] font-semibold text-ink">env-00{slot} <span className="font-sans text-[13px] font-normal text-faint">새 환경</span></h1>
 
       <NewEnv slot={slot} plan={plan.current} domain={domain} host={host} busy={busy}
-        blocked={otherJob ? `${otherJob} 작업 중 · 2코어라 한 번에 하나씩` : null}
+        blocked={otherJob ? `${otherJob} 작업 중` : null}
         onUp={() => onUp(slot, plan.current)} />
     </div>
   );

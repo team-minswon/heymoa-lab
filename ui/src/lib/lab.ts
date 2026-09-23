@@ -25,7 +25,7 @@ export type Env = {
 export type State = {
   slots: Env[]; sets: string[]; domain: string | null; maxSlot: number; auditErr?: string;
 };
-export type AuditRow = { at: string; actor?: string; action: string; args?: string[]; exit: number };
+export type AuditRow = { id?: string; at: string; actor?: string; action: string; args?: string[]; exit: number };
 
 export type EnvState = "run" | "busy" | "fail" | "idle";
 export const LABEL: Record<EnvState, string> = {

@@ -1,5 +1,5 @@
 import * as React from "react";
-import { CircleCheck, Hammer, CircleAlert, Plus, X, Rocket } from "lucide-react";
+import { CircleCheck, Hammer, CircleAlert, Plus, X } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { getRefs, type Branch, type Refs } from "@/lib/api";
@@ -13,12 +13,9 @@ export type Svc = (typeof SVCS)[number];
 
 /** 밖으로 나가는 셋. **기본은 진짜**이고, 가짜는 실패·지연을 만들어 볼 때 고릅니다. */
 const VENDORS = [
-  { id: "pyannote", 일: "화자 분리", 업체: "pyannote", 값: "회의 시간만큼 과금",
-    가짜: "webhook 을 대신 침 · 실패·지연·시계차를 노브로" },
-  { id: "soniox", 일: "실시간 전사", 업체: "Soniox", 값: "시간당 $0.12",
-    가짜: "정해진 글을 흘려보냄 · 끊김·무응답을 노브로" },
-  { id: "llm", 일: "모델 호출", 업체: "OpenRouter", 값: "토큰만큼 과금",
-    가짜: "게이트웨이를 대신함 · 같은 질문에 같은 답" },
+  { id: "pyannote", 일: "화자 분리", 업체: "pyannote", 값: "회의 시간만큼 과금" },
+  { id: "soniox", 일: "실시간 전사", 업체: "Soniox", 값: "시간당 $0.12" },
+  { id: "llm", 일: "모델 호출", 업체: "OpenRouter", 값: "토큰만큼 과금" },
 ] as const;
 
 export type Plan = {
@@ -37,25 +34,16 @@ export const emptyPlan = (): Plan => ({
   env: { server: {}, ai: {}, web: {} },
 });
 
-const NOTE: Record<string, string> = {
-  server: "코틀린 · 빌드 5~8분",
-  ai: "파이썬 · 빌드 1~2분",
-  web: "이미지 없음 · 언제나 로컬 소스를 빌드",
-};
+const NOTE: Record<string, string> = { server: "빌드 5~8분", ai: "빌드 1~2분", web: "소스 빌드" };
 
 /** `components/ui` 에 input 이 없습니다 — 하나 때문에 primitive 를 늘리지 않습니다. */
 const FIELD = "h-8 rounded-control border border-input bg-sunk px-2.5 font-mono text-[12.5px] " +
   "text-ink placeholder:text-faint focus:outline-none focus:ring-1 focus:ring-[color:var(--ring)]";
 
-function Section({ 제목, 설명, children }: {
-  제목: string; 설명: React.ReactNode; children: React.ReactNode;
-}) {
+function Section({ 제목, children }: { 제목: string; children: React.ReactNode }) {
   return (
-    <section className="flex flex-col gap-3">
-      <div className="flex flex-col gap-0.5">
-        <h2 className="text-[13px] font-semibold tracking-[.02em] text-ink">{제목}</h2>
-        <p className="text-[12px] leading-relaxed text-faint">{설명}</p>
-      </div>
+    <section className="flex flex-col gap-2.5">
+      <h2 className="text-[13px] font-semibold text-ink">{제목}</h2>
       {children}
     </section>
   );
@@ -108,8 +96,8 @@ export function NewEnv({ slot, plan, domain, host, busy, blocked, onUp }: {
   React.useEffect(() => { getRefs().then(setRefs).catch((e) => setErr(String(e))); }, []);
   const touch = (f: () => void) => { f(); redraw(); };
 
-  if (err) return <p className="text-[13.5px] text-bad">브랜치 목록 못 받음 — {err}</p>;
-  if (!refs) return <p className="text-[13.5px] text-dim">브랜치 읽는 중…</p>;
+  if (err) return <p className="num text-[13px] text-bad">브랜치 목록 실패 · {err}</p>;
+  if (!refs) return null;
 
   const find = (svc: string, name: string): Branch | undefined =>
     refs[svc]?.branches.find((b) => b.name === name);
@@ -125,27 +113,26 @@ export function NewEnv({ slot, plan, domain, host, busy, blocked, onUp }: {
   const realOnes = VENDORS.filter((x) => !plan.fake.includes(x.id));
 
   return (
-    <div className="grid grid-cols-1 items-start gap-7 lg:grid-cols-[minmax(0,1fr)_268px]">
-      {/* ═══════════ 왼쪽: 정하는 것 ═══════════ */}
-      <div className="flex flex-col gap-7">
-        <Section 제목="버전" 설명="저장소별로 무엇을 띄울지. ECR 에 이미지가 있으면 빌드 생략.">
+    <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_260px]">
+      <div className="flex flex-col gap-6">
+        <Section 제목="버전">
           <div className="flex flex-col gap-3">
             {SVCS.map((svc) => {
               const list = refs[svc]?.branches ?? [];
               const cur = find(svc, plan.refs[svc]);
               return (
-                <div key={svc} className="grid grid-cols-[52px_minmax(0,1fr)] items-center gap-3">
+                <div key={svc} className="grid grid-cols-[44px_minmax(0,1fr)] items-center gap-3">
                   <span className="tag">{svc}</span>
                   <div className="flex min-w-0 flex-col gap-1">
                     <Select value={plan.refs[svc]}
                       onValueChange={(val) => touch(() => { plan.refs[svc] = String(val); })}>
                       <SelectTrigger className="h-9 w-full font-mono"><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="local">로컬 — 박스에 받아 둔 소스를 그대로 빌드</SelectItem>
+                        <SelectItem value="local">로컬</SelectItem>
                         {(refs[svc]?.past ?? []).length > 0 && (
                           <div className="mt-1 border-t border-line-soft px-2 pt-1.5 pb-0.5
                                           text-[11px] tracking-[.08em] text-faint">
-                            지난 dev · 되돌아가 볼 지점
+                            지난 dev
                           </div>
                         )}
                         {(refs[svc]?.past ?? []).map((q) => (
@@ -183,25 +170,22 @@ export function NewEnv({ slot, plan, domain, host, busy, blocked, onUp }: {
           </div>
         </Section>
 
-        <Section 제목="바깥"
-          설명={<>밖으로 나가는 셋. <b className="text-dim">기본은 진짜</b>, 가짜는 실패·지연을 만들어 볼 때.
-            컨테이너 구성이 달라져서 <b className="text-dim">띄운 뒤에는 못 바꿉니다</b>.</>}>
-          <div className="overflow-hidden rounded-block border border-line">
+        <Section 제목="바깥">
+          <div className="border-y border-line">
             {VENDORS.map((v0, i) => {
               const fake = plan.fake.includes(v0.id);
               return (
                 <div key={v0.id}
-                  className={cn("grid grid-cols-[104px_auto_minmax(0,1fr)] items-center gap-3 px-3.5 py-2.5",
-                    i > 0 && "border-t border-line-soft",
-                    fake ? "bg-[color:var(--lab-accent)]/6" : "bg-panel")}>
+                  className={cn("grid grid-cols-[88px_auto_minmax(0,1fr)] items-center gap-3 px-1 py-1.5",
+                    i > 0 && "border-t border-line-soft")}>
                   <span className="text-[13px] text-ink">{v0.일}</span>
                   <Pair fake={fake}
                     onReal={() => touch(() => { plan.fake = plan.fake.filter((x) => x !== v0.id); })}
                     onFake={() => touch(() => { if (!fake) plan.fake = [...plan.fake, v0.id]; })} />
                   <span className="min-w-0 text-[12px] leading-snug">
                     {fake
-                      ? <span className="text-faint">{v0.가짜}</span>
-                      : <><b className="text-ink">{v0.업체}</b><span className="text-dim"> · {v0.값}</span></>}
+                      ? <span className="text-faint">{v0.업체} 대역</span>
+                      : <><span className="text-body">{v0.업체}</span><span className="text-faint"> · {v0.값}</span></>}
                   </span>
                 </div>
               );
@@ -209,16 +193,13 @@ export function NewEnv({ slot, plan, domain, host, busy, blocked, onUp }: {
           </div>
         </Section>
 
-        <Section 제목="환경변수"
-          설명={<>그 저장소에만 주는 값. <span className="num">application.yml</span> 의 같은 프로퍼티보다
-            <b className="text-dim"> 우선</b>입니다 — server 는 relaxed binding 이라 아무 프로퍼티나
-            (<span className="num">outbox.publish.interval</span> → <span className="num">OUTBOX_PUBLISH_INTERVAL</span>).</>}>
+        <Section 제목="환경변수">
           <div className="flex flex-col gap-2">
             {envRows.length > 0 && (
-              <div className="overflow-hidden rounded-block border border-line">
+              <div className="border-y border-line">
                 {envRows.map(([s, key, val], i) => (
                   <div key={`${s}:${key}`}
-                    className={cn("flex items-center gap-2.5 bg-panel px-3.5 py-2 text-[12.5px]",
+                    className={cn("flex items-center gap-2.5 px-1 py-1.5 text-[12.5px]",
                       i > 0 && "border-t border-line-soft")}>
                     <span className="tag">{s}</span>
                     <span className="num shrink-0 text-ink">{key}</span>
@@ -237,7 +218,7 @@ export function NewEnv({ slot, plan, domain, host, busy, blocked, onUp }: {
                 <SelectContent>{SVCS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
               </Select>
               <input value={k} onChange={(e) => setK(e.target.value.toUpperCase())}
-                placeholder="OUTBOX_PUBLISH_INTERVAL" className={FIELD + " w-[236px]"} />
+                placeholder="OUTBOX_PUBLISH_INTERVAL" className={FIELD + " w-full sm:w-[236px]"} />
               <input value={v} onChange={(e) => setV(e.target.value)}
                 placeholder="PT5S" className={FIELD + " w-[128px]"} />
               <Button size="sm" variant="secondary" disabled={!k.trim() || !v.trim()}
@@ -245,21 +226,11 @@ export function NewEnv({ slot, plan, domain, host, busy, blocked, onUp }: {
                 <Plus className="size-3.5" /> 추가
               </Button>
             </div>
-            {/* 🔴 **거절하는 자리를 미리 말해 둡니다.** 안 적어 두면 띄우기가 실패한 뒤에야
-                압니다 -- 그런데 조용히 버리는 것보다는 실패가 낫습니다. 랩이 예전에 web 에
-                안 읽히는 환경변수 다섯을 넣어 두고 몇 주를 보낸 적이 있습니다. */}
-            <p className="text-[12px] leading-relaxed text-faint">
-              <b className="text-warn">거절되는 이름 둘</b> — compose 가 이미 정하는 키
-              (<span className="num">SPRING_PROFILES_ACTIVE</span> 같은 것),
-              web 이 소스에서 안 읽는 이름 (<span className="num">process.env.KEY</span> 가 있어야 읽습니다).
-              조용히 버리는 대신 <b className="text-dim">띄우기를 실패시킵니다</b>.
-            </p>
           </div>
         </Section>
       </div>
 
-      {/* ═══════════ 오른쪽: 무엇이 뜨나 · 누르는 곳 ═══════════ */}
-      <aside className="flex flex-col gap-3 rounded-panel border border-line bg-panel p-4 lg:sticky lg:top-6">
+      <aside className="flex flex-col gap-3 border-t border-line pt-4 lg:sticky lg:top-6 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6">
         <div className="flex flex-col gap-2">
           <span className="num text-[15px] font-semibold text-ink">env-00{slot}</span>
           <Row 이름="주소" 값={<span className="num text-dim">{domain ? `env-00${slot}.${domain}` : "공인 주소"}</span>} />
@@ -281,38 +252,18 @@ export function NewEnv({ slot, plan, domain, host, busy, blocked, onUp }: {
           {envRows.length > 0 && <Row 이름="환경변수" 값={<span className="num text-dim">{envRows.length}</span>} />}
         </div>
 
-        <div className="h-px bg-line-soft" />
+        <Row 이름="시간" 값={<span className={cn("num", bake.length ? "text-warn" : "text-body")}>
+          {mins}{bake.length ? ` · ${bake.join("·")} 빌드` : ""}</span>} />
+        {unknown.length > 0 && <Row 이름="ECR" 값={<span className="num text-warn">확인 못 함 {unknown.join("·")}</span>} />}
+        {plan.fake.length === 0 && <Row 이름="과금" 값={<span className="text-warn">업체 3 실제 호출</span>} />}
 
-        <div className={cn("rounded-block border px-3 py-2 text-[12.5px] leading-relaxed",
-          bake.length ? "border-[color:var(--lab-warn)]/30 bg-[color:var(--lab-warn)]/8"
-                      : "border-[color:var(--lab-ok)]/30 bg-[color:var(--lab-ok)]/8")}>
-          <b className={cn("font-semibold", bake.length ? "text-warn" : "text-ok")}>대략 {mins}</b>
-          <span className="text-dim">
-            {bake.length ? ` · ${bake.join(" · ")} 빌드` : " · 전부 ECR"}
-          </span>
-          {unknown.length > 0 && <div className="mt-0.5 text-faint">ECR 확인 못 함: {unknown.join(" · ")}</div>}
-        </div>
-
-        {plan.fake.length === 0 && (
-          <p className="text-[12px] leading-relaxed text-warn">
-            업체 셋 전부 실제 호출 · 쓴 만큼 과금됩니다.
-          </p>
-        )}
-
-        {/* 🔵 **버튼이 무엇을 만드는지 이름으로 말합니다.** 「띄웁니다」로만 두면
-            사이드바의 「새 환경」과 겹쳐 **두 번 누르는 느낌**이 납니다 -- 그건 이동이고
-            여기가 실제로 돈과 시간을 쓰는 자리입니다. */}
-        <Button size="lg" className="w-full" onClick={onUp} loading={busy} disabled={tight || !!blocked}>
-          <Rocket /> env-00{slot} 띄우기
+        <Button className="w-full" onClick={onUp} loading={busy} disabled={tight || !!blocked}>
+          env-00{slot} 띄우기
         </Button>
 
-        {blocked && <p className="text-[12px] leading-relaxed text-warn">{blocked}</p>}
+        {blocked && <p className="text-[12px] text-warn">{blocked}</p>}
         {free !== null && (
-          <p className={cn("text-[12px] leading-relaxed", tight ? "text-warn" : "text-faint")}>
-            {tight
-              ? `램 ${fmtSize(free)} 남음 · 한 벌에 ${fmtSize(ENV_MiB)} 필요`
-              : `램 ${fmtSize(free)} 남음 · 한 벌 대략 ${fmtSize(ENV_MiB)}`}
-          </p>
+          <p className={cn("num text-[12px]", tight ? "text-warn" : "text-faint")}>램 {fmtSize(free)} / {fmtSize(ENV_MiB)}</p>
         )}
       </aside>
     </div>

@@ -1,12 +1,15 @@
 import * as React from "react";
-import { ArrowLeft, Download, Play, Square } from "lucide-react";
+import { ArrowLeft, Download, ListPlus, Play, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { LogPane, type Line } from "@/components/LogPane";
 import { Markdown } from "@/components/Markdown";
-import { ComboCards, FlowDiagram, Shas, fmtDur, shortId, when } from "@/components/Flow";
-import { getQa, getQaCatalog, getQaRun, qaFile, type ComboEntry, type Qa, type QaQuery, type QaRun, type QaRunDetail } from "@/lib/api";
+import { ComboCards, FlowDiagram, Shas, when } from "@/components/Flow";
+import { Id } from "@/components/Id";
+import {
+  getIdent, getQa, getQaCatalog, getQaRun, qaFile,
+  type ComboEntry, type Deployment, type Ident, type Qa, type QaQuery, type QaRun, type QaRunDetail,
+} from "@/lib/api";
 import { identColor } from "@/lib/palette";
 import type { Env } from "@/lib/lab";
 import { cn } from "@/lib/utils";
@@ -15,61 +18,37 @@ const kb = (n: number) => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${M
 const envName = (n: number | null) => n === null ? null : `env-${String(n).padStart(3, "0")}`;
 const dur = (ms: number | null) => ms === null ? "—" : `${Math.floor(ms / 60000)}:${String(Math.round(ms / 1000) % 60).padStart(2, "0")}`;
 
-const STATE = {
-  pass: { t: "통과", v: "success" }, fail: { t: "실패", v: "destructive" },
-  running: { t: "도는 중", v: "secondary" }, cut: { t: "끊김", v: "secondary" },
-} as const;
+const STATE: Record<QaRun["state"], { t: string; c: string }> = {
+  pass: { t: "통과", c: "text-ok" }, fail: { t: "실패", c: "text-bad" },
+  running: { t: "도는 중", c: "text-warn" }, starting: { t: "seed", c: "text-warn" },
+  cut: { t: "끊김", c: "text-faint" }, cancelled: { t: "취소", c: "text-faint" },
+};
+const verdict = (v: string | null) => v === "pass" ? "✓" : v === "fail" ? "✗" : null;
 
 function Result({ r }: { r: QaRun }) {
   const s = STATE[r.state];
+  const tr = r.transcript && r.transcript !== "skip" ? r.transcript : null;
   return (
-    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-      <Badge variant={s.v}>{s.t}</Badge>
-      {r.transcript && r.transcript !== "skip" && (
-        <Badge variant={r.transcript === "pass" ? "success" : "destructive"} title="전사 대조 — 원고와 실시간 전사">
-          전사 {r.transcript === "pass" ? "✓" : "✗"}
-        </Badge>
-      )}
-      {r.chat && (
-        <Badge variant={r.chat === "pass" ? "success" : "destructive"} title="채팅 담당자 판정 — 담당자를 참여자 이름으로 답하는가">
-          채팅 {r.chat === "pass" ? "✓" : "✗"}
-        </Badge>
-      )}
+    <span className="num flex min-w-0 flex-wrap items-baseline gap-x-2.5 text-[12px]">
+      <span className={cn("font-sans text-[12.5px] font-medium", s.c)}>{s.t}</span>
       {r.passed !== null && (
-        <span className="num text-[12px] text-dim">
-          {r.passed}<span className="text-faint"> 통과</span>
-          {!!r.failed && <span className="text-bad"> · {r.failed} 실패</span>}
-          {!!r.flaky && <span className="text-warn"> · {r.flaky} 흔들림</span>}
-          {!!r.skipped && <span className="text-faint"> · {r.skipped} 건너뜀</span>}
-        </span>
+        <span className="text-dim">{r.passed}{!!r.failed && <span className="text-bad">/{r.failed}</span>}{!!r.flaky && <span className="text-warn">~{r.flaky}</span>}</span>
       )}
-    </span>
-  );
-}
-
-/** 배포 칸. 배포가 실패 상태였으면 그 위에서 돈 실행이라는 것을 같이 말합니다. */
-function DeployCell({ r }: { r: QaRun }) {
-  return (
-    <span className="flex min-w-0 flex-col">
-      <span className="num truncate text-[12px] text-body" title={r.deploymentId ?? "배포 기록 없음"}>
-        {shortId(r.deploymentId)}
-        {r.depStatus === "failed" && <span className="ml-1.5 text-bad">실패 배포</span>}
-      </span>
-      <Shas sha={r.sha} />
+      {tr && <span className={tr === "pass" ? "text-dim" : "text-bad"}>전사{verdict(tr)}</span>}
+      {r.chat && <span className={r.chat === "pass" ? "text-dim" : "text-bad"}>채팅{verdict(r.chat)}</span>}
     </span>
   );
 }
 
 const ALL = "__all";
-/** 기록 거르기 하나. 「전체」는 값 없음입니다. */
 function Filter({ value, onChange, label, items }: {
   value?: string; onChange: (v: unknown) => void; label: string; items: [string, string][];
 }) {
   const names = new Map(items);
   return (
     <Select value={value ?? ALL} onValueChange={onChange}>
-      <SelectTrigger className="h-7 max-w-[180px] text-[12px]" aria-label={`${label} 거르기`}>
-        <SelectValue>{(v: string) => v === ALL ? `${label} 전체` : names.get(v) ?? v}</SelectValue>
+      <SelectTrigger className="h-7 max-w-[150px] text-[12px]" aria-label={`${label} 거르기`}>
+        <SelectValue>{(v: string) => v === ALL ? label : names.get(v) ?? v}</SelectValue>
       </SelectTrigger>
       <SelectContent>
         <SelectItem value={ALL}>{label} 전체</SelectItem>
@@ -79,7 +58,7 @@ function Filter({ value, onChange, label, items }: {
   );
 }
 
-/** 1 … 4 5 6 … 12 -- 처음·끝·현재 앞뒤 하나. 하나만 빠지는 틈은 부호 대신 번호로 메웁니다. */
+/** 1 … 4 5 6 … 12 — 처음·끝·현재 앞뒤 하나. 하나만 빠지는 틈은 번호로 메웁니다. */
 function pageList(cur: number, n: number): (number | null)[] {
   const keep = [...new Set([1, cur - 1, cur, cur + 1, n])].filter((p) => p >= 1 && p <= n).sort((a, b) => a - b);
   const out: (number | null)[] = [];
@@ -96,28 +75,80 @@ function pageList(cur: number, n: number): (number | null)[] {
 function Pager({ page, pages, onPage }: { page: number; pages: number; onPage: (p: number) => void }) {
   return (
     <nav className="flex items-center gap-1" aria-label="쪽">
-      <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => onPage(page - 1)}>이전</Button>
+      <Button size="sm" variant="ghost" disabled={page <= 1} onClick={() => onPage(page - 1)}>이전</Button>
       {pageList(page, pages).map((p, i) => p === null
         ? <span key={`gap${i}`} className="px-1.5 text-[12px] text-faint">…</span>
-        : <Button key={p} size="sm" variant={p === page ? "default" : "ghost"} className="num min-w-8"
+        : <Button key={p} size="sm" variant={p === page ? "secondary" : "ghost"} className="num min-w-8"
             aria-current={p === page ? "page" : undefined} onClick={() => onPage(p)}>{p}</Button>)}
-      <Button size="sm" variant="outline" disabled={page >= pages} onClick={() => onPage(page + 1)}>다음</Button>
+      <Button size="sm" variant="ghost" disabled={page >= pages} onClick={() => onPage(page + 1)}>다음</Button>
     </nav>
   );
 }
 
-/** 조합 칸. 조합 이름이 없으면(스펙 경로로 돌린 것) 스펙 파일 이름을 냅니다. */
 const comboOf = (r: QaRun) => r.combo ?? (r.specs.map((s) => s.replace(/^tests\/|\.spec\.ts$/g, "")).join(" + ") || "—");
+const EnvName = ({ slot, className }: { slot: number; className?: string }) =>
+  <span className={cn("num", className)} style={{ color: identColor(`env-00${slot}`) }}>{envName(slot)}</span>;
 
-/** 고른 환경의 지금 배포 한 줄. **실패 배포면 실행을 막습니다** — run.sh 도 같은 이유로 멈춥니다. */
+const COLS = "grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[84px_minmax(0,.9fr)_minmax(0,1.2fr)_minmax(0,1fr)_40px]";
+
+/** 기록 한 줄. 줄 전체가 열기이고, 식별자는 따로 누르면 복사입니다. */
+function RunRow({ r, onOpen }: { r: QaRun; onOpen: (id: string) => void }) {
+  return (
+    <div role="link" tabIndex={0} onClick={() => onOpen(r.id)} onKeyDown={(e) => { if (e.key === "Enter") onOpen(r.id); }}
+      aria-label={`${r.id} ${STATE[r.state].t}`}
+      className={cn("grid cursor-pointer items-center gap-x-3 gap-y-0.5 px-3 py-1.5 transition-colors hover:bg-secondary/50 focus-visible:bg-secondary/50 focus-visible:outline-none", COLS)}>
+      <span className="num hidden flex-col text-[12px] md:flex">
+        <span className="whitespace-nowrap text-dim">{when(r.at)}</span>
+        <EnvName slot={r.slot} className="text-[11.5px]" />
+      </span>
+      <span className="flex min-w-0 flex-col">
+        <span className="flex min-w-0 items-baseline gap-2 text-[12.5px]">
+          <Id id={r.id} className="text-body" />
+          <span className="num truncate text-dim" title={r.specs.join(" ")}>{comboOf(r)}</span>
+        </span>
+        <span className="truncate text-[11.5px] text-faint">
+          <EnvName slot={r.slot} className="mr-1.5 md:hidden" />{r.actor ?? "—"}{r.source === "cli" && " · 터미널"}
+        </span>
+      </span>
+      <span className="hidden min-w-0 flex-col md:flex">
+        <span className="flex items-baseline gap-1.5 text-[12px]">
+          <Id id={r.deploymentId} className="text-dim" />
+          {r.depStatus === "failed" && <span className="text-bad">실패 배포</span>}
+        </span>
+        <Shas sha={r.sha} />
+      </span>
+      <span className="col-start-2 row-start-1 flex flex-col items-end gap-0.5 md:col-start-auto md:row-start-auto md:items-start">
+        <Result r={r} />
+        <span className="num text-[11px] text-faint md:hidden">{dur(r.wallMs ?? r.ms)}</span>
+      </span>
+      <span className="num hidden text-right text-[12px] text-faint md:block">{dur(r.wallMs ?? r.ms)}</span>
+    </div>
+  );
+}
+
+function RunTable({ runs, onOpen, footer }: { runs: QaRun[]; onOpen: (id: string) => void; footer?: React.ReactNode }) {
+  return (
+    <div className="border-y border-line">
+      <div className={cn("hidden gap-3 border-b border-line-soft px-3 py-1.5 md:grid", COLS)}>
+        <span className="tag">시작</span><span className="tag">실행 · 조합</span><span className="tag">배포 · SHA</span>
+        <span className="tag">결과</span><span className="tag text-right">소요</span>
+      </div>
+      <div className="divide-y divide-line-soft">
+        {runs.map((r) => <RunRow key={r.id} r={r} onOpen={onOpen} />)}
+      </div>
+      {footer}
+    </div>
+  );
+}
+
 function EnvDeploy({ env }: { env?: Env }) {
   const d = env?.deployment;
   if (!env) return null;
-  if (!d) return <span className="text-[12px] text-faint">배포 기록 없음 — 첫 QA 가 도는 것을 읽어 남깁니다</span>;
+  if (!d) return <span className="num text-[12px] text-faint">—</span>;
   return (
     <span className="flex min-w-0 flex-col gap-0.5">
-      <span className="num flex items-center gap-2 text-[12px]">
-        <span className="text-body" title={d.id}>{shortId(d.id)}</span>
+      <span className="num flex items-baseline gap-2 text-[12px]">
+        <Id id={d.id} className="text-body" />
         <span className={d.status === "failed" ? "text-bad" : "text-faint"}>{d.status === "failed" ? "실패" : d.action} · {when(d.started_at)}</span>
       </span>
       <Shas sha={{ server: d.act_server, ai: d.act_ai, web: d.act_web }} />
@@ -125,39 +156,75 @@ function EnvDeploy({ env }: { env?: Env }) {
   );
 }
 
-/**
- * QA — 왼쪽에서 환경·조합을 고르고 돌리고 기록을 보고, 오른쪽에서 흐름(무엇이 도나)과 출력을 봅니다.
- * 🔴 **돈이 나가는 버튼입니다.** 누르면 흐름·예상 시간·대상 배포를 한 번 더 보여 주고 묻습니다(App 의 runQa).
- */
+/** 도는 것과 대기열. 관제가 띄운 것·대기 중인 것은 여기서 취소합니다. */
+function Active({ qa, onCancel }: { qa: Qa; onCancel: (id: string, queued: boolean) => void }) {
+  if (!qa.running.length && !qa.queue.length) return null;
+  return (
+    <section aria-label="도는 중 · 대기" className="flex flex-col">
+      <div className="flex items-baseline gap-2 pb-1.5">
+        <h2 className="text-[13px] font-semibold text-ink">도는 중</h2>
+        <span className="num text-[12px] text-faint">{qa.running.length}/{qa.max}{qa.queue.length ? ` · 대기 ${qa.queue.length}` : ""}</span>
+      </div>
+      <ul className="divide-y divide-line-soft border-y border-line">
+        {qa.running.map((r) => (
+          <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-1.5 text-[12.5px]">
+            <span className="w-12 text-warn">{r.state === "starting" ? "seed" : "도는 중"}</span>
+            <EnvName slot={r.slot} />
+            <span className="num text-body">{r.combo}</span>
+            <Id id={r.runId ?? r.id} className="text-dim" />
+            <span className="num text-faint">{r.actor}{r.source === "cli" && " · 터미널"} · {dur(Date.now() - r.at)}</span>
+            <span className="flex-1" />
+            {r.jobId
+              ? <Button size="xs" variant="ghost" onClick={() => onCancel(r.runId ?? r.id, false)}><X /> 취소</Button>
+              : <span className="text-[11.5px] text-faint">터미널</span>}
+          </li>
+        ))}
+        {qa.queue.map((q) => (
+          <li key={q.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-1.5 text-[12.5px]">
+            <span className="num w-12 text-dim">대기 {q.position}</span>
+            <EnvName slot={q.slot} />
+            <span className="num text-body">{q.combo}</span>
+            <Id id={q.id} className="text-dim" />
+            <span className="num text-faint">{q.actor ?? "—"} · {when(q.queued_at)}</span>
+            <span className="flex-1" />
+            <Button size="xs" variant="ghost" onClick={() => onCancel(q.id, true)}><X /> 빼기</Button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function QaView({
   envs, qa, lines, jobLabel, onRun, onCancel, onOpen,
 }: {
   envs: Env[]; qa: Qa | null; lines: Line[]; jobLabel: string | null;
-  onRun: (slot: number, entry: ComboEntry) => void; onCancel: () => void; onOpen: (id: string) => void;
+  onRun: (slot: number, entry: ComboEntry) => void; onCancel: (id: string, queued: boolean) => void; onOpen: (id: string) => void;
 }) {
   const [catalog, setCatalog] = React.useState<ComboEntry[] | null>(null);
-  const [source, setSource] = React.useState<string>("");
   const [slot, setSlot] = React.useState<string>("");
   const [combo, setCombo] = React.useState<string>("");
   const [preview, setPreview] = React.useState<string | null>(null);
-  const running = qa?.running ?? null;
-  // 끝나면 지난 실행 겹침·예상 시간이 바뀝니다 — 도는 것이 바뀔 때마다 다시 읽습니다.
+  const running = qa?.running ?? [];
+  const busy = running.length + (qa?.queue.length ?? 0) > 0;
+  const runSig = running.map((r) => r.id).join();
+  // 끝나면 지난 실행 겹침·예상 시간이 바뀝니다.
   React.useEffect(() => {
     getQaCatalog().then((c) => {
-      setCatalog(c?.combos ?? []); setSource(c?.source ?? "");
+      setCatalog(c?.combos ?? []);
       if (c?.combos[0]) setCombo((v) => v || c.combos[0].name);
     });
-  }, [running?.runId, running?.jobId]);
+  }, [runSig]);
   React.useEffect(() => { if (!slot && envs[0]) setSlot(envs[0].name); }, [envs, slot]);
 
   const [pane, setPane] = React.useState<"flow" | "log">("flow");
-  React.useEffect(() => { if (running) setPane("log"); }, [running?.runId, running?.jobId]);
+  const hasLog = running.some((r) => r.jobId);
+  React.useEffect(() => { if (hasLog) setPane("log"); }, [hasLog]);
 
-  // 기록은 여기서 따로 받습니다(거르기·쪽). App 의 4초 폴링(첫 쪽)이 바뀌면 지금 쪽을 다시 받습니다.
   const [filter, setFilter] = React.useState<QaQuery>({});
   const [page, setPage] = React.useState(1);
   const [list, setList] = React.useState<Qa | null>(null);
-  const sig = qa ? qa.runs.map((r) => r.id + r.state).join() + (running?.runId ?? "") : "";
+  const sig = qa ? qa.runs.map((r) => r.id + r.state).join() + runSig : "";
   const fkey = JSON.stringify(filter);
   React.useEffect(() => {
     let off = false;
@@ -177,142 +244,89 @@ export function QaView({
 
   const env = envs.find((e) => e.name === slot);
   const byName = (n?: string | null) => catalog?.find((c) => c.name === n);
-  const shown = byName(pane === "flow" && preview ? preview : running?.combo ?? combo) ?? byName(combo);
+  const shown = byName(pane === "flow" && preview ? preview : combo);
   const blocked = env?.deployment?.status === "failed";
+  const entry = byName(combo);
 
   return (
-    <div className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)]">
-      <header className="flex h-14 items-center gap-3 border-b border-line px-5">
-        <h1 className="text-[19px] font-semibold text-ink">QA</h1>
-        <span className="text-[13px] text-dim">Playwright 동선 · 기록은 관제 DB · 파일은 <span className="num">qa/runs/</span></span>
+    <div className="thin-scroll grid min-h-0 grid-rows-[auto_minmax(0,1fr)] overflow-y-auto lg:overflow-hidden">
+      <header className="flex h-12 items-center border-b border-line px-4 md:px-5">
+        <h1 className="text-[17px] font-semibold text-ink">QA</h1>
       </header>
 
-      <div className="grid min-h-0 grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-        <div className="thin-scroll flex min-h-0 flex-col gap-5 overflow-y-auto border-r border-line px-5 py-5">
+      <div className="grid lg:min-h-0 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <div className="thin-scroll flex flex-col gap-6 px-4 py-4 md:px-5 lg:min-h-0 lg:overflow-y-auto lg:border-r lg:border-line">
 
-          {/* ── 실행 ── */}
-          <section className="rounded-panel border border-line bg-panel p-4" aria-label="실행">
-            {running ? (
-              <div className="flex flex-wrap items-center gap-3">
-                <Badge variant="secondary">도는 중</Badge>
-                <span className="num text-[13px] text-body">
-                  <span style={{ color: identColor(`env-00${running.slot}`) }}>env-00{running.slot}</span>
-                  {" · "}{running.combo}
-                </span>
-                <span className="num text-[12.5px] text-faint">
-                  {running.actor}{running.source === "cli" && " · 터미널"} · {dur(Date.now() - running.at)} 경과
-                  {running.deploymentId && <> · <span title={running.deploymentId}>{shortId(running.deploymentId)}</span></>}
-                </span>
-                <span className="flex-1" />
-                {running.jobId
-                  ? <Button size="sm" variant="destructive" onClick={onCancel}><Square /> 취소</Button>
-                  : <span className="text-[12px] text-faint">터미널에서 돈 실행은 거기서 멈춥니다</span>}
+          <section aria-label="실행" className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
+              <label className="flex flex-col gap-1">
+                <span className="tag">환경</span>
+                <Select value={slot} onValueChange={(v) => setSlot(String(v))}>
+                  <SelectTrigger className="h-8 min-w-[110px] font-mono" aria-label="환경"><SelectValue placeholder="없음" /></SelectTrigger>
+                  <SelectContent>
+                    {envs.map((e) => <SelectItem key={e.slot} value={e.name}>{e.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </label>
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <span className="tag">배포</span>
+                <EnvDeploy env={env} />
               </div>
-            ) : (
-              <div className="flex flex-col gap-3.5">
-                <div className="flex flex-wrap items-end gap-4">
-                  <label className="flex flex-col gap-1.5">
-                    <span className="tag">환경</span>
-                    <Select value={slot} onValueChange={(v) => setSlot(String(v))}>
-                      <SelectTrigger className="h-9 min-w-[120px] font-mono" aria-label="환경"><SelectValue placeholder="없음" /></SelectTrigger>
-                      <SelectContent>
-                        {envs.map((e) => <SelectItem key={e.slot} value={e.name}>{e.name}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                  </label>
-                  <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                    <span className="tag">지금 배포</span>
-                    <EnvDeploy env={env} />
-                  </div>
-                  <Button size="lg" disabled={!env || !byName(combo) || blocked} onClick={() => env && byName(combo) && onRun(env.slot, byName(combo)!)}
-                    title={blocked ? "지금 배포가 실패 상태입니다 — 환경을 다시 띄우세요" : undefined}>
-                    <Play /> 실행
-                  </Button>
-                </div>
-                {blocked && (
-                  <p role="alert" className="rounded-block border border-[color:var(--lab-bad)]/35 bg-destructive/10 px-3 py-2 text-[12.5px] text-[color:var(--el-error-strong)]">
-                    {env?.name} 의 지금 배포가 실패 상태입니다 — {env?.deployment?.note}. 도는 것이 요청과 달라 결과를 믿을 수 없습니다. 환경을 다시 띄우세요.
-                  </p>
-                )}
-                <div className="flex flex-col gap-1.5">
-                  <span className="tag">조합{source === "specs" && <span className="ml-1.5 normal-case tracking-normal text-faint">· run.sh --list 없음, 스펙 파일로</span>}
-                    <span className="ml-1.5 normal-case tracking-normal text-faint">· 올리거나 머물면 오른쪽에 흐름</span></span>
-                  {!catalog ? <p className="text-[13px] text-faint">읽는 중</p>
-                    : <ComboCards combos={catalog} value={combo} onChange={(n) => { setCombo(n); setPane("flow"); }} onPreview={setPreview} />}
-                </div>
-              </div>
+              <Button disabled={!env || !entry || blocked} onClick={() => env && entry && onRun(env.slot, entry)}>
+                {busy ? <><ListPlus /> 대기열에 넣기</> : <><Play /> 실행</>}
+              </Button>
+            </div>
+            {blocked && (
+              <p role="alert" className="text-[12.5px] text-bad">배포 실패 · {env?.deployment?.note}</p>
             )}
+            {!catalog ? <p className="text-[12.5px] text-faint">…</p>
+              : <ComboCards combos={catalog} value={combo} onChange={(n) => { setCombo(n); setPane("flow"); }} onPreview={setPreview} />}
           </section>
 
-          {/* ── 기록 ── */}
-          <section className="flex flex-col gap-2" aria-label="기록">
-            <div className="flex flex-wrap items-baseline gap-2">
-              <span className="text-[14px] font-semibold text-ink">기록</span>
-              <span className="num text-[12px] text-faint">{list?.matched ?? 0}건{list && list.matched !== list.total && ` / 전체 ${list.total}`} · 최신순</span>
+          {qa && <Active qa={qa} onCancel={onCancel} />}
+
+          <section className="flex flex-col" aria-label="기록">
+            <div className="flex flex-wrap items-center gap-2 pb-1.5">
+              <h2 className="text-[13px] font-semibold text-ink">기록</h2>
+              <span className="num text-[12px] text-faint">{list?.matched ?? 0}{list && list.matched !== list.total && ` / ${list.total}`}</span>
               <span className="flex-1" />
               <Filter value={filter.state} onChange={pick("state")} label="결과"
-                items={[["pass", "통과"], ["fail", "실패"], ["cut", "끊김"], ["running", "도는 중"]]} />
+                items={[["pass", "통과"], ["fail", "실패"], ["cut", "끊김"], ["cancelled", "취소"]]} />
               <Filter value={filter.combo} onChange={pick("combo")} label="조합"
                 items={(catalog ?? []).map((c) => [c.name, c.name])} />
               <Filter value={filter.actor} onChange={pick("actor")} label="실행자"
                 items={(list?.actors ?? []).map((a) => [a, a])} />
             </div>
-            {!list ? <p className="text-[13px] text-faint">읽는 중</p> : !list.runs.length ? (
-              <p className="text-[13px] text-dim">{fkey === "{}" ? "실행 기록 없음" : "맞는 실행 없음"}</p>
+            {!list ? null : !list.runs.length ? (
+              <p className="py-2 text-[12.5px] text-faint">없음</p>
             ) : (
-              <div className="overflow-hidden rounded-panel border border-line bg-panel">
-                <div className="grid grid-cols-[92px_minmax(0,.8fr)_minmax(0,1.35fr)_minmax(0,.95fr)_40px] gap-3 border-b border-line-soft px-3.5 py-2">
-                  <span className="tag">시작 · 환경</span><span className="tag">조합 · 누가</span><span className="tag">배포 · 도는 SHA</span>
-                  <span className="tag">결과</span><span className="tag text-right">소요</span>
+              <RunTable runs={list.runs} onOpen={onOpen} footer={list.pages > 1 && (
+                <div className="flex justify-center border-t border-line-soft px-3 py-1.5">
+                  <Pager page={list.page} pages={list.pages} onPage={setPage} />
                 </div>
-                <div className="divide-y divide-line-soft">
-                  {list.runs.map((r) => (
-                    <button key={r.id} onClick={() => onOpen(r.id)} aria-label={`${r.id} ${STATE[r.state].t} 열기`}
-                      className="grid w-full cursor-pointer grid-cols-[92px_minmax(0,.8fr)_minmax(0,1.35fr)_minmax(0,.95fr)_40px] items-center gap-3 px-3.5 py-2 text-left transition-colors hover:bg-secondary/50 focus-visible:bg-secondary/50 focus-visible:outline-none">
-                      <span className="flex flex-col">
-                        <span className="num whitespace-nowrap text-[12.5px] text-dim">{when(r.at)}</span>
-                        <span className="num text-[11.5px]" style={{ color: identColor(`env-00${r.slot}`) }}>{envName(r.slot)}</span>
-                      </span>
-                      <span className="flex min-w-0 flex-col">
-                        <span className="num truncate text-[12.5px] text-body" title={r.specs.join(" ")}>{comboOf(r)}</span>
-                        <span className="truncate text-[11.5px] text-faint">{r.actor ?? "—"}{r.source === "cli" && " · 터미널"}</span>
-                      </span>
-                      <DeployCell r={r} />
-                      <Result r={r} />
-                      <span className="num text-right text-[12px] text-faint">{dur(r.wallMs ?? r.ms)}</span>
-                    </button>
-                  ))}
-                </div>
-                {list.pages > 1 && (
-                  <div className="flex justify-center border-t border-line-soft px-3.5 py-2">
-                    <Pager page={list.page} pages={list.pages} onPage={setPage} />
-                  </div>
-                )}
-              </div>
+              )} />
             )}
           </section>
         </div>
 
-        {/* ── 오른쪽: 흐름 · 출력 ── */}
-        <section className="flex min-h-0 min-w-0 flex-col">
-          <div role="tablist" aria-label="오른쪽 칸" className="flex h-11 shrink-0 items-center gap-1 border-b border-line bg-panel px-3">
+        <section className="flex h-[75vh] min-w-0 flex-col border-t border-line lg:h-auto lg:min-h-0 lg:border-t-0">
+          <div role="tablist" aria-label="오른쪽 칸" className="flex h-10 shrink-0 items-center gap-1 border-b border-line px-3">
             {([["flow", "흐름"], ["log", "출력"]] as const).map(([k, t]) => (
               <button key={k} role="tab" aria-selected={pane === k} aria-controls={`qa-pane-${k}`} onClick={() => setPane(k)}
                 className={cn("cursor-pointer rounded-[5px] px-2.5 py-1 text-[12.5px] transition-colors focus-visible:outline-2 focus-visible:outline-[color:var(--lab-accent)]",
                   pane === k ? "bg-secondary text-ink" : "text-dim hover:text-body")}>
-                {t}{k === "log" && running && <span className="ml-1.5 inline-block size-1.5 rounded-full bg-[color:var(--lab-warn)] align-middle" aria-label="도는 중" />}
+                {t}{k === "log" && hasLog && <span className="ml-1.5 inline-block size-1.5 rounded-full bg-[color:var(--lab-warn)] align-middle" aria-label="도는 중" />}
               </button>
             ))}
-            {pane === "flow" && preview && preview !== combo && <span className="ml-2 text-[11.5px] text-faint">미리보기 — 고른 것은 <span className="num">{combo}</span></span>}
+            {pane === "flow" && preview && preview !== combo && <span className="num ml-2 text-[11.5px] text-faint">미리보기</span>}
           </div>
           {pane === "flow" ? (
-            <div id="qa-pane-flow" role="tabpanel" className="thin-scroll min-h-0 overflow-y-auto bg-ground px-5 py-4">
-              {shown ? <FlowDiagram entry={shown} /> : <p className="text-[13px] text-faint">조합을 읽는 중</p>}
+            <div id="qa-pane-flow" role="tabpanel" className="thin-scroll min-h-0 flex-1 overflow-y-auto px-4 py-3 md:px-5">
+              {shown ? <FlowDiagram entry={shown} /> : null}
             </div>
           ) : (
             <div id="qa-pane-log" role="tabpanel" className="grid min-h-0 flex-1">
-              <LogPane title={jobLabel ?? "QA 출력"} lines={lines} live={!!running?.jobId}
-                note={running && !running.jobId ? "터미널에서 돈 실행 — 출력은 그 터미널과 qa/runs/<ID>/stdout.log" : "실행하면 seed → run 출력이 여기로 흐릅니다"} />
+              <LogPane title={jobLabel ?? "출력"} lines={lines} live={hasLog} />
             </div>
           )}
         </section>
@@ -324,8 +338,11 @@ export function QaView({
 type Tab = "report" | "steps" | "video" | "logs" | "files";
 const LOGS = ["logs/server.log", "logs/ai.log", "logs/web.log", "stdout.log", "db.txt", "events.jsonl"];
 
-/** 실행 하나. `report.md` 가 먼저이고, 나머지는 그 근거입니다. */
-export function QaRunView({ id, onBack }: { id: string; onBack: () => void }) {
+function Field({ k, children }: { k: string; children: React.ReactNode }) {
+  return <div className="flex min-w-0 items-baseline gap-2"><dt className="tag">{k}</dt><dd className="min-w-0 text-[12.5px]">{children}</dd></div>;
+}
+
+export function QaRunView({ id, onBack, onIdent }: { id: string; onBack: () => void; onIdent: (id: string) => void }) {
   const [run, setRun] = React.useState<QaRunDetail | null | undefined>(undefined);
   const [tab, setTab] = React.useState<Tab>("report");
   const [report, setReport] = React.useState<string | null>(null);
@@ -337,7 +354,7 @@ export function QaRunView({ id, onBack }: { id: string; onBack: () => void }) {
   }, [id]);
 
   const openLog = React.useCallback((path: string) => {
-    setLog({ path, lines: [{ text: "읽는 중", kind: "meta" }] });
+    setLog({ path, lines: [] });
     fetch(qaFile(id, path)).then((r) => (r.ok ? r.text() : Promise.reject(r.status))).then(
       (t) => setLog({ path, lines: t.split("\n").filter(Boolean).map((text) => ({
         text, kind: /ERROR|Exception|✗|❌/.test(text) ? "err" : /WARN|⚠/.test(text) ? "warn" : undefined,
@@ -345,11 +362,11 @@ export function QaRunView({ id, onBack }: { id: string; onBack: () => void }) {
       () => setLog({ path, lines: [{ text: "없음", kind: "meta" }] }));
   }, [id]);
 
-  if (run === undefined) return <div className="p-6 text-[13px] text-faint">읽는 중</div>;
+  if (run === undefined) return <div />;
   if (run === null) return (
-    <div className="p-6">
-      <Button size="sm" variant="outline" onClick={onBack}><ArrowLeft /> 목록</Button>
-      <p className="mt-4 text-[13.5px] text-dim">그 실행이 없습니다 ({id})</p>
+    <div className="p-5">
+      <Button size="sm" variant="ghost" onClick={onBack}><ArrowLeft /> 목록</Button>
+      <p className="num mt-3 text-[13px] text-dim">없음 · {id}</p>
     </div>
   );
 
@@ -357,6 +374,7 @@ export function QaRunView({ id, onBack }: { id: string; onBack: () => void }) {
   const videos = run.files.filter((f) => f.path.endsWith(".webm"));
   const traces = run.files.filter((f) => f.path.endsWith("trace.zip"));
   const logs = LOGS.filter((l) => run.files.some((f) => f.path === l));
+  const fromS3 = run.files.filter((f) => f.where === "s3").length;
   // `pw/<테스트 이름>/video-A/page@….webm` → 「테스트 이름 · A」
   const label = (path: string) => {
     const [, test = path, who] = /^pw\/([^/]+)\/(?:video-([^/]+)\/)?/.exec(path) ?? [];
@@ -371,95 +389,93 @@ export function QaRunView({ id, onBack }: { id: string; onBack: () => void }) {
   const tr = run.checks.find((c) => c.name.startsWith("transcript"));
   const chat = run.checks.find((c) => c.name === "chat-assignee");
   return (
-    <div className="grid min-h-0 grid-rows-[auto_auto_auto_minmax(0,1fr)]">
-      <header className="flex h-14 items-center gap-3 border-b border-line px-5">
-        <Button size="sm" variant="outline" onClick={onBack}><ArrowLeft /> 목록</Button>
-        <h1 className="num text-[17px] font-semibold text-ink">{run.id}</h1>
+    <div className="thin-scroll grid min-h-0 grid-rows-[auto_auto_auto_minmax(0,1fr)] overflow-y-auto md:overflow-hidden">
+      <header className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-2 md:px-5">
+        <Button size="icon-sm" variant="ghost" onClick={onBack} aria-label="목록"><ArrowLeft /></Button>
+        <h1 className="text-[16px] font-semibold text-ink"><Id id={run.id} /></h1>
         <Result r={run} />
         <span className="flex-1" />
-        <span className="num text-[12.5px] text-dim">
-          <span style={{ color: identColor(envName(run.slot)!) }}>{envName(run.slot)} · </span>
-          {comboOf(run)} · {run.actor ?? "—"}{run.source === "cli" && " (터미널)"} · {dur(run.wallMs ?? run.ms)}
+        <span className="num text-[12px] text-dim">
+          <EnvName slot={run.slot} /> · {comboOf(run)} · {run.actor ?? "—"}{run.source === "cli" && " · 터미널"} · {dur(run.wallMs ?? run.ms)}
         </span>
       </header>
 
-      {/* 무엇 위에서 돌았나 — 실행 시점 배포에서 컨테이너로 읽은 SHA. 이름(env-00N)만으로는 모릅니다. */}
-      <dl className="flex flex-wrap items-baseline gap-x-6 gap-y-1.5 border-b border-line bg-panel px-5 py-2.5 text-[12.5px]">
-        <div className="flex items-baseline gap-2"><dt className="tag">배포</dt>
-          <dd className="num text-body" title={run.deploymentId ?? ""}>{run.deploymentId ?? "—"}
-            {dep?.status === "failed" && <span className="ml-1.5 text-bad">실패 배포</span>}
-            {dep && <span className="ml-1.5 text-faint">{dep.action} · {dep.actor ?? "—"} · {when(dep.started_at)}</span>}</dd></div>
-        <div className="flex items-baseline gap-2"><dt className="tag">데이터</dt><dd className="num text-body">{run.dataGenId ?? "—"}</dd></div>
-        <div className="flex items-baseline gap-2"><dt className="tag">도는 SHA</dt><dd><Shas sha={run.sha} className="text-[12px]" /></dd></div>
+      <dl className="flex flex-wrap items-baseline gap-x-6 gap-y-1 border-b border-line px-4 py-2 md:px-5">
+        <Field k="배포">
+          <Id id={run.deploymentId} className="text-body" onOpen={run.deploymentId ? () => onIdent(run.deploymentId!) : undefined} />
+          {dep?.status === "failed" && <span className="ml-1.5 text-bad">실패</span>}
+        </Field>
+        <Field k="데이터"><Id id={run.dataGenId} className="text-body" onOpen={run.dataGenId ? () => onIdent(run.dataGenId!) : undefined} /></Field>
+        <Field k="SHA"><Shas sha={run.sha} className="text-[12px]" /></Field>
         {tr && (
-          <div className="flex items-baseline gap-2"><dt className="tag">전사 대조</dt>
-            <dd className={cn("num", tr.verdict === "fail" ? "text-bad" : "text-body")}>
-              {tr.verdict}{tr.summary?.total != null && ` · 들은 줄 ${tr.summary.heard}/${tr.summary.total} · 닮음 ${Number(tr.summary.mean).toFixed(2)} · 화자 틀림 ${tr.summary.misassigned}/${tr.summary.labeled}`}
-            </dd></div>
+          <Field k="전사">
+            <span className={cn("num", tr.verdict === "fail" ? "text-bad" : "text-body")}>
+              {tr.verdict}{tr.summary?.total != null && ` · ${tr.summary.heard}/${tr.summary.total} · ${Number(tr.summary.mean).toFixed(2)} · 화자 ${tr.summary.misassigned}/${tr.summary.labeled}`}
+            </span>
+          </Field>
         )}
         {chat && (
-          <div className="flex min-w-0 items-baseline gap-2"><dt className="tag">채팅 담당자</dt>
-            <dd className={cn("num", chat.verdict === "fail" ? "text-bad" : "text-body")}
-              title={String(chat.summary?.a ?? "")}>
-              {chat.verdict} · 이름 {(chat.summary?.names ?? []).join(", ") || "없음"}{chat.summary?.bad?.length ? ` · 금지어 ${chat.summary.bad.join(", ")}` : ""}
-            </dd></div>
+          <Field k="채팅">
+            <span className={cn("num", chat.verdict === "fail" ? "text-bad" : "text-body")}>
+              {chat.verdict} · {(chat.summary?.names ?? []).join(", ") || "—"}{chat.summary?.bad?.length ? ` · ${chat.summary.bad.join(", ")}` : ""}
+            </span>
+          </Field>
         )}
-        {dep?.note && <div className="basis-full text-[12px] text-faint">배포 메모 · {dep.note}</div>}
+        {fromS3 > 0 && <Field k="S3"><span className="num text-faint">{fromS3}</span></Field>}
+        {(run.note || dep?.note) && <div className="basis-full text-[12px] text-faint">{run.note ?? dep?.note}</div>}
       </dl>
 
-      <div className="thin-scroll flex items-center gap-1 overflow-x-auto border-b border-line bg-panel px-5 py-2">
+      <div className="thin-scroll flex items-center gap-1 overflow-x-auto border-b border-line px-4 py-1.5 md:px-5">
         {TABS.map(([k, t]) => (
           <button key={k} onClick={() => { setTab(k); if (k === "logs" && !log && logs[0]) openLog(logs[0]); }}
-            className={cn("shrink-0 cursor-pointer whitespace-nowrap rounded-[5px] px-2.5 py-1 text-[12.5px] transition-colors",
+            className={cn("num shrink-0 cursor-pointer whitespace-nowrap rounded-[5px] px-2.5 py-1 text-[12.5px] transition-colors",
               tab === k ? "bg-secondary text-ink" : "text-dim hover:text-body")}>{t}</button>
         ))}
         <span className="flex-1" />
         {traces.map((f) => (
           <a key={f.path} href={qaFile(run.id, f.path)} download={`${label(f.path)}.trace.zip`}
             className="num inline-flex max-w-[190px] shrink-0 items-center gap-1 whitespace-nowrap rounded-[5px] px-2 py-1 text-[12px] text-[color:var(--lab-accent)] hover:bg-secondary"
-            title={`${label(f.path)} · npx playwright show-trace`}>
+            title={f.path}>
             <Download className="size-3.5 shrink-0" /><span className="truncate">trace {label(f.path)}</span>
           </a>
         ))}
       </div>
 
       {tab === "logs" ? (
-        <div className="grid min-h-0 grid-cols-[180px_minmax(0,1fr)]">
-          <aside className="flex flex-col border-r border-line bg-panel py-2">
+        <div className="grid min-h-[60vh] grid-rows-[auto_minmax(0,1fr)] md:min-h-0 md:grid-cols-[170px_minmax(0,1fr)] md:grid-rows-1">
+          <aside className="thin-scroll flex overflow-x-auto border-b border-line md:flex-col md:border-r md:border-b-0 md:py-1.5">
             {logs.map((l) => (
               <button key={l} onClick={() => openLog(l)}
-                className={cn("num cursor-pointer px-4 py-2 text-left text-[12.5px] transition-colors",
+                className={cn("num shrink-0 cursor-pointer px-3.5 py-1.5 text-left text-[12.5px] transition-colors",
                   log?.path === l ? "bg-secondary text-ink" : "text-dim hover:bg-secondary/50")}>{l}</button>
             ))}
           </aside>
-          <LogPane title={log?.path ?? "로그"} lines={log?.lines ?? []} live={false} note="파일 전체" />
+          <LogPane title={log?.path ?? "로그"} lines={log?.lines ?? []} live={false} />
         </div>
       ) : (
-        <div className="thin-scroll min-h-0 overflow-y-auto px-6 py-5">
+        <div className="thin-scroll min-h-0 overflow-y-auto px-4 py-4 md:px-6">
           {tab === "report" && (report ? <div className="max-w-[1000px]"><Markdown text={report} /></div>
-            : <p className="text-[13.5px] text-dim">report.md 없음 — 끝까지 못 간 실행입니다. 로그의 stdout.log 를 보세요.</p>)}
+            : <p className="text-[13px] text-faint">report.md 없음</p>)}
 
-          {tab === "steps" && (!steps.length ? <p className="text-[13.5px] text-dim">캡처 없음</p> : (
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4">
+          {tab === "steps" && (!steps.length ? <p className="text-[13px] text-faint">없음</p> : (
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3">
               {steps.map((f) => (
-                <a key={f.path} href={qaFile(run.id, f.path)} target="_blank" rel="noreferrer"
-                  className="group flex flex-col gap-1.5">
+                <a key={f.path} href={qaFile(run.id, f.path)} target="_blank" rel="noreferrer" className="group flex flex-col gap-1">
                   <img src={qaFile(run.id, f.path)} alt={f.path} loading="lazy"
-                    className="aspect-video w-full rounded-block border border-line object-cover object-top transition-colors group-hover:border-[color:var(--lab-accent)]" />
+                    className="aspect-video w-full rounded-[6px] border border-line object-cover object-top transition-colors group-hover:border-[color:var(--lab-accent)]" />
                   <span className="num truncate text-[12px] text-dim">{f.path.slice(6, -4)}</span>
                 </a>
               ))}
             </div>
           ))}
 
-          {tab === "video" && (!videos.length ? <p className="text-[13.5px] text-dim">영상 없음</p> : (
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(420px,1fr))] gap-5">
+          {tab === "video" && (!videos.length ? <p className="text-[13px] text-faint">없음</p> : (
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,420px),1fr))] gap-4">
               {videos.map((f) => (
-                <figure key={f.path} className="flex flex-col gap-1.5">
-                  <video controls preload="metadata" src={qaFile(run.id, f.path)}
-                    className="w-full rounded-block border border-line bg-black" />
+                <figure key={f.path} className="flex flex-col gap-1">
+                  <video controls preload="metadata" src={qaFile(run.id, f.path)} className="w-full rounded-[6px] border border-line bg-black" />
                   <figcaption className="num truncate text-[12px] text-dim" title={f.path}>
-                    {label(f.path)} <span className="text-faint">· {kb(f.size)} · 소리 없음</span>
+                    {label(f.path)} <span className="text-faint">· {kb(f.size)}{f.where === "s3" && " · S3"}</span>
                   </figcaption>
                 </figure>
               ))}
@@ -467,16 +483,91 @@ export function QaRunView({ id, onBack }: { id: string; onBack: () => void }) {
           ))}
 
           {tab === "files" && (
-            <div className="max-w-[1000px] divide-y divide-line-soft rounded-panel border border-line bg-panel">
+            <div className="max-w-[1000px] divide-y divide-line-soft border-y border-line">
               {run.files.map((f) => (
                 <a key={f.path} href={qaFile(run.id, f.path)} target="_blank" rel="noreferrer"
-                  className="num flex items-baseline gap-3 px-3.5 py-1.5 text-[12.5px] text-body hover:bg-secondary/50">
+                  className="num flex items-baseline gap-3 px-3 py-1 text-[12.5px] text-body hover:bg-secondary/50">
                   <span className="min-w-0 flex-1 truncate">{f.path}</span>
+                  {f.where === "s3" && <span className="text-[11px] text-faint">S3</span>}
                   <span className="text-faint">{kb(f.size)}</span>
                 </a>
               ))}
             </div>
           )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DepLine({ d, onIdent }: { d: Deployment; onIdent?: (id: string) => void }) {
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-3 py-1.5 text-[12.5px]">
+      <Id id={d.id} className="text-body" onOpen={onIdent ? () => onIdent(d.id) : undefined} />
+      <span className={d.status === "failed" ? "text-bad" : "text-faint"}>{d.status === "failed" ? "실패" : d.action}</span>
+      <Shas sha={{ server: d.act_server, ai: d.act_ai, web: d.act_web }} />
+      <span className="num text-faint">{d.actor ?? "—"} · {when(d.started_at)}{d.ended_at ? ` – ${when(d.ended_at)}` : ""}</span>
+    </div>
+  );
+}
+
+/** 배포(dep_) 또는 데이터 세대(data_) 하나와 그 위에서 돈 실행. */
+export function IdentView({ id, onBack, onOpen, onIdent }: {
+  id: string; onBack: () => void; onOpen: (id: string) => void; onIdent: (id: string) => void;
+}) {
+  const [x, setX] = React.useState<Ident | null | undefined>(undefined);
+  React.useEffect(() => { getIdent(id).then(setX); }, [id]);
+  if (x === undefined) return <div />;
+  const g = x?.dataGen ?? null;
+  return (
+    <div className="thin-scroll min-h-0 overflow-y-auto">
+      <header className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-2 md:px-5">
+        <Button size="icon-sm" variant="ghost" onClick={onBack} aria-label="QA"><ArrowLeft /></Button>
+        <span className="tag">{id.startsWith("dep_") ? "배포" : "데이터"}</span>
+        <h1 className="text-[16px] font-semibold text-ink"><Id id={id} /></h1>
+        {x && <EnvName slot={x.slot} className="text-[12.5px]" />}
+      </header>
+      {!x ? <p className="num px-5 py-4 text-[13px] text-dim">없음</p> : (
+        <div className="flex flex-col gap-6 px-4 py-4 md:px-5">
+          {x.kind === "deployment" && (() => {
+            const d = x.deployment;
+            const req = { server: d.req_server, ai: d.req_ai, web: d.req_web };
+            return (
+              <dl className="grid max-w-[900px] grid-cols-[88px_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[12.5px]">
+                <dt className="tag self-center">상태</dt>
+                <dd className={cn("num", d.status === "failed" ? "text-bad" : "text-body")}>{d.status} · {d.action} · exit {d.exit_code ?? "—"}</dd>
+                <dt className="tag self-center">요청</dt><dd><Shas sha={req} className="text-[12px]" /></dd>
+                <dt className="tag self-center">도는 것</dt><dd><Shas sha={{ server: d.act_server, ai: d.act_ai, web: d.act_web }} className="text-[12px]" /></dd>
+                <dt className="tag self-center">데이터</dt><dd><Id id={d.data_gen_id} className="text-body" onOpen={d.data_gen_id ? () => onIdent(d.data_gen_id!) : undefined} /></dd>
+                <dt className="tag self-center">누가</dt><dd className="num text-body">{d.actor ?? "—"}</dd>
+                <dt className="tag self-center">시각</dt>
+                <dd className="num text-body">{when(d.started_at)}{d.finished_at && ` → ${when(d.finished_at)}`}{d.ended_at && <span className="text-faint"> · 끝 {when(d.ended_at)}</span>}</dd>
+                <dt className="tag self-center">lab</dt><dd className="num text-dim">{d.lab_sha?.slice(0, 8) ?? "—"}</dd>
+                <dt className="tag self-center">설정</dt><dd className="num text-dim">{d.config_hash ?? "—"}{d.config?.fakes.length ? ` · 가짜 ${d.config.fakes.join(",")}` : ""}</dd>
+                {d.note && <><dt className="tag self-center">메모</dt><dd className={d.status === "failed" ? "text-bad" : "text-dim"}>{d.note}</dd></>}
+              </dl>
+            );
+          })()}
+          {g && (
+            <dl className="grid max-w-[900px] grid-cols-[88px_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[12.5px]">
+              {x.kind === "deployment" && <><dt className="tag self-center">세대</dt><dd><Id id={g.id} className="text-body" onOpen={() => onIdent(g.id)} /></dd></>}
+              <dt className="tag self-center">볼륨</dt><dd className="num text-body">{g.volume}</dd>
+              <dt className="tag self-center">생성</dt><dd className="num text-body">{g.volume_created_at ? when(g.volume_created_at) : "—"} · {g.reason}</dd>
+              <dt className="tag self-center">기간</dt><dd className="num text-body">{when(g.started_at)}{g.ended_at ? ` – ${when(g.ended_at)}` : " –"}</dd>
+            </dl>
+          )}
+          {x.kind === "data" && x.deployments.length > 0 && (
+            <section className="flex flex-col">
+              <h2 className="pb-1.5 text-[13px] font-semibold text-ink">배포 <span className="num font-normal text-faint">{x.deployments.length}</span></h2>
+              <div className="divide-y divide-line-soft border-y border-line">
+                {x.deployments.map((d) => <DepLine key={d.id} d={d} onIdent={onIdent} />)}
+              </div>
+            </section>
+          )}
+          <section className="flex flex-col">
+            <h2 className="pb-1.5 text-[13px] font-semibold text-ink">실행 <span className="num font-normal text-faint">{x.runs.length}</span></h2>
+            {x.runs.length ? <RunTable runs={x.runs} onOpen={onOpen} /> : <p className="text-[12.5px] text-faint">없음</p>}
+          </section>
         </div>
       )}
     </div>

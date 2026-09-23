@@ -3,11 +3,12 @@ import { Shell, type View } from "@/components/Shell";
 import { EnvView } from "@/components/EnvView";
 import { NewEnvView } from "@/components/NewEnvView";
 import { Activity } from "@/components/Activity";
-import { QaRunView, QaView } from "@/components/Qa";
+import { IdentView, QaRunView, QaView } from "@/components/Qa";
 import { Confirm, type AskSpec } from "@/components/Confirm";
 import { splitLine, type Line } from "@/components/LogPane";
 import { getAudit, getHost, getQa, getState, isFail, post, type ComboEntry, type Qa } from "@/lib/api";
 import { FlowDiagram, Shas, fmtDur, when } from "@/components/Flow";
+import { Id } from "@/components/Id";
 import { type AuditRow, type State } from "@/lib/lab";
 import type { Host } from "@/lib/box";
 
@@ -21,6 +22,8 @@ export default function App() {
   const [offline, setOffline] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [view, setView] = React.useState<View | null>(null);
+  const back = React.useRef<View>({ kind: "qa" });
+  const openIdent = (id: string) => { if (view && view.kind !== "ident") back.current = view; setView({ kind: "ident", id }); };
   const [ask, setAsk] = React.useState<AskSpec<any> | null>(null);
   const [job, setJob] = React.useState<number | null>(null);
   const [lines, setLines] = React.useState<Line[]>([]);
@@ -80,7 +83,7 @@ export default function App() {
     src.onerror = () => {
       src.close();
       if (es.current === src) es.current = null;
-      append({ text: "— 연결 끊김 · 다른 컨테이너를 고르면 다시 붙습니다 —", kind: "meta" });
+      append({ text: "— 연결 끊김 —", kind: "meta" });
     };
   }, [state]);
 
@@ -102,7 +105,6 @@ export default function App() {
       // 🔴 **자동으로 로그로 넘어가지 않습니다.** 예전엔 400ms 뒤에 전체 로그가 덮어썼는데,
       //    진단과 안전 검사는 **그 출력을 읽는 것이 목적**이라 볼 수가 없었습니다.
       //    돌아가는 길은 왼쪽 목록에 늘 있습니다.
-      append({ text: "— 왼쪽에서 고르면 실시간 로그로 —", kind: "meta" });
     });
     // 🔴 **`done` 이 안 올 수도 있습니다.** 관제가 재시작하거나 작업이 만료되면 그렇습니다.
     //    여기서 안 치우면 `job` 이 영영 안 풀려 화면 전체가 「작업 중」으로 굳습니다 --
@@ -112,7 +114,7 @@ export default function App() {
       if (es.current === src) es.current = null;
       watching.current = null;
       setJob(null);
-      append({ text: "— 작업 소식 끊김 · 「진단」이나 로그로 확인 —", kind: "err" });
+      append({ text: "— 작업 소식 끊김 —", kind: "err" });
     };
   }
 
@@ -164,10 +166,8 @@ export default function App() {
       // 되돌릴 수 없습니다. **무엇을 잃는지**를 적습니다 — "정말?" 만 물으면 아무도 안 읽습니다.
       const go = await confirm<boolean>({
         title: `${env.name} 내리기`,
-        body: (<>같이 사라지는 것:<br />
-          · postgres 볼륨 (회의·전사·분석 전부)<br />· 녹음 조각과 합본 임시 파일<br />
-          · 큐에 남아 있던 메시지<br />· 이 환경의 노브 설정<br /><br />
-          <b className="font-semibold text-ink">되돌릴 수 없습니다.</b></>),
+        body: (<>postgres 볼륨 · 녹음 임시 파일 · 큐 메시지 · 노브 설정이 지워집니다.
+          <b className="font-semibold text-ink"> 되돌릴 수 없습니다.</b></>),
         choices: [
           { label: "그만두기", value: false, variant: "outline" },
           { label: "내리기", value: true, variant: "destructive" },
@@ -181,11 +181,11 @@ export default function App() {
     fire(`/api/env/${slot}/${a}`, {}, slot, `${env.name} · ${LABEL[a] ?? a}`);
   }
 
-  // 🔵 **QA 화면에 오면 도는 QA 에 붙습니다** — 남이 돌린 것이든 새로고침한 뒤든.
-  const qaJob = qa?.running ?? null;
+  // QA 화면에 오면 관제가 띄운 도는 QA 하나에 붙습니다(터미널 실행은 jobId 가 없습니다).
+  const qaRunning = qa?.running ?? [];
+  const qaJob = qaRunning.find((r) => r.jobId) ?? null;
   React.useEffect(() => {
-    // 터미널에서 돈 실행은 jobId 가 없습니다 — 붙을 출력이 없습니다.
-    if (view?.kind !== "qa" || !qaJob?.jobId || watching.current === qaJob.jobId) return;
+    if (view?.kind !== "qa" || !qaJob?.jobId || watching.current) return;
     watchJob(qaJob.jobId, qaJob.slot, `QA · env-00${qaJob.slot} · ${qaJob.combo}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view?.kind, qaJob?.jobId]);
@@ -193,54 +193,55 @@ export default function App() {
   async function runQa(slot: number, entry: ComboEntry) {
     const env = state.slots.find((e) => e.slot === slot);
     const d = env?.deployment;
-    const two = entry.tests.some((t) => t.accounts.length > 1);
+    const waits = qaRunning.length + (qa?.queue.length ?? 0) > 0;
     const go = await confirm<boolean>({
-      title: `QA 실행 · env-00${slot} · ${entry.name}`,
+      title: `${waits ? "대기열" : "실행"} · env-00${slot} · ${entry.name}`,
       wide: "xl",
-      body: (<><b className="text-ink">진짜 업체를 부릅니다</b> — Soniox · pyannote · LLM, <b className="text-ink">비용이 듭니다</b>.
-        예상 <b className="num text-ink">{entry.estimateMs ? fmtDur(entry.estimateMs) : "모름"}</b>
-        {entry.estimateMs ? ` (최근 ${entry.samples}번 중앙값)` : " (끝난 실행이 없습니다)"}.
-        먼저 <span className="num">qa/seed.sh</span> 가 QA 계정 A·B 를 이 환경 DB 에 넣습니다{two ? "" : " (이 조합은 A 만 씁니다)"}.
-        도는 동안 다른 QA 와 이 환경의 작업은 막힙니다.</>),
+      body: (<>Soniox · pyannote · LLM 실제 호출 · <b className="text-ink">과금</b>
+        {entry.estimateMs ? <> · 예상 <b className="num text-ink">{fmtDur(entry.estimateMs)}</b></> : null}</>),
       detail: (
         <div className="flex flex-col gap-3">
-          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 rounded-block border border-line bg-panel px-3 py-2.5 text-[12.5px]">
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 border-y border-line py-2 text-[12.5px]">
             <dt className="tag self-center">대상</dt>
             <dd className="num text-body">env-00{slot}{env?.host && <span className="text-faint"> · {env.host}</span>}</dd>
             <dt className="tag self-center">배포</dt>
-            <dd className="num text-body">{d ? <>{d.id} <span className="text-faint">· {d.action} · {d.actor ?? "—"} · {when(d.started_at)}</span></>
-              : <span className="text-faint">기록 없음 — 시작할 때 도는 것을 읽어 남깁니다</span>}</dd>
-            <dt className="tag self-center">도는 SHA</dt>
+            <dd className="num text-body">{d ? <><Id id={d.id} /> <span className="text-faint">· {d.action} · {when(d.started_at)}</span></> : "—"}</dd>
+            <dt className="tag self-center">SHA</dt>
             <dd>{d ? <Shas sha={{ server: d.act_server, ai: d.act_ai, web: d.act_web }} className="text-[12px]" /> : "—"}</dd>
             <dt className="tag self-center">데이터</dt>
-            <dd className="num text-body">{env?.dataGen ?? "—"}</dd>
+            <dd className="text-body"><Id id={env?.dataGen} /></dd>
+            {waits && <><dt className="tag self-center">앞</dt>
+              <dd className="num text-body">{qaRunning.length} 도는 중 · {qa?.queue.length ?? 0} 대기</dd></>}
           </dl>
           <FlowDiagram entry={entry} compact />
         </div>
       ),
-      // 🔴 **포커스는 「그만두기」에.** 엔터 한 번이 돈입니다(`내리기` 와 같은 규칙).
+      // 포커스는 「그만두기」에. 엔터 한 번이 돈입니다.
       choices: [
         { label: "그만두기", value: false, variant: "default" },
-        { label: "실행 · 과금", value: true, variant: "destructive" },
+        { label: waits ? "대기열에 넣기 · 과금" : "실행 · 과금", value: true, variant: "destructive" },
       ],
     });
     if (!go) return;
-    await fire("/api/qa/run", { slot, combo: entry.name }, slot, `QA · env-00${slot} · ${entry.name}`);
+    const r = await post("/api/qa/run", { slot, combo: entry.name });
+    if (isFail(r)) { say(r.title, r.body); return; }
+    if (r.jobId && !watching.current) watchJob(r.jobId, slot, `QA · env-00${slot} · ${entry.name}`);
     load();
   }
 
-  async function cancelQa() {
-    const go = await confirm<boolean>({
+  async function cancelQa(id: string, queued: boolean) {
+    const go = queued || await confirm<boolean>({
       title: "QA 취소",
-      body: <>도는 실행을 멈춥니다. 보고서·DB 판정은 안 남고 <b className="text-ink">끊김</b>으로 기록됩니다.</>,
+      body: <>도는 실행을 멈춥니다. <b className="text-ink">끊김</b>으로 남습니다.</>,
       choices: [
         { label: "계속 돌리기", value: false, variant: "default" },
         { label: "취소", value: true, variant: "destructive" },
       ],
     });
     if (!go) return;
-    const r = await post("/api/qa/cancel");
+    const r = await post("/api/qa/cancel", { id });
     if (isFail(r)) say(r.title, r.body);
+    load();
   }
 
   const [, tick] = React.useReducer((n: number) => n + 1, 0);
@@ -254,20 +255,14 @@ export default function App() {
   return (
     <>
       <Shell
-        envs={state.slots} host={host} domain={state.domain}
+        envs={state.slots} host={host}
         view={view ?? { kind: "new" }} onView={setView}
         onNew={() => setView({ kind: "new" })}
-        fresh={fresh} stale={stale} onRefresh={load} qaRunning={!!qaJob}>
+        fresh={fresh} stale={stale} onRefresh={load} qaRunning={qaRunning.length} qaQueued={qa?.queue.length ?? 0}>
 
         {offline ? (
           <div className="grid place-items-center px-6">
-            <div className="max-w-[46ch] text-center">
-              <div className="num text-[16px] font-semibold text-bad">관제 응답 없음</div>
-              <p className="mt-2 text-[13.5px] leading-relaxed text-dim">
-                환경이 없는 게 아니라 <b className="text-ink">확인을 못 한 것</b>.
-                4초마다 다시 봅니다.
-              </p>
-            </div>
+            <div className="num text-[15px] font-semibold text-bad">관제 응답 없음</div>
           </div>
         ) : loading ? (
           <div className="p-6"><div className="h-full animate-pulse rounded-panel border border-line bg-panel" /></div>
@@ -276,7 +271,11 @@ export default function App() {
             jobLabel={jobLabel?.startsWith("QA") ? jobLabel : null}
             onRun={runQa} onCancel={cancelQa} onOpen={(id) => setView({ kind: "qa-run", id })} />
         ) : view?.kind === "qa-run" ? (
-          <QaRunView key={view.id} id={view.id} onBack={() => setView({ kind: "qa" })} />
+          <QaRunView key={view.id} id={view.id} onBack={() => setView({ kind: "qa" })}
+            onIdent={openIdent} />
+        ) : view?.kind === "ident" ? (
+          <IdentView key={view.id} id={view.id} onBack={() => setView(back.current)}
+            onOpen={(id) => setView({ kind: "qa-run", id })} onIdent={openIdent} />
         ) : view?.kind === "activity" ? (
           <div className="thin-scroll min-h-0 overflow-y-auto"><Activity rows={audit} err={state.auditErr} /></div>
         ) : view?.kind === "new" ? (
@@ -293,7 +292,7 @@ export default function App() {
         ) : cur ? (
           <EnvView env={cur} working={job === cur.slot} pick={pick} jobLabel={jobLabel}
             onPick={(svc) => tailLogs(cur.slot, svc)} lines={lines}
-            onAct={(a) => act(cur.slot, a)} />
+            onAct={(a) => act(cur.slot, a)} onIdent={openIdent} />
         ) : null}
       </Shell>
 

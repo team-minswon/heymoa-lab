@@ -7,6 +7,8 @@ export type Host = {
   load: number[];
   cpus: number;
   bootedAt: string;
+  /** 보관 규칙을 지금 돌리면 qa/runs 에서 지울 양(S3 확인 전 추정). */
+  qaReclaim?: { mib: number; runs: number; keep: number };
 };
 
 export const fmtLoad = (l: number[]) => l.map((n) => n.toFixed(2)).join("  ");

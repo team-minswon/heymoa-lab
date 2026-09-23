@@ -17,7 +17,7 @@ export function splitLine(raw: string): { who?: string; text: string } {
  *  덮은 동안 무엇이 도는지가 안 보입니다. 랩에서 하는 일의 대부분이 로그를 보는 것이라
  *  오른쪽 전체를 내줍니다 — 고르는 것은 왼쪽, 읽는 것은 오른쪽입니다.
  */
-export function LogPane({ title, lines, live, note = "마지막 300줄부터" }: { title: string; lines: Line[]; live: boolean; note?: string }) {
+export function LogPane({ title, lines, live }: { title: string; lines: Line[]; live: boolean }) {
   const ref = React.useRef<HTMLDivElement>(null);
   const stick = React.useRef(true);
   const [follow, setFollow] = React.useState(true);
@@ -35,26 +35,26 @@ export function LogPane({ title, lines, live, note = "마지막 300줄부터" }:
 
   return (
     <section className="flex min-h-0 min-w-0 flex-col bg-sunk">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-3.5">
+      <header className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
         <span className="num truncate text-[13px] font-semibold text-body">{title}</span>
         {live && (
-          <span className="flex shrink-0 items-center gap-1.5 rounded-chip bg-[color:var(--lab-ok)]/12 px-2 py-0.5">
+          <span className="flex shrink-0 items-center gap-1.5">
             <span className="size-1.5 animate-pulse rounded-full bg-[color:var(--lab-ok)]" />
-            <span className="whitespace-nowrap text-[11px] font-medium text-ok">실시간</span>
+            <span className="whitespace-nowrap text-[11px] text-ok">실시간</span>
           </span>
         )}
         <span className="flex-1" />
 
-        <label className="flex h-8 shrink-0 items-center gap-1.5 rounded-control border border-input
+        <label className="flex h-7 shrink-0 items-center gap-1.5 rounded-control border border-input
                           bg-transparent px-2.5 focus-within:border-[color:var(--lab-accent)]">
           <Search className="size-3.5 shrink-0 text-faint" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="찾기"
-            className="w-28 bg-transparent text-[12.5px] text-ink outline-none placeholder:text-faint" />
+            className="w-20 bg-transparent sm:w-28 text-[12.5px] text-ink outline-none placeholder:text-faint" />
           {q && <button onClick={() => setQ("")} className="cursor-pointer text-faint hover:text-ink">
             <X className="size-3.5" /></button>}
         </label>
 
-        <Button size="sm" variant="outline" onClick={() => { setFollow((f) => !f); stick.current = true; }}>
+        <Button size="sm" variant="ghost" onClick={() => { setFollow((f) => !f); stick.current = true; }}>
           {follow ? <><Pause /> 멈춤</> : <><Play /> 따라가기</>}
         </Button>
       </header>
@@ -64,10 +64,10 @@ export function LogPane({ title, lines, live, note = "마지막 300줄부터" }:
           const el = e.currentTarget;
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
         }}
-        className="thin-scroll min-h-0 flex-1 overflow-auto px-3.5 py-3">
+        className="thin-scroll min-h-0 flex-1 overflow-auto px-3 py-2">
         {shown.length === 0 ? (
           <p className="text-[13px] text-faint">
-            {q ? `「${q}」 에 걸리는 줄 없음` : "받은 줄 없음 · 기다리는 중"}
+            {q ? "없음" : "—"}
           </p>
         ) : (
           <pre className="m-0 whitespace-pre-wrap break-words font-mono text-[12.5px] leading-[1.75] text-body">
@@ -91,13 +91,11 @@ export function LogPane({ title, lines, live, note = "마지막 300줄부터" }:
         )}
       </div>
 
-      <footer className="flex h-8 shrink-0 items-center gap-3 border-t border-line px-3.5">
+      <footer className="flex h-7 shrink-0 items-center gap-3 border-t border-line px-3">
         <span className="num text-[11px] text-faint">
           {q ? `${shown.length} / ${lines.length} 줄` : `${lines.length} 줄`}
         </span>
-        {!follow && <span className="text-[11px] text-warn">멈춤 · 새 줄은 계속 쌓입니다</span>}
-        <span className="flex-1" />
-        <span className="text-[11px] text-faint">{note}</span>
+        {!follow && <span className="text-[11px] text-warn">멈춤</span>}
       </footer>
     </section>
   );
