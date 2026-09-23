@@ -20,6 +20,7 @@ N="${1:?환경 번호 (조합 목록: qa/run.sh --list)}"; shift; ENV=$(printf '
 [ -f "../envs/$ENV/.env" ] || { echo "✗ $ENV 가 없습니다 (./lab ls)"; exit 1; }
 
 # 첫 인자가 경로·옵션이 아니면 조합 이름입니다. 스펙 경로를 직접 주는 옛 사용법은 그대로 됩니다.
+COMBO=""
 case "${1:-}" in
   ''|-*|*/*|*.ts) ;;
   *)
@@ -27,6 +28,7 @@ case "${1:-}" in
     [ -n "$LINE" ] || { echo "✗ 모르는 조합: $1"; combos; exit 2; }
     SET="$(printf '%s' "$LINE" | cut -d'|' -f2)"
     SPECS="$(printf '%s' "$LINE" | cut -d'|' -f3)"
+    COMBO="$1"
     shift
     # 환경은 바꾸지 않습니다. 세트의 줄이 이 환경 .env(= ./lab show N)에 그대로 있어야 돕니다.
     if [ -n "$SET" ]; then
@@ -54,7 +56,18 @@ flock -n 9 || { echo "✗ $ENV 에서 run.sh 가 이미 돌고 있습니다"; ex
 
 ORIGIN="$(grep -m1 '^LAB_ORIGIN=' "../envs/$ENV/.env" | cut -d= -f2-)"
 [ -n "$ORIGIN" ] || { echo "✗ $ENV 에 공개 주소가 없습니다 (./lab up $N --origin public)"; exit 1; }
-ID="$(date -u +%Y%m%dT%H%M%SZ)"; RUN="runs/$ID"; mkdir -p "$RUN/logs"; echo "$ENV" > "$RUN/env"; echo "RUN=$ID"
+ID="$(date -u +%Y%m%dT%H%M%SZ)"; RUN="runs/$ID"
+# 관제 DB 에 running 으로 들어갑니다 — 터미널에서 돌려도 관제에 「도는 중」으로 보입니다.
+# 지금 배포(dep_…)와 데이터 세대를 이 실행에 묶고 deploy.json 을 남깁니다. 배포가 failed 면 여기서 멈춥니다.
+labdb() { command -v node >/dev/null 2>&1 || return 2; node --no-warnings ../platform/labdb.mjs "$@"; }
+SPEC_ARGS=(); for a in "$@"; do case "$a" in *.ts) SPEC_ARGS+=("$a") ;; esac; done
+labdb qa-start "$ID" "$N" "$RUN" --combo "$COMBO" --pid $$ ${SPEC_ARGS[@]+"${SPEC_ARGS[@]}"}; DBRC=$?
+case "$DBRC" in
+  0) trap 'labdb qa-finish "$ID" "$?" "$RUN" >/dev/null' EXIT; trap 'exit 143' TERM INT HUP ;;
+  4) exit 1 ;;
+  *) echo "⚠ 관제 DB 에 이 실행을 못 남깁니다 (labdb exit $DBRC) — 관제 목록에 안 보입니다" ;;
+esac
+mkdir -p "$RUN/logs"; echo "$ENV" > "$RUN/env"; echo "RUN=$ID"
 SINCE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 # web 이 죽어 있으면 Cloudflare 502 화면에서 클릭을 15초씩 기다리다 흩어진 실패만 남깁니다(2026-09-23). 먼저 봅니다.
 for i in $(seq 1 60); do [ "$(curl -s -o /dev/null -w '%{http_code}' "$ORIGIN/")" = 200 ] && break; sleep 5; done

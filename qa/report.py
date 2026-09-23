@@ -26,6 +26,16 @@ def walk(suite):
                 yield spec["title"], r
 
 w(f"# QA 실행 {run.name}\n")
+# 무엇 위에서 돌았나 — `labdb qa-start` 가 남긴 배포 스냅샷. SHA 는 요청이 아니라 컨테이너에서 읽은 것입니다.
+dj = run / "deploy.json"
+if dj.exists():
+    d = json.loads(dj.read_text())
+    dep, gen = d.get("deployment") or {}, d.get("data_generation") or {}
+    sha = lambda k: (dep.get(f"act_{k}") or "—")[:12]
+    w(f"| 환경 | 배포 | 데이터 세대 | server | ai | web |\n|---|---|---|---|---|---|")
+    w(f"| {d.get('slot')} | `{dep.get('id')}` {dep.get('status')} | `{gen.get('id') or '—'}` | `{sha('server')}` | `{sha('ai')}` | `{sha('web')}` |\n")
+    if dep.get("status") == "failed" or dep.get("note"):
+        w(f"> 배포 메모: {dep.get('note')}\n")
 res = run / "result.json"
 if res.exists():
     data = json.loads(res.read_text())
