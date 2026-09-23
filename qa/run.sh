@@ -11,7 +11,7 @@ SINCE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 [ -d node_modules/@playwright/test ] || docker run --rm -v "$PWD:/qa" -w /qa mcr.microsoft.com/playwright:v1.61.1-noble npm i --silent --no-audit --no-fund
 # web 이 죽어 있으면 Cloudflare 502 화면에서 클릭을 15초씩 기다리다 흩어진 실패만 남깁니다(2026-09-23). 먼저 봅니다.
 for i in $(seq 1 60); do [ "$(curl -s -o /dev/null -w '%{http_code}' "$ORIGIN/")" = 200 ] && break; sleep 5; done
-[ "$(curl -s -o /dev/null -w '%{http_code}' "$ORIGIN/")" = 200 ] || { echo "✗ $ORIGIN 가 200 이 아닙니다 -- docker logs heymoa-env-00$ENV-web-1 을 보세요"; exit 1; }
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$ORIGIN/")" = 200 ] || { echo "✗ $ORIGIN 가 200 이 아닙니다 -- docker logs heymoa-$ENV-web-1 을 보세요"; exit 1; }
 docker run --rm --ipc=host -v "$PWD:/qa" -w /qa \
   -e QA_BASE_URL="$ORIGIN" -e QA_ENV="$ENV" -e QA_PATH="${QA_PATH:-/}" -e QA_NOTE_URL="${QA_NOTE_URL:-}" -e QA_RUN_DIR="$RUN" \
   -e QA_STATE_A="state/$ENV-a.json" -e QA_STATE_B="state/$ENV-b.json" \
