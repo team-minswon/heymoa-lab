@@ -21,9 +21,10 @@ import { spawn } from "node:child_process";
 import os from "node:os";
 import { statfs } from "node:fs/promises";
 import { appendFile, readFile, stat, rename } from "node:fs/promises";
-import { statSync } from "node:fs";
+import { statSync, createReadStream } from "node:fs";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, extname, join } from "node:path";
+import { readdir, realpath } from "node:fs/promises";
+import { dirname, extname, join, resolve, sep, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { request as httpRequest } from "node:http";
@@ -165,7 +166,11 @@ function runLab(args, meta = {}) {
   jobs.set(id, job);
 
   if (meta.slot !== undefined) busySlot.set(String(meta.slot), id);
-  const child = spawn(LAB, args, { cwd: ROOT, env: { ...process.env, NO_COLOR: "1" } });
+  // QA 는 `lab` 이 아니라 `bash -c` 를 부릅니다(`meta.cmd`). 취소가 자식까지 죽이도록
+  // 그때만 프로세스 그룹을 따로 세웁니다(`detached`) -- `kill(-pid)` 가 그 그룹을 칩니다.
+  const child = spawn(meta.cmd ?? LAB, meta.cmdArgs ?? args,
+    { cwd: ROOT, env: { ...process.env, NO_COLOR: "1" }, detached: !!meta.detached });
+  job.child = child;
   const push = (chunk, stream) => {
     for (const line of chunk.toString().split("\n")) {
       if (!line) continue;
@@ -178,12 +183,15 @@ function runLab(args, meta = {}) {
   };
   child.stdout.on("data", (c) => push(c, "out"));
   child.stderr.on("data", (c) => push(c, "err"));
-  child.on("close", async (code) => {
+  child.on("close", async (code, signal) => {
+    // 신호로 죽으면 code 가 null 입니다. 기록에 「실패 null」이 남지 않게 셸 관례대로 셉니다.
+    if (code === null) code = 128 + (os.constants.signals[signal] ?? 0);
+    const extra = (await meta.onClose?.(job).catch(() => null)) ?? {};
     job.done = true;
     if (meta.slot !== undefined && busySlot.get(String(meta.slot)) === id) busySlot.delete(String(meta.slot));
     job.code = code;
     for (const send of job.listeners) send("done", { code });
-    await audit({ actor: meta.actor ?? "local", action: args[0], args: args.slice(1), exit: code });
+    await audit({ actor: meta.actor ?? "local", action: args[0], args: args.slice(1), exit: code, ...extra });
   });
 
   // 오래된 job 을 흘려보냅니다. 창을 닫아도 기록은 audit.jsonl 에 남습니다.
@@ -504,6 +512,208 @@ async function snapshot() {
   return { slots, sets, maxSlot: MAX_SLOT, domain: PUBLIC_SUFFIX || null, auditErr };
 }
 
+// ── QA ──────────────────────────────────────────────────────────────────────
+// 정본은 `qa/runs/<RUN ID>/` 입니다. 여기는 읽어서 보여 주고, 실행은 `qa/seed.sh`·`qa/run.sh` 를
+// 그대로 부릅니다 -- 시나리오도 판정도 `qa/` 가 압니다.
+// 🔴 **한 번에 하나.** 실행 하나가 진짜 업체를 약 7분 부르고 2코어를 다 씁니다.
+//    누가 무엇을 돌렸나는 `audit.jsonl` 의 `action: "qa"` 줄(`run` 에 RUN ID)이 정본입니다.
+const QA_DIR = join(ROOT, "qa");
+const RUNS = join(QA_DIR, "runs");
+const RUN_ID = /^\d{8}T\d{6}Z$/;
+let qaJob = null;
+
+/** 고를 수 있는 조합. `qa/run.sh --list` 가 있으면 그것이 정본(`이름 설명` 한 줄씩),
+ *  없으면 `qa/tests/*.spec.ts` 를 하나씩. **이 목록 밖의 값은 실행 인자로 못 나갑니다.** */
+async function qaCombos() {
+  const listed = (await sh(join(QA_DIR, "run.sh"), ["--list"], { cwd: QA_DIR, timeout: 10_000 }))
+    .split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"))
+    .map((l) => { const [name, ...rest] = l.split(/\s+/); return { name, desc: rest.join(" "), args: [name] }; })
+    .filter((c) => /^[\w.\/-]{1,80}$/.test(c.name));
+  if (listed.length) return { source: "list", combos: listed };
+  const specs = await readdir(join(QA_DIR, "tests")).catch(() => []);
+  const combos = specs.filter((f) => f.endsWith(".spec.ts")).sort()
+    .map((f) => ({ name: `tests/${f}`, desc: "", args: [`tests/${f}`] }));
+  const base = ["tests/flow.spec.ts", "tests/special.spec.ts"];
+  if (base.every((b) => combos.some((c) => c.name === b)))
+    combos.unshift({ name: "flow+special", desc: "README 의 기본 한 벌", args: base });
+  return { source: "specs", combos };
+}
+
+/** 도는 QA 의 RUN ID. `run.sh` 가 시작 시각으로 이름을 짓고 끝에서야 말하므로,
+ *  **띄우기 전에 없던 디렉터리**로 알아냅니다. 터미널에서 같은 때 돌리면 헷갈립니다. */
+async function qaRunId(job) {
+  if (job.runId) return job.runId;
+  const fresh = (await readdir(RUNS).catch(() => [])).filter((d) => RUN_ID.test(d) && !job.before.has(d)).sort();
+  job.runId = fresh.at(-1) ?? null;
+  return job.runId;
+}
+
+async function auditAll() {
+  const parse = (raw) => raw.split("\n").filter(Boolean)
+    .map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  return parse(await readFile(AUDIT + ".1", "utf8").catch(() => ""))
+    .concat(parse(await readFile(AUDIT, "utf8").catch(() => "")));
+}
+
+const summaries = new Map();   // 끝난 실행만. 끝난 것은 안 바뀝니다.
+async function runSummary(id) {
+  if (summaries.has(id)) return summaries.get(id);
+  const dir = join(RUNS, id);
+  const exitRaw = await readFile(join(dir, "exit"), "utf8").catch(() => null);
+  const exit = exitRaw === null || exitRaw.trim() === "" ? null : Number(exitRaw.trim());
+  const result = await readFile(join(dir, "result.json"), "utf8").then(JSON.parse).catch(() => null);
+  const argv = result?.config?.argv ?? [];
+  const st = result?.stats;
+  // 환경 번호는 결과 어디에도 없습니다. 브라우저가 연 주소(events.jsonl)에서 읽습니다.
+  const ev = await readFile(join(dir, "events.jsonl"), "utf8").then((s) => s.slice(0, 4000)).catch(() => "");
+  const slot = /env-0*(\d+)\./.exec(ev)?.[1];
+  const d = /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/.exec(id);
+  const out = {
+    id,
+    at: `${d[1]}-${d[2]}-${d[3]}T${d[4]}:${d[5]}:${d[6]}Z`,
+    exit,
+    slot: slot ? Number(slot) : null,
+    specs: argv.includes("test") ? argv.slice(argv.indexOf("test") + 1) : [],
+    passed: st?.expected ?? null, failed: st ? st.unexpected : null,
+    flaky: st?.flaky ?? null, skipped: st?.skipped ?? null,
+    ms: st?.duration ?? null,
+  };
+  if (exit !== null) summaries.set(id, out);
+  return out;
+}
+
+async function qaRuns() {
+  const ids = (await readdir(RUNS).catch(() => [])).filter((d) => RUN_ID.test(d)).sort().reverse().slice(0, 200);
+  const byRun = new Map((await auditAll()).filter((r) => r.action === "qa" && r.run).map((r) => [r.run, r]));
+  const live = qaJob && !qaJob.done ? await qaRunId(qaJob) : null;
+  return Promise.all(ids.map(async (id) => {
+    const s = await runSummary(id);
+    const a = byRun.get(id) ?? (id === live ? { actor: qaJob.actor, args: qaJob.args.slice(1) } : null);
+    return {
+      ...s,
+      // 끝을 못 봤으면(exit 없음) 도는 중이거나 도중에 죽은 것입니다. 둘을 가릅니다.
+      state: s.exit !== null ? (s.exit === 0 ? "pass" : "fail") : id === live ? "running" : "cut",
+      actor: a?.actor ?? null, combo: a?.args?.[1] ?? null,
+    };
+  }));
+}
+
+/** `qa/runs/<id>/` 밑의 파일 목록. Playwright html 보고서(`html/`)는 뺍니다 -- 수백 개입니다. */
+async function runFiles(id) {
+  const root = join(RUNS, id), out = [];
+  async function walk(dir) {
+    for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      const full = join(dir, e.name), rel = relative(root, full);
+      if (e.isDirectory()) { if (rel !== "html") await walk(full); }
+      else if (e.isFile()) out.push({ path: rel, size: (await stat(full)).size });
+    }
+  }
+  await walk(root);
+  return out.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+const QA_TYPES = {
+  ".webm": "video/webm", ".png": "image/png", ".zip": "application/zip",
+  ".json": "application/json; charset=utf-8",
+  ".md": "text/plain; charset=utf-8", ".log": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8",
+  ".yml": "text/plain; charset=utf-8", ".jsonl": "text/plain; charset=utf-8",
+  // 🔴 html 은 **글자로** 냅니다. 이 출처(관제)에서 남의 스크립트가 돌면 버튼을 대신 누릅니다.
+  ".html": "text/plain; charset=utf-8",
+};
+
+/** 🔴 **`qa/runs/<id>/` 밖으로 못 나갑니다.** `..`·절대경로는 `resolve` 가 풀고,
+ *  심볼릭 링크는 `realpath` 가 풉니다 -- 둘 다 푼 뒤에 앞머리를 봅니다. */
+async function sendRunFile(req, res, id, rel) {
+  const base = await realpath(join(RUNS, id)).catch(() => null);
+  if (!base) return json(res, 404, { error: "그 실행이 없습니다" });
+  const file = await realpath(resolve(base, rel)).catch(() => null);
+  if (!file || !file.startsWith(base + sep)) return json(res, 404, { error: "그 파일이 없습니다" });
+  const st = await stat(file);
+  if (!st.isFile()) return json(res, 404, { error: "파일이 아닙니다" });
+  const head = {
+    "content-type": QA_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream",
+    "accept-ranges": "bytes", "x-content-type-options": "nosniff", "cache-control": "private, max-age=60",
+  };
+  // `<video>` 는 Range 로 끊어 받습니다. 206 이 없으면 되감기가 안 됩니다.
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
+  if (m && (m[1] || m[2])) {
+    const size = st.size;
+    let start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
+    let end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+    if (start > end || start >= size) {
+      res.writeHead(416, { "content-range": `bytes */${size}` });
+      return res.end();
+    }
+    res.writeHead(206, { ...head, "content-length": end - start + 1, "content-range": `bytes ${start}-${end}/${size}` });
+    return createReadStream(file, { start, end }).pipe(res);
+  }
+  res.writeHead(200, { ...head, "content-length": st.size });
+  createReadStream(file).pipe(res);
+}
+
+/** `/api/qa*` 를 받습니다. 처리했으면 true, 아니면 undefined (아래 404 로 갑니다). */
+async function qaRoute(req, res, p, actor) {
+  let m;
+  if (p === "/api/qa" && req.method === "GET") {
+    const running = qaJob && !qaJob.done
+      ? { jobId: qaJob.id, actor: qaJob.actor, slot: qaJob.slot, combo: qaJob.combo, at: qaJob.at,
+          runId: await qaRunId(qaJob) }
+      : null;
+    json(res, 200, { running, runs: await qaRuns() });
+    return true;
+  }
+  if (p === "/api/qa/combos") {
+    const { source, combos } = await qaCombos();
+    json(res, 200, { source, combos: combos.map(({ name, desc }) => ({ name, desc })) });
+    return true;
+  }
+  if (p === "/api/qa/run" && req.method === "POST") {
+    const b = await body(req);
+    const slot = String(b.slot ?? "");
+    if (!isSlot(slot) || !existsSync(join(ENVS, `env-${slot.padStart(3, "0")}`, ".env")))
+      return json(res, 400, { error: "떠 있는 환경 번호가 아닙니다" }), true;
+    const combo = (await qaCombos()).combos.find((c) => c.name === b.combo);
+    if (!combo) return json(res, 400, { error: `모르는 조합입니다: ${String(b.combo).slice(0, 60)}` }), true;
+    // 겹치면 **거절합니다.** 누가 돌리는지를 같이 말합니다 -- 기다릴지 물어볼지 사람이 정합니다.
+    if (qaJob && !qaJob.done)
+      return json(res, 409, { error: `QA 가 이미 돌고 있습니다 — ${qaJob.actor} · env-00${qaJob.slot} · ${qaJob.combo}`,
+        jobId: qaJob.id, actor: qaJob.actor }), true;
+    const holder = busySlot.get(slot);
+    if (holder && !jobs.get(holder)?.done)
+      return json(res, 409, { error: `env-00${slot} 에 아직 도는 작업이 있습니다`, jobId: holder }), true;
+    const before = new Set(await readdir(RUNS).catch(() => []));
+    // 셸을 지나지만 **값은 인자로만** 갑니다(`$1`·`$@`). 조합은 위 목록에서 왔습니다.
+    qaJob = runLab(["qa", slot, combo.name], {
+      actor, slot: Number(slot), combo: combo.name, before, detached: true, cmd: "bash",
+      cmdArgs: ["-c", 'qa/seed.sh "$1" && exec qa/run.sh "$@"', "qa", slot, ...combo.args],
+      onClose: async (job) => ({ run: await qaRunId(job), ...(job.cancelledBy ? { cancelledBy: job.cancelledBy } : {}) }),
+    });
+    json(res, 202, { jobId: qaJob.id });
+    return true;
+  }
+  if (p === "/api/qa/cancel" && req.method === "POST") {
+    if (!qaJob || qaJob.done) return json(res, 409, { error: "도는 QA 가 없습니다" }), true;
+    qaJob.cancelledBy = actor;
+    // 그룹째 칩니다. `docker run` 은 받은 신호를 컨테이너 안 playwright 에 넘깁니다.
+    try { process.kill(-qaJob.child.pid, "SIGTERM"); } catch { /* 이미 끝났으면 그만입니다 */ }
+    json(res, 202, { jobId: qaJob.id });
+    return true;
+  }
+  if ((m = /^\/api\/qa\/run\/(\d{8}T\d{6}Z)$/.exec(p))) {
+    if (!existsSync(join(RUNS, m[1]))) return json(res, 404, { error: "그 실행이 없습니다" }), true;
+    const all = await qaRuns();
+    json(res, 200, { ...(all.find((r) => r.id === m[1]) ?? await runSummary(m[1])), files: await runFiles(m[1]) });
+    return true;
+  }
+  if ((m = /^\/api\/qa\/file\/(\d{8}T\d{6}Z)\/(.+)$/.exec(p))) {
+    let rel;
+    try { rel = decodeURIComponent(m[2]); } catch { return json(res, 400, { error: "경로" }), true; }
+    await sendRunFile(req, res, m[1], rel);
+    return true;
+  }
+  return undefined;
+}
+
 // ── HTTP ────────────────────────────────────────────────────────────────────
 const json = (res, code, body) => {
   res.writeHead(code, { "content-type": "application/json; charset=utf-8" });
@@ -587,6 +797,8 @@ const server = createServer(async (req, res) => {
     if (p === "/api/refs") return json(res, 200, await refs());
 
     if (p === "/api/host") return json(res, 200, await hostInfo());
+
+    if (p.startsWith("/api/qa") && await qaRoute(req, res, p, actor)) return;
 
     let m;
     // ⚠️ **화면의 버튼과 이 목록이 같아야 합니다.** 예전에 `smoke` 가 빠져 있어서

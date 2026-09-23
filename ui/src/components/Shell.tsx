@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Plus, History, BookOpen, RefreshCw, FlaskConical } from "lucide-react";
+import { Plus, History, BookOpen, RefreshCw, FlaskConical, ClipboardCheck } from "lucide-react";
 import { Separator } from "@/components/ui/separator";
 import { Dot, fmtSize } from "@/components/Meter";
 import { slotColor } from "@/lib/palette";
@@ -7,7 +7,8 @@ import { ENV_MiB, envState, type Env } from "@/lib/lab";
 import type { Host } from "@/lib/box";
 import { cn } from "@/lib/utils";
 
-export type View = { kind: "env"; slot: number } | { kind: "new" } | { kind: "activity" };
+export type View = { kind: "env"; slot: number } | { kind: "new" } | { kind: "activity" }
+  | { kind: "qa" } | { kind: "qa-run"; id: string };
 
 const TONE = { run: "ok", busy: "warn", fail: "bad", idle: "idle" } as const;
 
@@ -59,11 +60,11 @@ function Gauge({ label, used, total, tone }: { label: string; used: number; tota
  *  밀립니다. 대신 **항상 보입니다.**
  */
 export function Shell({
-  envs, host, view, onView, onNew, fresh, stale, onRefresh, domain, children,
+  envs, host, view, onView, onNew, fresh, stale, onRefresh, domain, qaRunning, children,
 }: {
   envs: Env[]; host: Host | null; view: View; onView: (v: View) => void;
   onNew: () => void; fresh: string; stale: boolean; onRefresh: () => void;
-  domain: string | null; children: React.ReactNode;
+  domain: string | null; qaRunning?: boolean; children: React.ReactNode;
 }) {
   const free = host ? Math.max(0, host.mem.total - host.mem.used) : 0;
   const swapPct = host?.swap.total ? (host.swap.used * 100) / host.swap.total : 0;
@@ -104,6 +105,9 @@ export function Shell({
 
           <Separator className="my-3 bg-line-soft" />
 
+          <NavItem icon={<ClipboardCheck />} label="QA" active={view.kind === "qa" || view.kind === "qa-run"}
+            onClick={() => onView({ kind: "qa" })}
+            right={qaRunning ? <Dot tone="warn" pulse /> : undefined} />
           <NavItem icon={<History />} label="기록" active={view.kind === "activity"}
             onClick={() => onView({ kind: "activity" })} />
           <a href="/docs" className="flex w-full items-center gap-2.5 rounded-control py-2 pr-2.5 pl-3

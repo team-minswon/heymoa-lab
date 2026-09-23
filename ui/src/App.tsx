@@ -3,9 +3,10 @@ import { Shell, type View } from "@/components/Shell";
 import { EnvView } from "@/components/EnvView";
 import { NewEnvView } from "@/components/NewEnvView";
 import { Activity } from "@/components/Activity";
+import { QaRunView, QaView } from "@/components/Qa";
 import { Confirm, type AskSpec } from "@/components/Confirm";
 import { splitLine, type Line } from "@/components/LogPane";
-import { getAudit, getHost, getState, isFail, post } from "@/lib/api";
+import { getAudit, getHost, getQa, getState, isFail, post, type Qa } from "@/lib/api";
 import { type AuditRow, type State } from "@/lib/lab";
 import type { Host } from "@/lib/box";
 
@@ -27,6 +28,8 @@ export default function App() {
   // 진단 결과를 띄워 놓고 「env-001 · 전체 로그」라고 적혀 있었습니다.
   const [jobLabel, setJobLabel] = React.useState<string | null>(null);
   const es = React.useRef<EventSource | null>(null);
+  const watching = React.useRef<string | null>(null);   // 지금 붙어 있는 작업 id
+  const [qa, setQa] = React.useState<Qa | null>(null);
 
   const confirm = React.useCallback(<T,>(spec: Omit<AskSpec<T>, "resolve">) =>
     new Promise<T | null>((resolve) => {
@@ -41,6 +44,7 @@ export default function App() {
       setState(s); setLastOk(Date.now()); setOffline(false); setLoading(false);
       setAudit(await getAudit());
       setHost(await getHost());
+      setQa(await getQa());
     } catch {
       // 🔴 조용히 삼키면 **빈 화면이 「환경이 없나?」로 읽힙니다** — 실제로는 못 물어본 것입니다.
       setOffline(true); setLoading(false);
@@ -84,7 +88,7 @@ export default function App() {
     es.current?.close();
     setJob(slot); setLines([]); setPick(""); setJobLabel(label);
     const src = new EventSource(`/api/job/${id}/stream`);
-    es.current = src;
+    es.current = src; watching.current = id;
     src.addEventListener("line", (e) => {
       const d = JSON.parse((e as MessageEvent).data);
       const { who, text } = splitLine(d.text as string);
@@ -93,7 +97,7 @@ export default function App() {
     src.addEventListener("done", (e) => {
       const { code } = JSON.parse((e as MessageEvent).data);
       append({ text: code === 0 ? "— 완료 —" : `— 실패 (exit ${code}) —`, kind: code === 0 ? "meta" : "err" });
-      src.close(); es.current = null; setJob(null); load();
+      src.close(); es.current = null; watching.current = null; setJob(null); load();
       // 🔴 **자동으로 로그로 넘어가지 않습니다.** 예전엔 400ms 뒤에 전체 로그가 덮어썼는데,
       //    진단과 안전 검사는 **그 출력을 읽는 것이 목적**이라 볼 수가 없었습니다.
       //    돌아가는 길은 왼쪽 목록에 늘 있습니다.
@@ -105,6 +109,7 @@ export default function App() {
     src.onerror = () => {
       src.close();
       if (es.current === src) es.current = null;
+      watching.current = null;
       setJob(null);
       append({ text: "— 작업 소식 끊김 · 「진단」이나 로그로 확인 —", kind: "err" });
     };
@@ -175,6 +180,46 @@ export default function App() {
     fire(`/api/env/${slot}/${a}`, {}, slot, `${env.name} · ${LABEL[a] ?? a}`);
   }
 
+  // 🔵 **QA 화면에 오면 도는 QA 에 붙습니다** — 남이 돌린 것이든 새로고침한 뒤든.
+  const qaJob = qa?.running ?? null;
+  React.useEffect(() => {
+    if (view?.kind !== "qa" || !qaJob || watching.current === qaJob.jobId) return;
+    watchJob(qaJob.jobId, qaJob.slot, `QA · env-00${qaJob.slot} · ${qaJob.combo}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view?.kind, qaJob?.jobId]);
+
+  async function runQa(slot: number, combo: string) {
+    const go = await confirm<boolean>({
+      title: `QA 실행 · env-00${slot}`,
+      body: (<>조합 <b className="num text-ink">{combo}</b><br /><br />
+        · <b className="text-ink">진짜 업체를 부릅니다</b> — Soniox · pyannote · LLM, <b className="text-ink">비용이 듭니다</b><br />
+        · 약 7분. 도는 동안 이 환경의 다른 작업과 다른 QA 는 막힙니다<br />
+        · 먼저 <span className="num">qa/seed.sh</span> 가 QA 계정 둘을 이 환경 DB 에 넣습니다</>),
+      // 🔴 **포커스는 「그만두기」에.** 엔터 한 번이 돈입니다(`내리기` 와 같은 규칙).
+      choices: [
+        { label: "그만두기", value: false, variant: "default" },
+        { label: "실행 · 과금", value: true, variant: "destructive" },
+      ],
+    });
+    if (!go) return;
+    await fire("/api/qa/run", { slot, combo }, slot, `QA · env-00${slot} · ${combo}`);
+    load();
+  }
+
+  async function cancelQa() {
+    const go = await confirm<boolean>({
+      title: "QA 취소",
+      body: <>도는 실행을 멈춥니다. 보고서·DB 판정은 안 남고 <b className="text-ink">끊김</b>으로 기록됩니다.</>,
+      choices: [
+        { label: "계속 돌리기", value: false, variant: "default" },
+        { label: "취소", value: true, variant: "destructive" },
+      ],
+    });
+    if (!go) return;
+    const r = await post("/api/qa/cancel");
+    if (isFail(r)) say(r.title, r.body);
+  }
+
   const [, tick] = React.useReducer((n: number) => n + 1, 0);
   React.useEffect(() => { const t = setInterval(tick, 1000); return () => clearInterval(t); }, []);
 
@@ -189,7 +234,7 @@ export default function App() {
         envs={state.slots} host={host} domain={state.domain}
         view={view ?? { kind: "new" }} onView={setView}
         onNew={() => setView({ kind: "new" })}
-        fresh={fresh} stale={stale} onRefresh={load}>
+        fresh={fresh} stale={stale} onRefresh={load} qaRunning={!!qaJob}>
 
         {offline ? (
           <div className="grid place-items-center px-6">
@@ -203,6 +248,12 @@ export default function App() {
           </div>
         ) : loading ? (
           <div className="p-6"><div className="h-full animate-pulse rounded-panel border border-line bg-panel" /></div>
+        ) : view?.kind === "qa" ? (
+          <QaView envs={state.slots} qa={qa} lines={jobLabel?.startsWith("QA") ? lines : []}
+            jobLabel={jobLabel?.startsWith("QA") ? jobLabel : null}
+            onRun={runQa} onCancel={cancelQa} onOpen={(id) => setView({ kind: "qa-run", id })} />
+        ) : view?.kind === "qa-run" ? (
+          <QaRunView key={view.id} id={view.id} onBack={() => setView({ kind: "qa" })} />
         ) : view?.kind === "activity" ? (
           <div className="thin-scroll min-h-0 overflow-y-auto"><Activity rows={audit} err={state.auditErr} /></div>
         ) : view?.kind === "new" ? (

@@ -52,3 +52,31 @@ export async function getHost(): Promise<Host | null> {
     return r.ok ? await r.json() : null;
   } catch { return null; }
 }
+
+// ── QA ── `platform/server.mjs` 의 `qaRoute` 가 정본입니다.
+export type QaRun = {
+  id: string; at: string; exit: number | null; slot: number | null; specs: string[];
+  passed: number | null; failed: number | null; flaky: number | null; skipped: number | null;
+  ms: number | null;
+  /** exit 가 없으면 도는 중(`running`)이거나 도중에 끊긴 것(`cut`)입니다. */
+  state: "pass" | "fail" | "running" | "cut";
+  /** 관제에서 돌린 것만 압니다. 터미널에서 돌린 것은 null. */
+  actor: string | null; combo: string | null;
+};
+export type QaRunning = { jobId: string; actor: string; slot: number; combo: string; at: number; runId: string | null };
+export type Qa = { running: QaRunning | null; runs: QaRun[] };
+export type QaCombo = { name: string; desc: string };
+export type QaFile = { path: string; size: number };
+
+export async function getQa(): Promise<Qa | null> {
+  try { const r = await fetch("/api/qa"); return r.ok ? await r.json() : null; } catch { return null; }
+}
+export async function getQaCombos(): Promise<{ source: "list" | "specs"; combos: QaCombo[] } | null> {
+  try { const r = await fetch("/api/qa/combos"); return r.ok ? await r.json() : null; } catch { return null; }
+}
+export async function getQaRun(id: string): Promise<(QaRun & { files: QaFile[] }) | null> {
+  try { const r = await fetch(`/api/qa/run/${id}`); return r.ok ? await r.json() : null; } catch { return null; }
+}
+/** 파일 하나의 주소. 경로에 한글·공백·`→` 가 들어 있어 조각마다 인코딩합니다. */
+export const qaFile = (id: string, path: string) =>
+  `/api/qa/file/${id}/${path.split("/").map(encodeURIComponent).join("/")}`;

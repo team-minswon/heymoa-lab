@@ -17,7 +17,7 @@ export function splitLine(raw: string): { who?: string; text: string } {
  *  덮은 동안 무엇이 도는지가 안 보입니다. 랩에서 하는 일의 대부분이 로그를 보는 것이라
  *  오른쪽 전체를 내줍니다 — 고르는 것은 왼쪽, 읽는 것은 오른쪽입니다.
  */
-export function LogPane({ title, lines, live }: { title: string; lines: Line[]; live: boolean }) {
+export function LogPane({ title, lines, live, note = "마지막 300줄부터" }: { title: string; lines: Line[]; live: boolean; note?: string }) {
   const ref = React.useRef<HTMLDivElement>(null);
   const stick = React.useRef(true);
   const [follow, setFollow] = React.useState(true);
@@ -97,7 +97,7 @@ export function LogPane({ title, lines, live }: { title: string; lines: Line[]; 
         </span>
         {!follow && <span className="text-[11px] text-warn">멈춤 · 새 줄은 계속 쌓입니다</span>}
         <span className="flex-1" />
-        <span className="text-[11px] text-faint">마지막 300줄부터</span>
+        <span className="text-[11px] text-faint">{note}</span>
       </footer>
     </section>
   );
