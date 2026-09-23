@@ -214,23 +214,30 @@ test("대표 동선 2 — 분석 이후", async ({ a: page }) => {
 
   // 🔴 fill() 을 쓰지 않습니다 — contenteditable 을 통째로 바꿔 미리 붙은 회의록 칩까지 지웁니다(첫 질문도 noteIds=[] 로 나갔습니다).
   //    칩 뒤에 이어 치고, 서버로 실제로 간 범위(noteIds)를 요청 본문에서 잡아 남깁니다.
-  let lastScope: { noteIds: string[] | null; chips: number } = { noteIds: null, chips: 0 };
+  let lastScope: { noteIds: string[] | null; chips: number; message: string | null } = { noteIds: null, chips: 0, message: null };
   const ask = async (q: string) => {
     const before = await page.getByTestId("assistant-message").count();
     const box = page.getByLabel("메시지");
     await expect.soft(box.locator('[data-scope-chip="note"]'), `보내기 전 회의록 칩 — 「${q}」`).toHaveCount(1, { timeout: 10_000 });
     const chips = await box.locator('[data-scope-chip="note"]').count();
-    await box.click();
-    await page.keyboard.press("End");
+    // 🔴 click()+End 로는 캐럿이 칩(contenteditable=false) 쪽에 걸려 글자가 안 들어갔습니다 — 칩만 보내고 통과로 읽혔습니다(run 20260923T133810Z).
+    //    캐럿을 편집기 맨 끝에 직접 두고 치고, 편집기와 요청 본문 둘 다에 질문이 들어갔는지 봅니다.
+    await box.evaluate((el) => {
+      (el as HTMLElement).focus();
+      const r = document.createRange(); r.selectNodeContents(el); r.collapse(false);
+      const sel = getSelection()!; sel.removeAllRanges(); sel.addRange(r);
+    });
     await page.keyboard.type(q);
+    await expect(box, "편집기에 질문이 들어갔나").toContainText(q);
     const sent = page.waitForRequest((r) => r.method() === "POST" && (r.postData() ?? "").includes('"noteIds"'), { timeout: 30_000 });
     await page.getByRole("button", { name: "보내기", exact: true }).click();
     const body = await sent.then((r) => r.postDataJSON(), () => null);
+    expect(String(body?.message ?? ""), "요청 본문 message 에 질문이 있나").toContain(q);
     await expect(page.getByTestId("assistant-message")).toHaveCount(before + 1, { timeout: 60_000 });
     await expect(page.getByRole("button", { name: "보내기", exact: true })).toBeVisible({ timeout: 3 * 60_000 });
     const a = await page.getByTestId("assistant-message").last().innerText();
-    lastScope = { noteIds: body?.noteIds ?? null, chips };
-    note("chat", { q, a: a.slice(0, 800), chips, noteIds: body?.noteIds ?? null, projectIds: body?.projectIds ?? null });
+    lastScope = { noteIds: body?.noteIds ?? null, chips, message: body?.message ?? null };
+    note("chat", { q, a: a.slice(0, 800), chips, message: body?.message ?? null, noteIds: body?.noteIds ?? null, projectIds: body?.projectIds ?? null });
     return a;
   };
 

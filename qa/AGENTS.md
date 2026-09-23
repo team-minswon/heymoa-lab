@@ -71,5 +71,5 @@ aws s3 sync s3://heymoa-lab-audio/qa/runs/<ID>/ ~/Desktop/heymoa/lab-evidence/qa
 
 ## 채팅 입력 — `fill()` 금지
 
-메시지 편집기는 contenteditable 이고 회의록 칩이 **미리 붙어** 있습니다. `fill()` 은 내용을 통째로 바꿔 칩까지 지웁니다 — 2026-09-23 의 채팅 담당자 fail 이 그것으로 첫 질문부터 `noteIds=[]` 였습니다. 편집기를 누르고 `End` 뒤 `keyboard.type` 으로 칩 뒤에 이어 치고, 보내기 전에 `[data-scope-chip="note"]` 1개를 확인하고, 요청 본문의 `noteIds` 를 `note("chat", …)` 에 남깁니다(`flow.spec.ts` 의 `ask`).
+메시지 편집기는 contenteditable 이고 회의록 칩이 **미리 붙어** 있습니다. `fill()` 은 내용을 통째로 바꿔 칩까지 지웁니다 — 2026-09-23 의 채팅 담당자 fail 이 그것으로 첫 질문부터 `noteIds=[]` 였습니다. 캐럿을 편집기 맨 끝에 직접 두고(`Range` 로 — `click()`+`End` 는 캐럿이 칩에 걸려 글자가 안 들어갔고 칩만 보낸 답이 통과로 읽혔습니다, run 20260923T133810Z) `keyboard.type` 으로 이어 치고, 편집기와 요청 본문 `message` 둘 다에 질문이 있는지 확인하고, 보내기 전에 `[data-scope-chip="note"]` 1개를 확인하고, 요청 본문의 `noteIds` 를 `note("chat", …)` 에 남깁니다(`flow.spec.ts` 의 `ask`).
 
