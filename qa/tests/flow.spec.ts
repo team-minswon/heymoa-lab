@@ -212,14 +212,25 @@ test("대표 동선 2 — 분석 이후", async ({ a: page }) => {
     await page.goto(back);
   });
 
+  // 🔴 fill() 을 쓰지 않습니다 — contenteditable 을 통째로 바꿔 미리 붙은 회의록 칩까지 지웁니다(첫 질문도 noteIds=[] 로 나갔습니다).
+  //    칩 뒤에 이어 치고, 서버로 실제로 간 범위(noteIds)를 요청 본문에서 잡아 남깁니다.
+  let lastScope: { noteIds: string[] | null; chips: number } = { noteIds: null, chips: 0 };
   const ask = async (q: string) => {
     const before = await page.getByTestId("assistant-message").count();
-    await page.getByLabel("메시지").fill(q);
+    const box = page.getByLabel("메시지");
+    await expect.soft(box.locator('[data-scope-chip="note"]'), `보내기 전 회의록 칩 — 「${q}」`).toHaveCount(1, { timeout: 10_000 });
+    const chips = await box.locator('[data-scope-chip="note"]').count();
+    await box.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(q);
+    const sent = page.waitForRequest((r) => r.method() === "POST" && (r.postData() ?? "").includes('"noteIds"'), { timeout: 30_000 });
     await page.getByRole("button", { name: "보내기", exact: true }).click();
+    const body = await sent.then((r) => r.postDataJSON(), () => null);
     await expect(page.getByTestId("assistant-message")).toHaveCount(before + 1, { timeout: 60_000 });
     await expect(page.getByRole("button", { name: "보내기", exact: true })).toBeVisible({ timeout: 3 * 60_000 });
     const a = await page.getByTestId("assistant-message").last().innerText();
-    note("chat", { q, a: a.slice(0, 800) });
+    lastScope = { noteIds: body?.noteIds ?? null, chips };
+    note("chat", { q, a: a.slice(0, 800), chips, noteIds: body?.noteIds ?? null, projectIds: body?.projectIds ?? null });
     return a;
   };
 
@@ -243,7 +254,7 @@ test("대표 동선 2 — 분석 이후", async ({ a: page }) => {
     const names = ["QA 에이", "QA 비"].filter((n) => a.includes(n));
     const bad = ["확인되지 않", "발화자"].filter((w) => a.includes(w));
     const verdict = names.length && !bad.length ? "pass" : "fail";
-    note("chat-assignee", { q, a: a.slice(0, 1500), names, bad, verdict });
+    note("chat-assignee", { q, a: a.slice(0, 1500), names, bad, verdict, ...lastScope });
     expect.soft(verdict, `채팅 답에 담당자 이름이 없습니다 — 이름 ${names.join(",") || "없음"} · 금지어 ${bad.join(",") || "없음"}`).toBe("pass");
     await snap(page, "채팅-담당자");
   });

@@ -130,6 +130,7 @@ if tj.exists():
 for e in (json.loads(x) for x in (ev.read_text().splitlines() if ev.exists() else []) if '"chat-assignee"' in x):
     w(f"## {'✅' if e['verdict'] == 'pass' else '❌'} 채팅 담당자 판정\n")
     w(f"이름 {', '.join(e['names']) or '없음'} · 금지어 {', '.join(e['bad']) or '없음'} — 이름이 하나 이상이고 「확인되지 않」·「발화자」가 없으면 통과\n")
+    w(f"범위 회의록 칩 {e.get('chips', '—')} · 보낸 noteIds {e.get('noteIds')}\n")
     w(f"- Q. {e['q']}\n- A. {e['a'][:600].replace(chr(10), ' ')}\n")
 
 # ── 사람이 할 일 ─────────────────────────────────────────────────────────
@@ -143,7 +144,7 @@ w("4. **화자 분리** — 두 목소리(유나·리드)가 두 화자로 갈�
 if chats:
     w("5. **채팅 답변 판단** — 사실과 맞는지, 근거를 댔는지, 연속 질의에서 앞 맥락을 이었는지:")
     for c in chats:
-        w(f"   - Q. {c['q']}\n     A. {c['a'][:300].replace(chr(10), ' ')}")
+        w(f"   - Q. {c['q']} (noteIds {len(c['noteIds']) if c.get('noteIds') is not None else '—'})\n     A. {c['a'][:300].replace(chr(10), ' ')}")
 w("6. **Google 로그인 한 번** — 이 실행은 토큰을 직접 심었습니다. 운영 배포 전 실제 OAuth 동선은 손으로 한 번")
 w("7. **경고 이상 로그** — 위 타임라인의 ERROR·WARN 중 원인을 모르는 것은 「무해」로 넘기지 말고 적어 두기")
 
