@@ -10,7 +10,9 @@ export type AskSpec<T = unknown> = {
   title: string;
   body: React.ReactNode;
   choices: Choice<T>[];
-  wide?: boolean;
+  wide?: boolean | "xl";
+  /** 설명 문단(`body`) 밑에 붙는 블록 — 표·흐름도처럼 문단(<p>) 안에 못 넣는 것. 길면 여기만 스크롤합니다. */
+  detail?: React.ReactNode;
   resolve: (v: T | null) => void;
 };
 
@@ -21,7 +23,7 @@ export type AskSpec<T = unknown> = {
 export function Confirm({ spec }: { spec: AskSpec<any> | null }) {
   return (
     <Dialog open={spec !== null} onOpenChange={(o) => { if (!o) spec?.resolve(null); }}>
-      <DialogContent className={cn("rounded-panel", spec?.wide ? "sm:max-w-lg" : "sm:max-w-md")}>
+      <DialogContent className={cn("rounded-panel", spec?.wide === "xl" ? "sm:max-w-3xl" : spec?.wide ? "sm:max-w-lg" : "sm:max-w-md")}>
         <DialogHeader>
           <DialogTitle className="font-mono text-[15px] font-semibold tracking-[.01em]">
             {spec?.title}
@@ -30,6 +32,7 @@ export function Confirm({ spec }: { spec: AskSpec<any> | null }) {
             {spec?.body}
           </DialogDescription>
         </DialogHeader>
+        {spec?.detail && <div className="thin-scroll max-h-[58vh] overflow-y-auto pr-1">{spec.detail}</div>}
         <DialogFooter>
           {spec?.choices.map((c) => (
             <Button

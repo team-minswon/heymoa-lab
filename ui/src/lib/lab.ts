@@ -15,6 +15,12 @@ export type Env = {
   reach?: { server?: Reach; ai?: Reach };
   /** 띄울 때 준 저장소별 환경변수. `envs/env-00N/<svc>.env` 가 정본입니다. */
   custom?: Partial<Record<"server" | "ai" | "web", Record<string, string>>>;
+  /** 지금 도는 것의 배포(관제 DB). SHA 는 요청이 아니라 컨테이너에서 읽은 것입니다. */
+  deployment?: {
+    id: string; action: string; status: "starting" | "ok" | "failed"; actor: string | null;
+    act_server: string | null; act_ai: string | null; act_web: string | null; note: string | null; started_at: string;
+  } | null;
+  dataGen?: string | null;
 };
 export type State = {
   slots: Env[]; sets: string[]; domain: string | null; maxSlot: number; auditErr?: string;

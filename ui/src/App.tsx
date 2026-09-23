@@ -6,7 +6,8 @@ import { Activity } from "@/components/Activity";
 import { QaRunView, QaView } from "@/components/Qa";
 import { Confirm, type AskSpec } from "@/components/Confirm";
 import { splitLine, type Line } from "@/components/LogPane";
-import { getAudit, getHost, getQa, getState, isFail, post, type Qa } from "@/lib/api";
+import { getAudit, getHost, getQa, getState, isFail, post, type ComboEntry, type Qa } from "@/lib/api";
+import { FlowDiagram, Shas, fmtDur, when } from "@/components/Flow";
 import { type AuditRow, type State } from "@/lib/lab";
 import type { Host } from "@/lib/box";
 
@@ -183,18 +184,40 @@ export default function App() {
   // 🔵 **QA 화면에 오면 도는 QA 에 붙습니다** — 남이 돌린 것이든 새로고침한 뒤든.
   const qaJob = qa?.running ?? null;
   React.useEffect(() => {
-    if (view?.kind !== "qa" || !qaJob || watching.current === qaJob.jobId) return;
+    // 터미널에서 돈 실행은 jobId 가 없습니다 — 붙을 출력이 없습니다.
+    if (view?.kind !== "qa" || !qaJob?.jobId || watching.current === qaJob.jobId) return;
     watchJob(qaJob.jobId, qaJob.slot, `QA · env-00${qaJob.slot} · ${qaJob.combo}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view?.kind, qaJob?.jobId]);
 
-  async function runQa(slot: number, combo: string) {
+  async function runQa(slot: number, entry: ComboEntry) {
+    const env = state.slots.find((e) => e.slot === slot);
+    const d = env?.deployment;
+    const two = entry.tests.some((t) => t.accounts.length > 1);
     const go = await confirm<boolean>({
-      title: `QA 실행 · env-00${slot}`,
-      body: (<>조합 <b className="num text-ink">{combo}</b><br /><br />
-        · <b className="text-ink">진짜 업체를 부릅니다</b> — Soniox · pyannote · LLM, <b className="text-ink">비용이 듭니다</b><br />
-        · 약 7분. 도는 동안 이 환경의 다른 작업과 다른 QA 는 막힙니다<br />
-        · 먼저 <span className="num">qa/seed.sh</span> 가 QA 계정 둘을 이 환경 DB 에 넣습니다</>),
+      title: `QA 실행 · env-00${slot} · ${entry.name}`,
+      wide: "xl",
+      body: (<><b className="text-ink">진짜 업체를 부릅니다</b> — Soniox · pyannote · LLM, <b className="text-ink">비용이 듭니다</b>.
+        예상 <b className="num text-ink">{entry.estimateMs ? fmtDur(entry.estimateMs) : "모름"}</b>
+        {entry.estimateMs ? ` (최근 ${entry.samples}번 중앙값)` : " (끝난 실행이 없습니다)"}.
+        먼저 <span className="num">qa/seed.sh</span> 가 QA 계정 A·B 를 이 환경 DB 에 넣습니다{two ? "" : " (이 조합은 A 만 씁니다)"}.
+        도는 동안 다른 QA 와 이 환경의 작업은 막힙니다.</>),
+      detail: (
+        <div className="flex flex-col gap-3">
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 rounded-block border border-line bg-panel px-3 py-2.5 text-[12.5px]">
+            <dt className="tag self-center">대상</dt>
+            <dd className="num text-body">env-00{slot}{env?.host && <span className="text-faint"> · {env.host}</span>}</dd>
+            <dt className="tag self-center">배포</dt>
+            <dd className="num text-body">{d ? <>{d.id} <span className="text-faint">· {d.action} · {d.actor ?? "—"} · {when(d.started_at)}</span></>
+              : <span className="text-faint">기록 없음 — 시작할 때 도는 것을 읽어 남깁니다</span>}</dd>
+            <dt className="tag self-center">도는 SHA</dt>
+            <dd>{d ? <Shas sha={{ server: d.act_server, ai: d.act_ai, web: d.act_web }} className="text-[12px]" /> : "—"}</dd>
+            <dt className="tag self-center">데이터</dt>
+            <dd className="num text-body">{env?.dataGen ?? "—"}</dd>
+          </dl>
+          <FlowDiagram entry={entry} compact />
+        </div>
+      ),
       // 🔴 **포커스는 「그만두기」에.** 엔터 한 번이 돈입니다(`내리기` 와 같은 규칙).
       choices: [
         { label: "그만두기", value: false, variant: "default" },
@@ -202,7 +225,7 @@ export default function App() {
       ],
     });
     if (!go) return;
-    await fire("/api/qa/run", { slot, combo }, slot, `QA · env-00${slot} · ${combo}`);
+    await fire("/api/qa/run", { slot, combo: entry.name }, slot, `QA · env-00${slot} · ${entry.name}`);
     load();
   }
 

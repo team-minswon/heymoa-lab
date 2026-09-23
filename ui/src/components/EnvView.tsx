@@ -12,6 +12,8 @@ import { identColor, slotColor } from "@/lib/palette";
 import type { Env, Svc } from "@/lib/lab";
 import { LABEL, done, envState, envUptime, failed, fmtUptime, memPair, parked } from "@/lib/lab";
 import { cn } from "@/lib/utils";
+import { getDeploys, type Deployment } from "@/lib/api";
+import { Shas, shortId, when } from "@/components/Flow";
 
 const TONE = { run: "ok", busy: "warn", fail: "bad", idle: "idle" } as const;
 
@@ -27,12 +29,12 @@ function word(s: Svc): { t: string; tone: "ok" | "warn" | "bad" | "idle" } {
 }
 
 /** 🔴 **도는 컨테이너의 이미지를 봅니다.** `.env` 에 적힌 것은 의도이고 도는 것은
- *  사실입니다 — `lab up` 이 중간에 실패하면 둘이 갈라집니다. */
+ *  사실입니다 — `lab up` 이 중간에 실패하면 둘이 갈라집니다. web 은 배포 기록이 읽은 소스 HEAD 입니다. */
 function combo(env: Env, svc: "server" | "ai" | "web") {
   const ref = env.knobs[`LAB_REF_${svc.toUpperCase()}`] || null;
   if (svc === "web") {
     const wt = /worktrees?\//.test(env.knobs.WEB_SOURCE ?? "");
-    return { ref: wt ? ref : null, sha: null, local: !wt };
+    return { ref: wt ? ref : null, sha: env.deployment?.act_web?.slice(0, 8) ?? null, local: !wt };
   }
   const img = env.services.find((s) => s.name === svc)?.image ?? "";
   const ecr = img.includes(".dkr.ecr.");
@@ -156,6 +158,18 @@ export function EnvView({
           );
         })}
 
+        {/* 이름(env-00N)은 같아도 배포·데이터 세대는 바뀝니다 — QA 기록이 이 둘로 묶입니다. */}
+        <span className="flex items-baseline gap-2">
+          <span className="tag">배포</span>
+          <span className="num text-[12.5px]" title={env.deployment?.id ?? "관제 DB 에 기록 없음"}>
+            {env.deployment ? <>
+              <span className="text-ink">{shortId(env.deployment.id)}</span>
+              {env.deployment.status === "failed" && <span className="ml-1.5 text-bad">실패</span>}
+            </> : <span className="text-faint">기록 없음</span>}
+          </span>
+          <span className="num text-[12px] text-faint" title={env.dataGen ?? ""}>{env.dataGen ? shortId(env.dataGen) : ""}</span>
+        </span>
+
         {/* 🔴 **돈이 나가는 칸입니다.** 기본이 진짜 업체 호출이라, 어느 것이 대역인지
             안 보이면 가짜인 줄 알고 OpenRouter 를 부릅니다 (2026-09-17 실측). */}
         <span className="flex items-baseline gap-2"
@@ -213,6 +227,11 @@ export function EnvView({
             <span className="text-[13px]">환경 전체</span>
           </button>
 
+          {env.deployment?.status === "failed" && (
+            <div role="alert" className="m-3 rounded-block border border-[color:var(--lab-bad)]/35 bg-destructive/10 px-3 py-2.5 text-[12px] text-[color:var(--el-error-strong)]">
+              마지막 배포 실패 · {env.deployment.note}
+            </div>
+          )}
           {env.services.map((s) => {
             const w = word(s);
             const m = memPair(s.mem);
@@ -245,6 +264,7 @@ export function EnvView({
               </button>
             );
           })}
+          <DeployTimeline slot={env.slot} current={env.deployment?.id ?? null} />
         </aside>
 
         <LogPane
@@ -254,5 +274,54 @@ export function EnvView({
           live={!jobLabel && !working && st !== "idle"} />
       </div>
     </div>
+  );
+}
+
+/** 이 슬롯의 배포 이력. 한 줄이 `lab up`·`restart` 한 번이고, SHA 는 **컨테이너에서 읽은 것**입니다.
+ *  실패한 배포도 남습니다 — 그 위에서 돈 QA 를 가려내는 것이 이 목록의 목적입니다. */
+function DeployTimeline({ slot, current }: { slot: number; current: string | null }) {
+  const [rows, setRows] = React.useState<Deployment[] | null>(null);
+  React.useEffect(() => { getDeploys(slot).then(setRows); }, [slot, current]);
+  return (
+    <section aria-label="배포 이력" className="shrink-0 border-t border-line px-4 py-3">
+      <h2 className="tag mb-2">배포 이력</h2>
+      {!rows ? <p className="text-[12px] text-faint">읽는 중</p> : !rows.length ? (
+        <p className="text-[12px] text-faint">아직 없습니다 — 다음 <span className="num">lab up</span>·<span className="num">restart</span> 부터 남습니다</p>
+      ) : (
+        <ol className="relative flex flex-col gap-2.5 before:absolute before:top-1.5 before:bottom-1.5 before:left-[3.5px] before:w-px before:bg-line">
+          {rows.map((d) => (
+            <li key={d.id} className="relative flex gap-2.5">
+              <Dot tone={d.status === "failed" ? "bad" : d.status === "starting" ? "warn" : d.ended_at ? "idle" : "ok"} className="mt-[5px]" />
+              <div className="min-w-0 flex-1">
+                <div className="num flex items-baseline gap-1.5 text-[12px]">
+                  <span className={d.ended_at ? "text-dim" : "text-ink"} title={d.id}>{shortId(d.id)}</span>
+                  <span className="text-faint">{d.action}</span>
+                  {!d.ended_at && <span className="text-[11px] text-[color:var(--lab-accent)]">지금</span>}
+                  {d.status === "failed" && <span className="text-[11px] text-bad">실패</span>}
+                  <span className="ml-auto text-[11px] text-faint">{when(d.started_at)}</span>
+                </div>
+                <Shas sha={{ server: d.act_server, ai: d.act_ai, web: d.act_web }} className="text-[11px]" />
+                <div className="truncate text-[11px] text-faint">{d.actor ?? "—"}{d.data_gen_id && <> · {shortId(d.data_gen_id)}</>}</div>
+                {d.note && <div className={cn("text-[11px] leading-snug", d.status === "failed" ? "text-[color:var(--el-error-strong)]" : "text-faint")}>{d.note}</div>}
+                {d.config && (
+                  <details className="mt-0.5 text-[11px]">
+                    <summary className="cursor-pointer text-dim hover:text-body">설정 <span className="num text-faint">{d.config_hash}</span></summary>
+                    <dl className="num mt-1 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-2 text-[10.5px]">
+                      <dt className="text-faint">compose</dt><dd className="truncate text-dim">{d.config.compose ?? "—"}</dd>
+                      <dt className="text-faint">프로필</dt><dd className="truncate text-dim">{d.config.profiles || "—"}</dd>
+                      <dt className="text-faint">가짜</dt><dd className="truncate text-dim">{d.config.fakes.join(",") || "없음(진짜)"}</dd>
+                      {Object.entries(d.config.env).filter(([k]) => !/^PORT_|^LAB_ENV$/.test(k)).map(([k, v]) => (
+                        <React.Fragment key={k}><dt className="truncate text-faint" title={k}>{k}</dt>
+                          <dd className="truncate text-dim" title={v}>{v || "—"}</dd></React.Fragment>
+                      ))}
+                    </dl>
+                  </details>
+                )}
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
   );
 }

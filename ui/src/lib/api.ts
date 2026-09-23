@@ -53,17 +53,27 @@ export async function getHost(): Promise<Host | null> {
   } catch { return null; }
 }
 
-// ── QA ── `platform/server.mjs` 의 `qaRoute` 가 정본입니다.
+// ── QA ── `platform/server.mjs` 의 `qaRoute` 가 정본입니다. 실행 기록은 관제 DB(labdb)에서 옵니다.
+export type Sha3 = { server: string | null; ai: string | null; web: string | null };
 export type QaRun = {
-  id: string; at: string; exit: number | null; slot: number | null; specs: string[];
-  passed: number | null; failed: number | null; flaky: number | null; skipped: number | null;
-  ms: number | null;
-  /** exit 가 없으면 도는 중(`running`)이거나 도중에 끊긴 것(`cut`)입니다. */
+  id: string; at: string; endedAt: string | null; slot: number; specs: string[];
+  combo: string | null; actor: string | null; source: "ui" | "cli" | null;
+  /** DB 에 running 인데 프로세스가 없으면 `cut` 입니다. */
   state: "pass" | "fail" | "running" | "cut";
-  /** 관제에서 돌린 것만 압니다. 터미널에서 돌린 것은 null. */
-  actor: string | null; combo: string | null;
+  exit: number | null; passed: number | null; failed: number | null; flaky: number | null; skipped: number | null;
+  /** Playwright 가 잰 시간. `wallMs` 는 시작~끝(웹 대기·전사 대조·업로드 포함). */
+  ms: number | null; wallMs: number | null;
+  deploymentId: string | null; dataGenId: string | null; depStatus: "ok" | "failed" | "starting" | null;
+  /** 실행 시점 배포에서 **컨테이너로 읽은** SHA. */
+  sha: Sha3; transcript: "pass" | "fail" | "skip" | null;
 };
-export type QaRunning = { jobId: string; actor: string; slot: number; combo: string; at: number; runId: string | null };
+export type QaCheck = { name: string; verdict: string; summary: Record<string, any> | null };
+export type QaRunDetail = QaRun & { files: QaFile[]; checks: QaCheck[]; deployment: Deployment | null };
+export type QaRunning = {
+  /** 관제가 띄운 것만 있습니다 — 출력·취소는 이것으로. 터미널 실행은 null. */
+  jobId: string | null; actor: string; slot: number; combo: string; at: number;
+  runId: string | null; source: "ui" | "cli" | null; deploymentId: string | null;
+};
 /** `page` 쪽(1부터, 기본 25건, 최신순). 범위 밖 page 는 서버가 마지막 쪽으로 맞추고 `page` 에 실제 쪽을 줍니다.
  *  `matched` 는 거른 뒤, `total` 은 거르기 전 전체. */
 export type Qa = {
@@ -74,15 +84,57 @@ export type QaQuery = { page?: string; state?: string; combo?: string; actor?: s
 export type QaCombo = { name: string; desc: string };
 export type QaFile = { path: string; size: number };
 
+/** 조합 → 동선(테스트) → 단계. 스펙을 정적으로 읽은 것이라 코드가 바뀌면 따라옵니다. */
+export type FlowStep = {
+  title: string;
+  /** gate = 틀리면 그 동선이 멈춤 · record = expect.soft 만 — 멈추지 않고 ❌ 로 남김 */
+  kind: "gate" | "record";
+  /** `if (…) await test.step` — 조건에 따라 건너뜁니다. */
+  cond: boolean;
+  /** 멈추지 않는 판정(expect.soft)의 메시지. */
+  soft: string[];
+};
+export type FlowTest = { spec: string; title: string; accounts: string[]; steps: FlowStep[] };
+export type PostCheck = { name: "db" | "transcript"; title: string; kind: "gate" | "record"; detail: string };
+export type ComboEntry = {
+  name: string; desc: string; specs: string[]; needsSet: string | null;
+  tests: FlowTest[]; post: PostCheck[];
+  /** 최근 끝난 실행(최대 5)의 시작~끝 중앙값. */
+  estimateMs: number | null; samples: number;
+  last: null | {
+    id: string; at: string; status: "pass" | "fail"; wallMs: number | null;
+    /** idx -1 은 테스트 자체의 결과입니다. */
+    steps: { test: string; idx: number; title: string; status: string; ms: number | null }[];
+    checks: QaCheck[];
+  };
+};
+export type Catalog = { source: "list" | "specs"; combos: ComboEntry[] };
+
+export type Deployment = {
+  id: string; slot: number; action: "up" | "restart" | "observe"; status: "starting" | "ok" | "failed";
+  actor: string | null;
+  req_server: string | null; req_ai: string | null; req_web: string | null;
+  act_server: string | null; act_ai: string | null; act_web: string | null;
+  images: Record<string, any> | null;
+  config: { env: Record<string, string>; svcEnv: Record<string, Record<string, string>>; compose: string | null;
+    profiles: string; fakes: string[] } | null;
+  config_hash: string | null; data_gen_id: string | null; lab_sha: string | null;
+  exit_code: number | null; note: string | null;
+  started_at: string; finished_at: string | null; ended_at: string | null;
+};
+
 export async function getQa(q: QaQuery = {}): Promise<Qa | null> {
   const s = new URLSearchParams(Object.entries(q).filter((e): e is [string, string] => !!e[1])).toString();
   try { const r = await fetch(`/api/qa${s ? `?${s}` : ""}`); return r.ok ? await r.json() : null; } catch { return null; }
 }
-export async function getQaCombos(): Promise<{ source: "list" | "specs"; combos: QaCombo[] } | null> {
-  try { const r = await fetch("/api/qa/combos"); return r.ok ? await r.json() : null; } catch { return null; }
+export async function getQaCatalog(): Promise<Catalog | null> {
+  try { const r = await fetch("/api/qa/catalog"); return r.ok ? await r.json() : null; } catch { return null; }
 }
-export async function getQaRun(id: string): Promise<(QaRun & { files: QaFile[] }) | null> {
+export async function getQaRun(id: string): Promise<QaRunDetail | null> {
   try { const r = await fetch(`/api/qa/run/${id}`); return r.ok ? await r.json() : null; } catch { return null; }
+}
+export async function getDeploys(slot: number): Promise<Deployment[] | null> {
+  try { const r = await fetch(`/api/deploys?slot=${slot}`); return r.ok ? await r.json() : null; } catch { return null; }
 }
 /** 파일 하나의 주소. 경로에 한글·공백·`→` 가 들어 있어 조각마다 인코딩합니다. */
 export const qaFile = (id: string, path: string) =>
