@@ -54,7 +54,7 @@ flock -n 9 || { echo "✗ $ENV 에서 run.sh 가 이미 돌고 있습니다"; ex
 
 ORIGIN="$(grep -m1 '^LAB_ORIGIN=' "../envs/$ENV/.env" | cut -d= -f2-)"
 [ -n "$ORIGIN" ] || { echo "✗ $ENV 에 공개 주소가 없습니다 (./lab up $N --origin public)"; exit 1; }
-ID="$(date -u +%Y%m%dT%H%M%SZ)"; RUN="runs/$ID"; mkdir -p "$RUN/logs"
+ID="$(date -u +%Y%m%dT%H%M%SZ)"; RUN="runs/$ID"; mkdir -p "$RUN/logs"; echo "$ENV" > "$RUN/env"; echo "RUN=$ID"
 SINCE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 # web 이 죽어 있으면 Cloudflare 502 화면에서 클릭을 15초씩 기다리다 흩어진 실패만 남깁니다(2026-09-23). 먼저 봅니다.
 for i in $(seq 1 60); do [ "$(curl -s -o /dev/null -w '%{http_code}' "$ORIGIN/")" = 200 ] && break; sleep 5; done

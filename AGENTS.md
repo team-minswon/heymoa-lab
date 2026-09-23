@@ -25,6 +25,10 @@ qa/run.sh 1 smoke            # 조합: qa/run.sh --list
 
 결과 위치와 해석 순서는 [qa/AGENTS.md](qa/AGENTS.md).
 
+## 관제 화면
+
+`https://lab.realillust.com` (Cloudflare Access 뒤). 환경 띄우기·로그·셸, 그리고 **QA 탭** — 조합을 골라 실행·취소하고 지난 실행의 보고서·캡처·영상·로그를 봅니다. 고치는 법은 [`platform/AGENTS.md`](platform/AGENTS.md). `systemctl restart heymoa-lab-ui` 는 관제가 띄운 QA 실행까지 죽입니다.
+
 ## 하지 말 것
 
 - **`./lab down`** — 볼륨까지 지우고 `envs/env-00N/` 을 지웁니다. 남이 쓰는 중일 수 있습니다.
