@@ -28,7 +28,7 @@ import { dirname, extname, join, resolve, sep, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { request as httpRequest } from "node:http";
-import { openDb } from "./labdb.mjs";
+import { KEEP, QA_S3, openDb, ulid, prunePlan, qaAbandon, qaCancelQueued, qaDispatch, qaEnqueue, qaReap } from "./labdb.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
@@ -106,7 +106,7 @@ const AUDIT_MAX = 2 * 1024 * 1024;   // 약 1만 줄
 let auditErr = null;
 
 async function audit(entry) {
-  const line = JSON.stringify({ at: new Date().toISOString(), ...entry });
+  const line = JSON.stringify({ id: `act_${ulid()}`, at: new Date().toISOString(), ...entry });
   try {
     const size = await stat(AUDIT).then((s) => s.size).catch(() => 0);
     if (size + line.length > AUDIT_MAX) await rename(AUDIT, AUDIT + ".1");
@@ -269,6 +269,8 @@ async function hostInfo() {
     load: os.loadavg().map((n) => Math.round(n * 100) / 100),
     cpus: os.cpus().length,
     bootedAt: new Date(Date.now() - os.uptime() * 1000).toISOString(),
+    // qa/runs 에서 지울 수 있는 것(S3 확인 전 추정). labdb qa-prune 이 하루 한 번 S3 와 맞춰 보고 지웁니다.
+    qaReclaim: { mib: Math.round(qaReclaim().bytes / 1048576), runs: reclaim.runs, keep: KEEP },
   };
 }
 
@@ -523,10 +525,12 @@ async function snapshot() {
 // ── QA ──────────────────────────────────────────────────────────────────────
 // 실행 기록의 정본은 관제 DB(`platform/labdb.mjs`)입니다 — `qa/run.sh` 가 시작할 때 running 으로 넣고 끝에 채웁니다.
 // 파일(영상·보고서)은 여전히 `qa/runs/<RUN ID>/` 에 있고 여기는 읽어서 냅니다. 실행은 `qa/seed.sh`·`qa/run.sh` 를 그대로 부릅니다.
-// 🔴 **한 번에 하나.** 실행 하나가 진짜 업체를 약 7분 부르고 2코어를 다 씁니다.
+// 🔴 **동시에 QA_MAX 개(기본 1).** 실행 하나가 진짜 업체를 약 10분 부르고 2코어를 다 씁니다.
+//    「실행」은 대기열에 넣는 것이고, 앞 것이 끝나면 pumpQueue 가 다음 것을 띄웁니다. 같은 환경은 한 번에 하나.
 const QA_DIR = join(ROOT, "qa");
 const RUNS = join(QA_DIR, "runs");
-let qaJob = null;
+const QA_MAX = Math.max(1, Number(process.env.LAB_QA_MAX ?? 1) || 1);
+const qaJobs = new Map();   // jobId -> job (관제가 띄운 seed·run)
 
 /** 고를 수 있는 조합. `qa/run.sh --list` 가 있으면 그것이 정본(`이름 설명  [스펙…]` 한 줄씩),
  *  없으면 `qa/tests/*.spec.ts` 를 하나씩. **이 목록 밖의 값은 실행 인자로 못 나갑니다.** */
@@ -670,10 +674,10 @@ function alive(pid) {
   try { return readFileSync(`/proc/${pid}/cmdline`, "utf8").includes("run.sh"); } catch { return false; }
 }
 /** running 으로 남았는데 프로세스가 없으면 끊긴 것입니다. 읽는 쪽에서만 가르고 DB 는 안 고칩니다. */
-const deadRuns = () => JSON.stringify(db.prepare("SELECT id, pid FROM qa_runs WHERE status = 'running'").all()
+const deadRuns = () => JSON.stringify(db.prepare("SELECT id, pid FROM qa_runs WHERE status IN ('running','starting')").all()
   .filter((r) => !alive(r.pid)).map((r) => r.id));
 const RUN_SELECT = `
-  SELECT r.*, CASE WHEN r.status = 'running' AND r.id IN (SELECT value FROM json_each(:dead)) THEN 'cut' ELSE r.status END AS state,
+  SELECT r.*, CASE WHEN r.status IN ('running','starting') AND r.id IN (SELECT value FROM json_each(:dead)) THEN 'cut' ELSE r.status END AS state,
     d.act_server, d.act_ai, d.act_web, d.status AS dep_status,
     (SELECT verdict FROM qa_checks c WHERE c.run_id = r.id AND c.name LIKE 'transcript%'
       ORDER BY CASE verdict WHEN 'fail' THEN 0 WHEN 'pass' THEN 1 ELSE 2 END LIMIT 1) AS transcript,
@@ -684,53 +688,135 @@ const toRun = (r) => ({
   combo: r.combo, actor: r.actor, source: r.source, state: r.state, exit: r.exit_code,
   passed: r.passed, failed: r.failed, flaky: r.flaky, skipped: r.skipped, ms: r.ms,
   wallMs: r.ended_at ? Date.parse(r.ended_at) - Date.parse(r.started_at) : null,
-  deploymentId: r.deployment_id, dataGenId: r.data_gen_id, depStatus: r.dep_status,
+  deploymentId: r.deployment_id, dataGenId: r.data_gen_id, depStatus: r.dep_status, note: r.note, prunedAt: r.pruned_at,
   sha: { server: r.act_server, ai: r.act_ai, web: r.act_web }, transcript: r.transcript, chat: r.chat,
 });
 
-const QA_PAGE = 25, QA_PAGE_MAX = 100, QA_STATES = ["pass", "fail", "running", "cut"];
+const QA_PAGE = 25, QA_PAGE_MAX = 100, QA_STATES = ["pass", "fail", "running", "starting", "cut", "cancelled"];
 /** 최신순 `page` 쪽(1부터). **범위 밖 page 는 마지막 쪽으로 맞춥니다** -- 응답의 `page` 가 실제 쪽입니다. */
 function qaPage({ page, limit, state, combo, actor }) {
   const p = { dead: deadRuns(), state, combo, actor };
-  const where = "WHERE (:state = '' OR state = :state) AND (:combo = '' OR combo = :combo) AND (:actor = '' OR actor = :actor)";
+  // 대기 중인 것은 기록이 아니라 대기열(`queue`)로 냅니다.
+  const where = "WHERE state != 'queued' AND (:state = '' OR state = :state) AND (:combo = '' OR combo = :combo) AND (:actor = '' OR actor = :actor)";
   const matched = db.prepare(`SELECT count(*) AS n FROM (${RUN_SELECT}) ${where}`).get(p).n;
   const pages = Math.max(1, Math.ceil(matched / limit));
   page = Math.min(page, pages);
   const runs = db.prepare(`SELECT * FROM (${RUN_SELECT}) ${where} ORDER BY started_at DESC LIMIT :limit OFFSET :off`)
     .all({ ...p, limit, off: (page - 1) * limit }).map(toRun);
   return {
-    runs, page, pages, matched, total: db.prepare("SELECT count(*) AS n FROM qa_runs").get().n,
+    runs, page, pages, matched, total: db.prepare("SELECT count(*) AS n FROM qa_runs WHERE status != 'queued'").get().n,
     actors: db.prepare("SELECT DISTINCT actor FROM qa_runs WHERE actor IS NOT NULL ORDER BY actor").all().map((r) => r.actor),
   };
 }
 
-/** 지금 도는 QA. 터미널에서 돌린 것도 DB 에 running 으로 있으니 보입니다. 관제가 띄운 것만 jobId(취소·출력)가 있습니다. */
+/** 지금 도는 QA 들(starting = seed 중). 터미널에서 돌린 것도 DB 에 있으니 보입니다. 관제가 띄운 것만 jobId(취소·출력)가 있습니다. */
 function qaRunning() {
-  const uiJob = qaJob && !qaJob.done ? qaJob : null;
-  const live = db.prepare("SELECT * FROM qa_runs WHERE status = 'running' ORDER BY started_at DESC").all().filter((r) => alive(r.pid))[0];
-  if (live) {
-    const mine = uiJob && uiJob.child.pid === live.pid ? uiJob : null;
-    return { jobId: mine?.id ?? null, actor: live.actor, slot: live.slot, combo: live.combo ?? JSON.parse(live.specs).join(" "),
-      at: Date.parse(live.started_at), runId: live.id, source: live.source, deploymentId: live.deployment_id };
-  }
-  // seed 가 도는 동안은 아직 DB 에 없습니다.
-  return uiJob ? { jobId: uiJob.id, actor: uiJob.actor, slot: uiJob.slot, combo: uiJob.combo, at: uiJob.at,
-    runId: null, source: "ui", deploymentId: null } : null;
+  return db.prepare("SELECT * FROM qa_runs WHERE status IN ('running','starting') ORDER BY started_at").all()
+    .filter((r) => alive(r.pid)).map((r) => {
+      const job = [...qaJobs.values()].find((j) => !j.done && j.child.pid === r.pid);
+      return { id: r.id, jobId: job?.id ?? null, actor: r.actor, slot: r.slot, combo: r.combo ?? JSON.parse(r.specs).join(" "),
+        at: Date.parse(r.started_at), runId: r.status === "running" ? r.id : null, state: r.status, source: r.source,
+        deploymentId: r.deployment_id };
+    });
 }
-const qaRunId = (job) => job.runId ??= db.prepare("SELECT id FROM qa_runs WHERE pid = ? ORDER BY started_at DESC LIMIT 1")
+const qaQueue = () => db.prepare("SELECT id, slot, combo, actor, source, queued_at FROM qa_runs WHERE status = 'queued' ORDER BY queued_at").all()
+  .map((r, i) => ({ ...r, position: i + 1 }));
+const qaRunId = (job) => job.runId ??= db.prepare("SELECT id FROM qa_runs WHERE pid = ? AND status NOT IN ('queued','starting') ORDER BY started_at DESC LIMIT 1")
   .get(job.child.pid)?.id ?? null;
 
-/** `qa/runs/<id>/` 밑의 파일 목록. Playwright html 보고서(`html/`)는 뺍니다 -- 수백 개입니다. */
+/** 대기열에서 다음 것을 띄웁니다. 동시 QA_MAX 개, 같은 환경은 하나(그 환경에 lab 작업이 돌아도 기다림).
+ *  부르는 곳: 넣을 때 · 끝날 때 · 5초마다(터미널 실행이 끝났거나 CLI 로 넣었을 때) · 시작할 때. */
+let pumping = false;
+async function pumpQueue() {
+  if (pumping) return;
+  pumping = true;
+  try {
+    qaReap(db, alive);
+    const active = db.prepare("SELECT slot FROM qa_runs WHERE status IN ('running','starting')").all();
+    const busy = new Set(active.map((r) => r.slot));
+    let n = active.length;
+    for (const q of db.prepare("SELECT * FROM qa_runs WHERE status = 'queued' ORDER BY queued_at").all()) {
+      if (n >= QA_MAX) break;
+      if (busy.has(q.slot)) continue;
+      const holder = busySlot.get(String(q.slot));
+      if (holder && !jobs.get(holder)?.done) continue;
+      if (!existsSync(join(ENVS, `env-${String(q.slot).padStart(3, "0")}`, ".env"))) { qaAbandon(db, q.id, `env-00${q.slot} 가 없습니다`); continue; }
+      const combo = (await qaCombos()).combos.find((c) => c.name === q.combo);
+      if (!combo) { qaAbandon(db, q.id, `모르는 조합입니다: ${q.combo}`); continue; }
+      // 셸을 지나지만 **값은 인자로만** 갑니다(`$1`·`$@`). 조합은 위 목록에서 왔습니다.
+      const job = runLab(["qa", String(q.slot), combo.name], {
+        actor: q.actor ?? "local", slot: q.slot, combo: combo.name, detached: true, cmd: "bash",
+        env: { QA_SOURCE: q.source ?? "ui", QA_QUEUE_ID: q.id },
+        cmdArgs: ["-c", 'qa/seed.sh "$1" && exec qa/run.sh "$@"', "qa", String(q.slot), ...combo.args],
+        onClose: async (j) => {
+          qaAbandon(db, q.id, `run.sh 까지 못 갔습니다 (exit ${j.code ?? "?"}) — 출력의 seed 를 보세요`);
+          qaJobs.delete(j.id);
+          setTimeout(pumpQueue, 500);
+          return { run: qaRunId(j), queue: q.id, ...(j.cancelledBy ? { cancelledBy: j.cancelledBy } : {}) };
+        },
+      });
+      if (!qaDispatch(db, q.id, job.child.pid)) { try { process.kill(-job.child.pid, "SIGTERM"); } catch {} continue; }
+      qaJobs.set(job.id, job);
+      busy.add(q.slot); n++;
+    }
+  } catch (e) {
+    console.error("pumpQueue", e);
+  } finally { pumping = false; }
+}
+setInterval(pumpQueue, 5000).unref?.();
+setTimeout(pumpQueue, 1000);
+
+// ── 보관 ── 하루 한 번 labdb qa-prune(run.sh 도 끝에 한 번). 화면의 「회수 가능」은 S3 확인 전 추정입니다.
+let reclaim = { at: 0, bytes: 0, runs: 0 };
+function qaReclaim() {
+  if (Date.now() - reclaim.at > 10 * 60_000) {
+    try { const plan = prunePlan(db); reclaim = { at: Date.now(), bytes: plan.reduce((a, r) => a + r.bytes, 0), runs: plan.length }; }
+    catch { reclaim = { ...reclaim, at: Date.now() }; }
+  }
+  return reclaim;
+}
+function autoPrune() {
+  const child = spawn(process.execPath, ["--no-warnings", join(HERE, "labdb.mjs"), "qa-prune"], { cwd: ROOT });
+  let out = "";
+  child.stdout.on("data", (c) => (out += c));
+  child.stderr.on("data", (c) => (out += c));
+  child.on("close", (code) => {
+    reclaim.at = 0;
+    audit({ actor: "관제", action: "qa-prune", args: [], exit: code, summary: out.trim().split("\n").at(-1)?.slice(0, 200) });
+  });
+}
+setTimeout(autoPrune, 10 * 60_000).unref?.();
+setInterval(autoPrune, 24 * 3600_000).unref?.();
+
+/** S3 에 있는 그 실행의 파일(키 → 크기). 로컬에서 지운 뒤에도 화면이 보여 주려고 씁니다. 10분 캐시. */
+const s3Lists = new Map();
+async function s3Files(id) {
+  const hit = s3Lists.get(id);
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.files;
+  const [, bucket, base] = /^s3:\/\/([^/]+)\/(.+)$/.exec(QA_S3);
+  const raw = await sh("aws", ["s3api", "list-objects-v2", "--region", "ap-northeast-2", "--bucket", bucket,
+    "--prefix", `${base}/${id}/`, "--output", "json"]);
+  const files = new Map((raw ? JSON.parse(raw).Contents ?? [] : []).map((o) => [o.Key.slice(base.length + id.length + 2), o.Size]));
+  s3Lists.set(id, { at: Date.now(), files });
+  return files;
+}
+/** `qa/runs/<id>/` 밑의 파일 목록 + 로컬에 없고 S3 에만 있는 것(`where: "s3"`). html/ 은 뺍니다 -- 수백 개입니다. */
 async function runFiles(id) {
   const root = join(RUNS, id), out = [];
   async function walk(dir) {
     for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
       const full = join(dir, e.name), rel = relative(root, full);
       if (e.isDirectory()) { if (rel !== "html") await walk(full); }
-      else if (e.isFile()) out.push({ path: rel, size: (await stat(full)).size });
+      else if (e.isFile()) out.push({ path: rel, size: (await stat(full)).size, where: "local" });
     }
   }
   await walk(root);
+  // 보관 규칙이 지운 실행(pruned.json)이거나 폴더가 없으면 S3 를 봅니다.
+  if (!out.length || out.some((f) => f.path === "pruned.json")) {
+    const have = new Set(out.map((f) => f.path));
+    for (const [path, size] of await s3Files(id))
+      if (!have.has(path) && !path.startsWith("html/")) out.push({ path, size, where: "s3" });
+  }
   return out.sort((a, b) => a.path.localeCompare(b.path));
 }
 
@@ -747,9 +833,8 @@ const QA_TYPES = {
  *  심볼릭 링크는 `realpath` 가 풉니다 -- 둘 다 푼 뒤에 앞머리를 봅니다. */
 async function sendRunFile(req, res, id, rel) {
   const base = await realpath(join(RUNS, id)).catch(() => null);
-  if (!base) return json(res, 404, { error: "그 실행이 없습니다" });
-  const file = await realpath(resolve(base, rel)).catch(() => null);
-  if (!file || !file.startsWith(base + sep)) return json(res, 404, { error: "그 파일이 없습니다" });
+  const file = base ? await realpath(resolve(base, rel)).catch(() => null) : null;
+  if (!file || !file.startsWith(base + sep)) return sendS3File(res, id, rel);
   const st = await stat(file);
   if (!st.isFile()) return json(res, 404, { error: "파일이 아닙니다" });
   const head = {
@@ -776,6 +861,27 @@ async function sendRunFile(req, res, id, rel) {
 const parseJson = (v) => { try { return v ? JSON.parse(v) : null; } catch { return null; } };
 const depRow = (d) => d && ({ ...d, images: parseJson(d.images), config: parseJson(d.config) });
 
+/** 로컬에서 지운 파일은 S3 에서. **S3 목록에 있는 키만** 냅니다(경로를 이어 붙이지 않습니다).
+ *  글자(보고서·로그)는 관제를 거쳐 흘리고 — 화면이 fetch 로 읽어서 S3 CORS 를 안 탑니다 —
+ *  영상·캡처·trace 는 서명한 주소로 보냅니다(`<video>` 의 되감기·Range 를 S3 가 받습니다). */
+async function sendS3File(res, id, rel) {
+  const size = (await s3Files(id)).get(rel);
+  if (size === undefined) return json(res, 404, { error: "그 파일이 로컬에도 S3 에도 없습니다" });
+  const url = `${QA_S3}/${id}/${rel}`;
+  const type = QA_TYPES[extname(rel).toLowerCase()];
+  if (type?.startsWith("text/") || type?.startsWith("application/json")) {
+    res.writeHead(200, { "content-type": type, "x-content-type-options": "nosniff", "cache-control": "private, max-age=60", "x-lab-source": "s3" });
+    const child = spawn("aws", ["s3", "cp", "--region", "ap-northeast-2", "--quiet", url, "-"]);
+    child.stdout.pipe(res);
+    res.on("close", () => child.kill("SIGTERM"));
+    return;
+  }
+  const signed = await sh("aws", ["s3", "presign", "--region", "ap-northeast-2", url, "--expires-in", "3600"]);
+  if (!signed) return json(res, 502, { error: "S3 주소를 못 만들었습니다" });
+  res.writeHead(302, { location: signed.trim(), "cache-control": "private, max-age=600" });
+  res.end();
+}
+
 /** `/api/qa*` 를 받습니다. 처리했으면 true, 아니면 undefined (아래 404 로 갑니다). */
 async function qaRoute(req, res, p, actor) {
   let m;
@@ -786,7 +892,8 @@ async function qaRoute(req, res, p, actor) {
     if (state && !QA_STATES.includes(state)) return json(res, 400, { error: `state 는 ${QA_STATES.join("·")} 중 하나입니다` }), true;
     if (!Number.isInteger(n) || n < 1) return json(res, 400, { error: "limit 은 1 이상 정수입니다" }), true;
     const limit = Math.min(n, QA_PAGE_MAX);
-    json(res, 200, { running: qaRunning(), limit, ...qaPage({ page, state, limit, combo: q.get("combo") || "", actor: q.get("actor") || "" }) });
+    json(res, 200, { running: qaRunning(), queue: qaQueue(), max: QA_MAX, limit,
+      ...qaPage({ page, state, limit, combo: q.get("combo") || "", actor: q.get("actor") || "" }) });
     return true;
   }
   if (p === "/api/qa/combos") {
@@ -805,40 +912,42 @@ async function qaRoute(req, res, p, actor) {
       return json(res, 400, { error: "떠 있는 환경 번호가 아닙니다" }), true;
     const combo = (await qaCombos()).combos.find((c) => c.name === b.combo);
     if (!combo) return json(res, 400, { error: `모르는 조합입니다: ${String(b.combo).slice(0, 60)}` }), true;
-    // 겹치면 **거절합니다.** 누가 돌리는지를 같이 말합니다 -- 기다릴지 물어볼지 사람이 정합니다.
-    const running = qaRunning();
-    if (running)
-      return json(res, 409, { error: `QA 가 이미 돌고 있습니다 — ${running.actor} · env-00${running.slot} · ${running.combo}` +
-        (running.source === "cli" ? " (터미널)" : ""), jobId: running.jobId, actor: running.actor }), true;
-    const holder = busySlot.get(slot);
-    if (holder && !jobs.get(holder)?.done)
-      return json(res, 409, { error: `env-00${slot} 에 아직 도는 작업이 있습니다`, jobId: holder }), true;
-    // 셸을 지나지만 **값은 인자로만** 갑니다(`$1`·`$@`). 조합은 위 목록에서 왔습니다.
-    qaJob = runLab(["qa", slot, combo.name], {
-      actor, slot: Number(slot), combo: combo.name, detached: true, cmd: "bash", env: { QA_SOURCE: "ui" },
-      cmdArgs: ["-c", 'qa/seed.sh "$1" && exec qa/run.sh "$@"', "qa", slot, ...combo.args],
-      onClose: async (job) => ({ run: qaRunId(job), ...(job.cancelledBy ? { cancelledBy: job.cancelledBy } : {}) }),
-    });
-    json(res, 202, { jobId: qaJob.id });
+    // 실패 배포 위에서는 run.sh 가 어차피 멈춥니다. 넣기 전에 말합니다.
+    const dep = db.prepare("SELECT d.id, d.status, d.note FROM slots s JOIN deployments d ON d.id = s.deployment_id WHERE s.slot = ?").get(Number(slot));
+    if (dep?.status === "failed")
+      return json(res, 409, { error: `env-00${slot} 의 지금 배포가 실패 상태입니다 — ${dep.id} · ${dep.note}` }), true;
+    // 🔵 **거절하지 않고 줄 세웁니다.** 도는 것이 있으면 뒤에 서고, 앞 것이 끝나면 pumpQueue 가 띄웁니다.
+    const id = qaEnqueue(db, { slot: Number(slot), combo: combo.name, specs: combo.specs, actor, source: "ui" });
+    await pumpQueue();
+    const row = db.prepare("SELECT status, pid FROM qa_runs WHERE id = ?").get(id);
+    const job = row?.status === "starting" ? [...qaJobs.values()].find((j) => j.child.pid === row.pid) : null;
+    json(res, 202, { queued: id, jobId: job?.id ?? null, position: qaQueue().find((q) => q.id === id)?.position ?? 0 });
     return true;
   }
   if (p === "/api/qa/cancel" && req.method === "POST") {
-    if (!qaJob || qaJob.done) return json(res, 409, { error: "관제가 띄운 QA 가 없습니다 (터미널 실행은 거기서 멈춥니다)" }), true;
-    qaJob.cancelledBy = actor;
+    // 대기 중이면 줄에서 빼고, 관제가 띄운 것이면 그룹째 칩니다. 터미널 실행은 거기서 멈춥니다.
+    const b = await body(req);
+    const id = String(b.id ?? "");
+    if (qaCancelQueued(db, id, actor)) { audit({ actor, action: "qa-dequeue", args: [id], exit: 0 }); return json(res, 202, { cancelled: id }), true; }
+    const row = db.prepare("SELECT pid FROM qa_runs WHERE id = ? AND status IN ('running','starting')").get(id);
+    const job = [...qaJobs.values()].find((j) => !j.done && (j.id === b.jobId || (row && j.child.pid === row.pid)));
+    if (!job) return json(res, 409, { error: row ? "터미널에서 돈 실행입니다 — 거기서 멈추세요" : "대기 중이거나 도는 실행이 아닙니다" }), true;
+    job.cancelledBy = actor;
     // 그룹째 칩니다. `docker run` 은 받은 신호를 컨테이너 안 playwright 에 넘깁니다.
-    try { process.kill(-qaJob.child.pid, "SIGTERM"); } catch { /* 이미 끝났으면 그만입니다 */ }
-    json(res, 202, { jobId: qaJob.id });
+    try { process.kill(-job.child.pid, "SIGTERM"); } catch { /* 이미 끝났으면 그만입니다 */ }
+    json(res, 202, { jobId: job.id });
     return true;
   }
   if ((m = /^\/api\/qa\/run\/(\d{8}T\d{6}Z)$/.exec(p))) {
     const r = db.prepare(`${RUN_SELECT} WHERE r.id = :id`).get({ dead: deadRuns(), id: m[1] });
     if (!r) return json(res, 404, { error: "관제 DB 에 없는 실행입니다" }), true;
+    const files = await runFiles(m[1]);
     json(res, 200, {
       ...toRun(r),
       deployment: depRow(r.deployment_id ? db.prepare("SELECT * FROM deployments WHERE id = ?").get(r.deployment_id) : null),
       checks: db.prepare("SELECT name, verdict, summary FROM qa_checks WHERE run_id = ?").all(m[1])
         .map((k) => ({ ...k, summary: parseJson(k.summary) })),
-      files: await runFiles(m[1]),
+      files, s3: `${QA_S3}/${m[1]}/`,
     });
     return true;
   }
@@ -854,6 +963,24 @@ async function qaRoute(req, res, p, actor) {
 /** 슬롯의 배포 이력(최신순). 설정 스냅샷의 비밀은 이미 해시입니다(labdb). */
 function deploys(slot, limit) {
   return db.prepare("SELECT * FROM deployments WHERE slot = ? ORDER BY started_at DESC LIMIT ?").all(slot, limit).map(depRow);
+}
+
+/** 식별자 하나로 그것과 그 위에서 돈 실행을. 실행 상세의 배포·데이터 링크가 여기로 옵니다. */
+function ident(id) {
+  const runs = (col) => db.prepare(`${RUN_SELECT} WHERE r.${col} = :id AND r.status != 'queued' ORDER BY r.started_at DESC LIMIT 100`)
+    .all({ dead: deadRuns(), id }).map(toRun);
+  const gen = (g) => g ? db.prepare("SELECT * FROM data_generations WHERE id = ?").get(g) ?? null : null;
+  if (id.startsWith("dep_")) {
+    const d = db.prepare("SELECT * FROM deployments WHERE id = ?").get(id);
+    return d && { kind: "deployment", id, slot: d.slot, deployment: depRow(d), dataGen: gen(d.data_gen_id), runs: runs("deployment_id") };
+  }
+  if (id.startsWith("data_")) {
+    const g = gen(id);
+    return g && { kind: "data", id, slot: g.slot, dataGen: g,
+      deployments: db.prepare("SELECT * FROM deployments WHERE data_gen_id = ? ORDER BY started_at DESC").all(id).map(depRow),
+      runs: runs("data_gen_id") };
+  }
+  return null;
 }
 
 // ── HTTP ────────────────────────────────────────────────────────────────────
@@ -944,6 +1071,12 @@ const server = createServer(async (req, res) => {
       const slot = url.searchParams.get("slot"), limit = Math.min(Number(url.searchParams.get("limit") || 30), 100);
       if (!isSlot(slot) || !Number.isInteger(limit) || limit < 1) return json(res, 400, { error: "slot=1..9, limit=1..100" });
       return json(res, 200, deploys(Number(slot), limit));
+    }
+
+    let m0;
+    if ((m0 = /^\/api\/ident\/((?:dep|data)_[0-9A-Z]{26})$/.exec(p))) {
+      const r = ident(m0[1]);
+      return r ? json(res, 200, r) : json(res, 404, { error: "관제 DB 에 없는 식별자입니다" });
     }
 
     if (p.startsWith("/api/qa") && await qaRoute(req, res, p, actor)) return;

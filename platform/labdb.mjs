@@ -12,9 +12,9 @@
  * usage: node platform/labdb.mjs <명령> …   (명령 목록: help)
  */
 import { DatabaseSync } from "node:sqlite";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -94,6 +94,13 @@ const MIGRATIONS = [`
     error TEXT,
     PRIMARY KEY (run_id, test, idx)
   );
+`, `
+  -- 대기열: status = queued → starting(관제가 seed·run 을 띄움) → running(run.sh 가 RUN ID 로 바꿔 씀).
+  -- queued 인 동안 id 는 q_<ULID>. 취소는 cancelled. 보관: 큰 파일을 지운 시각이 pruned_at.
+  ALTER TABLE qa_runs ADD COLUMN queued_at TEXT;
+  ALTER TABLE qa_runs ADD COLUMN note TEXT;
+  ALTER TABLE qa_runs ADD COLUMN pruned_at TEXT;
+  CREATE INDEX qa_runs_status ON qa_runs(status, queued_at);
 `];
 
 export function openDb(path = DB_PATH) {
@@ -334,8 +341,147 @@ function qaFinish(db, id, exitCode, dir) {
       .run(status, exitCode, st?.expected ?? null, st?.unexpected ?? null, st?.flaky ?? null, st?.skipped ?? null,
         st?.duration != null ? Math.round(st.duration) : null, now(), id);
     db.exec("COMMIT");
+    // 판정만 따로 한 장(전사 대조·채팅 담당자) — 작은 것이라 S3·로컬에 늘 남습니다.
+    writeFileSync(join(dir, "checks.json"), JSON.stringify(db.prepare("SELECT name, verdict, summary FROM qa_checks WHERE run_id = ?").all(id)
+      .map((c) => ({ ...c, summary: c.summary ? JSON.parse(c.summary) : null })), null, 1));
     return status;
   } catch (e) { db.exec("ROLLBACK"); throw e; }
+}
+
+// ── 대기열 ──────────────────────────────────────────────────────────────────
+// 관제가 앞 실행이 끝나면 다음 것을 띄웁니다(server.mjs 의 pumpQueue). 서버가 다시 떠도 DB 에 남아 있습니다.
+export function qaEnqueue(db, { slot, combo, specs = [], actor = actorNow(), source = "ui" }) {
+  const id = `q_${ulid()}`, t = now();
+  db.prepare(`INSERT INTO qa_runs (id, slot, combo, specs, actor, source, status, queued_at, started_at)
+      VALUES (?,?,?,?,?,?,'queued',?,?)`).run(id, slot, combo, JSON.stringify(specs), actor, source, t, t);
+  return id;
+}
+/** queued → starting. 다른 쪽이 먼저 가져갔거나 취소됐으면 false. */
+export const qaDispatch = (db, id, pid) =>
+  db.prepare("UPDATE qa_runs SET status = 'starting', pid = ? WHERE id = ? AND status = 'queued'").run(pid, id).changes > 0;
+export const qaCancelQueued = (db, id, actor) =>
+  db.prepare("UPDATE qa_runs SET status = 'cancelled', note = ?, ended_at = ? WHERE id = ? AND status = 'queued'")
+    .run(`취소 · ${actor}`, now(), id).changes > 0;
+/** run.sh 까지 못 간 것(seed 실패·환경 없음). running 이 된 것은 안 건드립니다 — 그건 qa-finish 가 닫습니다. */
+export const qaAbandon = (db, id, note) =>
+  db.prepare("UPDATE qa_runs SET status = 'cut', note = ?, ended_at = ? WHERE id = ? AND status IN ('queued','starting')")
+    .run(note, now(), id).changes > 0;
+/** 프로세스가 사라졌는데 running·starting 인 줄을 cut 으로. `alive` 는 부르는 쪽이 줍니다(/proc 을 봅니다). */
+export function qaReap(db, alive) {
+  let n = 0;
+  for (const r of db.prepare("SELECT id, pid FROM qa_runs WHERE status IN ('running','starting')").all())
+    if (!alive(r.pid)) n += db.prepare("UPDATE qa_runs SET status = 'cut', note = coalesce(note, '프로세스가 사라졌습니다'), ended_at = ? WHERE id = ? AND status IN ('running','starting')")
+      .run(now(), r.id).changes;
+  return n;
+}
+
+// ── 보관 ────────────────────────────────────────────────────────────────────
+// S3 가 정본이고, 필요한 것만 남깁니다(결정사항 L-「QA 실행 보관」).
+//   작은 것(report·result·transcript·checks·events·logs·stdout·steps 캡처·db.txt·deploy.json) — 늘 남깁니다(S3·로컬)
+//   큰 것 셋(영상 *.webm · trace.zip · html/) — **실패·끊김에만.** 통과는 올리지 않고 로컬에서도 지웁니다.
+//     예외: 조합마다 가장 최근 통과 1건의 영상은 비교 기준으로 남깁니다.
+//   로컬 — 최근 KEEP 건만. 나머지는 파일마다 S3 head-object 로 크기까지 맞춰 본 뒤 폴더째 지웁니다(DB 행은 남습니다).
+export const QA_RUNS = join(ROOT, "qa", "runs");
+export const QA_S3 = process.env.LAB_QA_S3 ?? "s3://heymoa-lab-audio/qa/runs";
+export const KEEP = Number(process.env.LAB_QA_KEEP ?? 20);
+const RUN_DIR = /^\d{8}T\d{6}Z$/;
+const runTime = (id) => Date.parse(id.replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/, "$1-$2-$3T$4:$5:$6Z"));
+export const isBig = (path) => path.startsWith("html/") || path.endsWith("trace.zip") || path.endsWith(".webm");
+function walkFiles(root, rel = "", out = []) {
+  let entries = [];
+  try { entries = readdirSync(join(root, rel), { withFileTypes: true }); } catch { return out; }
+  for (const e of entries) {
+    const r = rel ? `${rel}/${e.name}` : e.name;
+    if (e.isDirectory()) walkFiles(root, r, out);
+    else if (e.isFile()) out.push({ path: r, size: statSync(join(root, r)).size });
+  }
+  return out;
+}
+/** 폴더 하나의 결과와 조합. DB 에 없으면(DB 이전 실행) exit 파일과 result.json 으로. */
+function runInfo(db, id) {
+  const row = db.prepare("SELECT status, combo, specs FROM qa_runs WHERE id = ?").get(id);
+  const dir = join(QA_RUNS, id);
+  let status = row?.status;
+  if (!status || status === "running") {
+    const exit = existsSync(join(dir, "exit")) ? readFileSync(join(dir, "exit"), "utf8").trim() : "";
+    status = exit === "" ? (row?.status === "running" ? "running" : "cut") : exit === "0" ? "pass" : "fail";
+  }
+  let key = row?.combo ?? (row?.specs ? JSON.parse(row.specs).join("+") : null);
+  if (!key) {
+    try { const argv = JSON.parse(readFileSync(join(dir, "result.json"), "utf8")).config?.argv ?? []; key = argv.slice(argv.indexOf("test") + 1).filter((x) => x.endsWith(".ts")).join("+"); }
+    catch { key = "?"; }
+  }
+  return { status, key };
+}
+/** 무엇을 지울지. `drop` 은 규칙상 버리는 큰 것(통과 실행) — S3 를 안 봅니다. `evict` 는 KEEP 밖이라 폴더째 — S3 확인 뒤에만. */
+export function prunePlan(db, { keep = KEEP } = {}) {
+  const ids = (existsSync(QA_RUNS) ? readdirSync(QA_RUNS) : []).filter((d) => RUN_DIR.test(d)).sort().reverse();
+  const live = new Set(db.prepare("SELECT id FROM qa_runs WHERE status IN ('running','starting')").all().map((r) => r.id));
+  const infos = ids.map((id) => ({ id, ...runInfo(db, id) }));
+  const latestPass = new Map();
+  for (const r of infos) if (r.status === "pass" && !latestPass.has(r.key)) latestPass.set(r.key, r.id);
+  const out = [];
+  infos.forEach((r, i) => {
+    // 끝을 못 본 실행은 하루 안이면 아직 돌 수 있습니다.
+    if (live.has(r.id) || r.status === "running" || (r.status === "cut" && Date.now() - runTime(r.id) < 86_400_000 && !existsSync(join(QA_RUNS, r.id, "exit")))) return;
+    const files = walkFiles(join(QA_RUNS, r.id));
+    const drop = r.status === "pass"
+      ? files.filter((f) => isBig(f.path) && !(f.path.endsWith(".webm") && latestPass.get(r.key) === r.id)) : [];
+    const evict = i >= keep ? files.filter((f) => !drop.includes(f)) : [];
+    if (drop.length || evict.length)
+      out.push({ id: r.id, status: r.status, key: r.key, drop, evict, bytes: [...drop, ...evict].reduce((a, f) => a + f.size, 0) });
+  });
+  return out;
+}
+function sh(cmd, args) {
+  return new Promise((res) => {
+    const c = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    c.stdout.on("data", (d) => (out += d));
+    c.on("close", (code) => res(code === 0 ? out.trim() : null));
+    c.on("error", () => res(null));
+  });
+}
+/** S3 에 같은 크기로 있나 — 파일마다 head-object(여덟 개씩 나란히). */
+async function inS3(id, files) {
+  const [, bucket, base] = /^s3:\/\/([^/]+)\/(.+)$/.exec(QA_S3);
+  const ok = new Set();
+  for (let i = 0; i < files.length; i += 8)
+    await Promise.all(files.slice(i, i + 8).map(async (f) => {
+      const size = await sh("aws", ["s3api", "head-object", "--region", "ap-northeast-2", "--bucket", bucket,
+        "--key", `${base}/${id}/${f.path}`, "--query", "ContentLength", "--output", "text"]);
+      if (size !== null && Number(size) === f.size) ok.add(f.path);
+    }));
+  return ok;
+}
+export async function prune(db, plan, { dryRun = false, log = console.log } = {}) {
+  let freed = 0, kept = 0;
+  for (const r of plan) {
+    const verified = r.evict.length ? await inS3(r.id, r.evict) : new Set();
+    const evict = r.evict.filter((f) => verified.has(f.path));
+    const miss = r.evict.filter((f) => !verified.has(f.path));
+    const gone = [...r.drop, ...evict];
+    const bytes = gone.reduce((a, f) => a + f.size, 0);
+    log(`${dryRun ? "(시험) " : ""}${r.id} ${r.status} ${r.key} — 규칙상 버림 ${r.drop.length}개 · S3 확인 뒤 지움 ${evict.length}개 · ` +
+      `${(bytes / 1048576).toFixed(1)} MB${miss.length ? ` · S3 에 없어 남김 ${miss.length}개 (${miss.slice(0, 3).map((f) => f.path).join(", ")})` : ""}`);
+    kept += miss.length;
+    if (dryRun) { freed += bytes; continue; }
+    const failed = [];
+    for (const f of gone) { try { rmSync(join(QA_RUNS, r.id, f.path)); freed += f.size; } catch (e) { failed.push(`${f.path} ${e.code}`); } }
+    removeEmptyDirs(join(QA_RUNS, r.id));
+    if (existsSync(join(QA_RUNS, r.id)))
+      writeFileSync(join(QA_RUNS, r.id, "pruned.json"), JSON.stringify({ at: now(), s3: `${QA_S3}/${r.id}/`,
+        dropped: r.drop.map((f) => f.path), evicted: evict.map((f) => f.path), kept_not_in_s3: miss.map((f) => f.path), failed }, null, 1));
+    db.prepare("UPDATE qa_runs SET pruned_at = ? WHERE id = ?").run(now(), r.id);
+    if (failed.length) log(`  ✗ 못 지운 파일 ${failed.length}개 (${failed[0]}) — sudo chown -R $(id -u) qa/runs/${r.id}`);
+  }
+  return { freed, kept };
+}
+function removeEmptyDirs(dir) {
+  let entries;
+  try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+  for (const e of entries) if (e.isDirectory()) removeEmptyDirs(join(dir, e.name));
+  try { rmdirSync(dir); } catch { /* 비지 않았으면 남습니다 */ }
 }
 
 // ── CLI ─────────────────────────────────────────────────────────────────────
@@ -347,21 +493,28 @@ const HELP = `labdb — 관제 DB (${DB_PATH})
   slot-down <slot>                  지금 배포·데이터 세대를 끝냅니다
   data-reset <slot>                 데이터 세대를 새로 (lab reset)
   web-stale <slot>                  web 소스가 컨테이너보다 새것이면 exit 0, 아니면 1
-  qa-start <RUN> <slot> <dir> [--combo C] [--pid P] [spec…]
+  qa-start <RUN> <slot> <dir> [--combo C] [--pid P] [--queue q_ID] [spec…]
                                     running 으로 등록, <dir>/deploy.json. 지금 배포가 failed 면 exit 4
                                     (그래도 돌리려면 QA_ALLOW_FAILED_DEPLOY=1)
-  qa-finish <RUN> <exit> <dir>      result.json·transcript.json 을 읽어 결과를 채웁니다
+  qa-finish <RUN> <exit> <dir>      result.json·transcript.json·events.jsonl 을 읽어 결과를 채웁니다
+  qa-enqueue <slot> <조합> [spec…]   대기열에 넣습니다(q_ID). 관제가 앞 실행이 끝나면 띄웁니다
+  qa-dequeue <q_ID>                 대기 중인 것을 취소
+  qa-prune [--dry-run] [--keep N]  보관 규칙: 통과 실행의 영상·trace·html 을 버리고(조합마다 최신 통과 영상 1건은 남김),
+                                    최근 N건(기본 ${KEEP}) 밖은 파일마다 S3 head-object 로 맞춰 본 뒤 폴더째 지웁니다
 
 읽기
   deploys [slot] [n]                배포 이력 (최신순)
   runs [n]                          QA 실행 (최신순)
   show <dep_…|data_…|RUN ID>        한 줄 전부 (JSON)
+  id <접두>                         <접두>_<ULID> 하나 (DB 안 씀 · 활동 기록 act_)
 
 실행자: LAB_ACTOR (관제가 이메일을 넣습니다) → 없으면 $USER`;
 
 function main(argv) {
   const [cmd, ...a] = argv;
   if (!cmd || cmd === "help" || cmd === "--help") { console.log(HELP); return 0; }
+  // DB 를 안 엽니다 — lab 의 audit_write 가 줄마다 부릅니다.
+  if (cmd === "id") { if (!/^[a-z]+$/.test(a[0] ?? "")) throw new Error("usage: id <접두>"); console.log(`${a[0]}_${ulid()}`); return 0; }
   const db = openDb();
   const slotArg = (v) => { const n = Number(v); if (!(n >= 1 && n <= 9)) throw new Error(`환경 번호는 1..9 입니다: ${v}`); return n; };
 
@@ -404,13 +557,16 @@ function main(argv) {
       const [id, slotRaw, dir] = a;
       if (!/^\d{8}T\d{6}Z$/.test(id ?? "")) throw new Error(`RUN ID 모양이 아닙니다: ${id}`);
       const slot = slotArg(slotRaw);
-      let combo = null, pid = null;
+      let combo = null, pid = null, queue = null;
       const specs = [];
       for (let i = 3; i < a.length; i++) {
         if (a[i] === "--combo") combo = a[++i] || null;
         else if (a[i] === "--pid") pid = Number(a[++i]) || null;
+        else if (a[i] === "--queue") queue = a[++i] || null;
         else specs.push(a[i]);
       }
+      const q = queue ? db.prepare("SELECT * FROM qa_runs WHERE id = ? AND status IN ('queued','starting')").get(queue) : null;
+      if (queue && !q) { console.error(`✗ 대기열의 ${queue} 가 없습니다 — 취소됐습니다`); return 5; }
       const s = slotRow(db, slot);
       let dep = s.deployment_id ? db.prepare("SELECT * FROM deployments WHERE id = ?").get(s.deployment_id) : null;
       if (!dep) {
@@ -425,12 +581,19 @@ function main(argv) {
       if (dep.status === "failed" && process.env.QA_ALLOW_FAILED_DEPLOY !== "1") {
         console.error(`✗ ${envName(slot)} 의 지금 배포가 실패 상태입니다 — ${dep.id}\n  ${dep.note}\n` +
           `  다시 띄우세요(./lab up …). 그래도 돌리려면 QA_ALLOW_FAILED_DEPLOY=1`);
+        if (q) qaAbandon(db, queue, `배포 ${dep.id} 가 실패 상태라 돌지 않았습니다`);
         return 4;
       }
       const gen = ensureDataGen(db, slot);
-      db.prepare(`INSERT INTO qa_runs (id, slot, deployment_id, data_gen_id, combo, specs, actor, source, pid, status, started_at)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
-        .run(id, slot, dep.id, gen, combo, JSON.stringify(specs), actorNow(), process.env.QA_SOURCE || "cli", pid, "running", now());
+      if (q) {
+        // 대기열에서 온 것: 같은 줄을 RUN ID 로 바꿔 씁니다 — 넣은 사람·넣은 시각이 남습니다.
+        db.prepare(`UPDATE qa_runs SET id = ?, deployment_id = ?, data_gen_id = ?, specs = ?, pid = ?, status = 'running', started_at = ?
+            WHERE id = ?`).run(id, dep.id, gen, JSON.stringify(specs), pid, now(), queue);
+      } else {
+        db.prepare(`INSERT INTO qa_runs (id, slot, deployment_id, data_gen_id, combo, specs, actor, source, pid, status, started_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
+          .run(id, slot, dep.id, gen, combo, JSON.stringify(specs), actorNow(), process.env.QA_SOURCE || "cli", pid, "running", now());
+      }
       mkdirSync(dir, { recursive: true });
       const parse = (v) => { try { return JSON.parse(v); } catch { return v; } };
       writeFileSync(join(dir, "deploy.json"), JSON.stringify({
@@ -445,6 +608,26 @@ function main(argv) {
       const code = a[1] === "" || a[1] === undefined ? null : Number(a[1]);
       console.log(qaFinish(db, a[0], code, resolve(a[2])));
       return 0;
+    }
+    case "qa-enqueue": {
+      const [slotRaw, combo, ...specs] = a;
+      if (!combo) throw new Error("usage: qa-enqueue <slot> <조합> [스펙…]");
+      console.log(qaEnqueue(db, { slot: slotArg(slotRaw), combo, specs, source: process.env.QA_SOURCE || "cli" }));
+      return 0;
+    }
+    case "qa-dequeue": {
+      if (!qaCancelQueued(db, a[0], actorNow())) { console.error(`대기 중이 아닙니다: ${a[0]}`); return 1; }
+      return 0;
+    }
+    case "qa-prune": {
+      const k = a.indexOf("--keep");
+      const plan = prunePlan(db, { keep: k >= 0 ? Number(a[k + 1]) : KEEP });
+      if (!plan.length) { console.log("지울 것 없음"); return 0; }
+      const dryRun = a.includes("--dry-run");
+      return prune(db, plan, { dryRun }).then(({ freed, kept }) => {
+        console.log(`${dryRun ? "(시험) " : ""}합계 ${(freed / 1073741824).toFixed(2)} GiB 회수 · S3 에 없어 남긴 파일 ${kept}개`);
+        return 0;
+      });
     }
     case "deploys": {
       const rows = a[0]
@@ -481,6 +664,7 @@ function main(argv) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try { process.exitCode = main(process.argv.slice(2)); }
-  catch (e) { console.error(`✗ labdb: ${e.message}`); process.exitCode = 1; }
+  Promise.resolve().then(() => main(process.argv.slice(2))).then(
+    (code) => { process.exitCode = code; },
+    (e) => { console.error(`✗ labdb: ${e.message}`); process.exitCode = 1; });
 }

@@ -1423,8 +1423,8 @@ audit_write() {   # $1 = action, $2 = exit, 나머지 = args
   if [ -f "$AUDIT" ] && [ "$(wc -c < "$AUDIT" | tr -d ' ')" -gt "$AUDIT_MAX" ]; then
     mv "$AUDIT" "$AUDIT.1" 2>/dev/null || true
   fi
-  printf '{"at":"%s","actor":"%s","action":"%s","args":[%s],"exit":%s}\n' \
-    "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" "${USER:-cli}@cli" "$action" "$args" "$code" \
+  printf '{"id":"%s","at":"%s","actor":"%s","action":"%s","args":[%s],"exit":%s}\n' \
+    "$(labdb id act 2>/dev/null)" "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" "${USER:-cli}@cli" "$action" "$args" "$code" \
     >> "$AUDIT" 2>/dev/null || true
 }
 

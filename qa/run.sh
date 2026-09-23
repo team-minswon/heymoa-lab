@@ -61,10 +61,11 @@ ID="$(date -u +%Y%m%dT%H%M%SZ)"; RUN="runs/$ID"
 # 지금 배포(dep_…)와 데이터 세대를 이 실행에 묶고 deploy.json 을 남깁니다. 배포가 failed 면 여기서 멈춥니다.
 labdb() { command -v node >/dev/null 2>&1 || return 2; node --no-warnings ../platform/labdb.mjs "$@"; }
 SPEC_ARGS=(); for a in "$@"; do case "$a" in *.ts) SPEC_ARGS+=("$a") ;; esac; done
-labdb qa-start "$ID" "$N" "$RUN" --combo "$COMBO" --pid $$ ${SPEC_ARGS[@]+"${SPEC_ARGS[@]}"}; DBRC=$?
+# 관제 대기열에서 띄운 것이면 QA_QUEUE_ID 가 있습니다 — 그 줄을 이 RUN ID 로 바꿔 씁니다.
+labdb qa-start "$ID" "$N" "$RUN" --combo "$COMBO" --pid $$ ${QA_QUEUE_ID:+--queue "$QA_QUEUE_ID"} ${SPEC_ARGS[@]+"${SPEC_ARGS[@]}"}; DBRC=$?
 case "$DBRC" in
-  0) trap 'labdb qa-finish "$ID" "$?" "$RUN" >/dev/null' EXIT; trap 'exit 143' TERM INT HUP ;;
-  4) exit 1 ;;
+  0) trap '[ "${QA_DONE:-0}" = 1 ] || labdb qa-finish "$ID" "$?" "$RUN" >/dev/null' EXIT; trap 'exit 143' TERM INT HUP ;;
+  4|5) exit 1 ;;
   *) echo "⚠ 관제 DB 에 이 실행을 못 남깁니다 (labdb exit $DBRC) — 관제 목록에 안 보입니다" ;;
 esac
 mkdir -p "$RUN/logs"; echo "$ENV" > "$RUN/env"; echo "RUN=$ID"
@@ -89,7 +90,17 @@ python3 transcript_check.py "$N" "$RUN" > "$RUN/transcript.txt" 2>&1 || { [ "$CO
 head -1 "$RUN/transcript.txt"
 sudo chown -R "$(id -u):$(id -g)" "$RUN" 2>/dev/null
 echo "$CODE" > "$RUN/exit"
+labdb qa-finish "$ID" "$CODE" "$RUN" >/dev/null && QA_DONE=1   # checks.json 도 여기서 — 올리기 전에
 python3 report.py "$RUN" "$NOTE" >/dev/null && echo "📄 $RUN/report.md"
-aws s3 sync --quiet "$RUN" "s3://heymoa-lab-audio/qa/runs/$ID/" && echo "↑ s3://heymoa-lab-audio/qa/runs/$ID/"
+# 보관 규칙(결정사항 「QA 실행 보관」): 영상·trace·html 은 실패·끊김에만. 통과는 그 셋을 안 올리고 여기서 지웁니다 —
+# 영상만은 이 조합의 최신 통과라 올립니다(앞 통과의 로컬 영상은 아래 qa-prune 이 지웁니다).
+if [ "$CODE" = 0 ]; then
+  aws s3 sync --quiet "$RUN" "s3://heymoa-lab-audio/qa/runs/$ID/" --exclude "html/*" --exclude "*trace.zip" \
+    && echo "↑ s3://heymoa-lab-audio/qa/runs/$ID/ (통과 — html·trace 는 안 올림)"
+  rm -rf "$RUN/html"; find "$RUN/pw" -name trace.zip -delete 2>/dev/null
+else
+  aws s3 sync --quiet "$RUN" "s3://heymoa-lab-audio/qa/runs/$ID/" && echo "↑ s3://heymoa-lab-audio/qa/runs/$ID/"
+fi
+labdb qa-prune | tail -1   # 로컬은 최근 N건만 — 나머지는 S3 head-object 로 맞춰 본 뒤 지웁니다
 echo "RUN=$ID EXIT=$CODE"
 exit "$CODE"
