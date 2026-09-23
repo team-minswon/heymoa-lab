@@ -177,7 +177,7 @@ test("대표 동선 2 — 분석 이후", async ({ a: page }) => {
     await sheet.getByRole("button", { name: "수정", exact: true }).click();
     await sheet.getByLabel("내용").fill(`${content} (QA 수정)`);
     await sheet.getByRole("button", { name: "저장", exact: true }).click();
-    await expect(sheet.getByText(`${content} (QA 수정)`)).toBeVisible();
+    await expect(sheet.getByText(`${content} (QA 수정)`).first()).toBeVisible();
     await sheet.getByRole("button", { name: "완료로 표시" }).click();
     await expect(sheet.getByRole("button", { name: "다시 열기" })).toBeVisible();
     await sheet.getByRole("button", { name: "다시 열기" }).click();
