@@ -26,3 +26,6 @@ __pycache__/
 # macOS 가 tar 에 끼워 넣는 리소스 포크. 박스에서는 뜻이 없습니다.
 ._*
 .DS_Store
+
+# 관제 DB(배포·데이터 세대·QA 실행). 박스마다의 기록입니다 — platform/labdb.mjs 가 만듭니다.
+platform/data/
