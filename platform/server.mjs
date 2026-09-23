@@ -1055,8 +1055,10 @@ const server = createServer(async (req, res) => {
     };
     const TYPES = { ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
       ".map": "application/json; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
-    if (STATIC[p] || p.startsWith("/assets/")) {
-      const [file, type] = STATIC[p]
+    // 화면 주소(ui/src/lib/route.ts)는 전부 index.html — 새로고침·공유한 주소가 그 화면으로 열립니다.
+    const spa = /^\/(env\/[1-9]|new|activity|qa(\/run\/[^/]+)?|ident\/[^/]+)\/?$/.test(p);
+    if (STATIC[p] || spa || p.startsWith("/assets/")) {
+      const [file, type] = spa ? STATIC["/"] : STATIC[p]
         // `/assets/` 밑은 이름에 해시가 박혀 있습니다. **`..` 를 막습니다** —
         // 경로를 그대로 이어 붙이면 `/assets/../../etc/passwd` 가 열립니다.
         ?? [`dist${p.replace(/\.\.+/g, ".")}`, TYPES[extname(p)] ?? "application/octet-stream"];

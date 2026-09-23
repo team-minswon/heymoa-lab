@@ -13,6 +13,7 @@ import {
 import { identColor } from "@/lib/palette";
 import type { Env } from "@/lib/lab";
 import { cn } from "@/lib/utils";
+import { replaceQuery } from "@/lib/route";
 
 const kb = (n: number) => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
 const envName = (n: number | null) => n === null ? null : `env-${String(n).padStart(3, "0")}`;
@@ -200,7 +201,7 @@ export function QaView({
   onRun: (slot: number, entry: ComboEntry) => void; onCancel: (id: string, queued: boolean) => void; onOpen: (id: string) => void;
 }) {
   const [catalog, setCatalog] = React.useState<ComboEntry[] | null>(null);
-  const [slot, setSlot] = React.useState<string>("");
+  const [slot, setSlot] = React.useState<string>(() => { const e = new URLSearchParams(location.search).get("env"); return e ? `env-${e.padStart(3, "0")}` : ""; });
   const [combo, setCombo] = React.useState<string>("");
   const running = qa?.running ?? [];
   const busy = running.length + (qa?.queue.length ?? 0) > 0;
@@ -216,8 +217,15 @@ export function QaView({
   }, [runSig]);
   React.useEffect(() => { if (!slot && envs[0]) setSlot(envs[0].name); }, [envs, slot]);
 
-  const [filter, setFilter] = React.useState<QaQuery>({});
-  const [page, setPage] = React.useState(1);
+  // 필터·쪽은 주소 query 에 둡니다(replaceState — 히스토리를 안 쌓습니다). 새로고침·공유하면 같은 목록.
+  const [filter, setFilter] = React.useState<QaQuery>(() => {
+    const q = new URLSearchParams(location.search);
+    return { state: q.get("state") ?? undefined, combo: q.get("combo") ?? undefined, actor: q.get("actor") ?? undefined };
+  });
+  const [page, setPage] = React.useState(() => Math.max(1, Number(new URLSearchParams(location.search).get("page")) || 1));
+  React.useEffect(() => {
+    if (location.pathname === "/qa") replaceQuery({ ...filter, page: page > 1 ? String(page) : undefined, env: slot.replace(/^env-0*/, "") || undefined });
+  }, [filter, page, slot]);
   const [list, setList] = React.useState<Qa | null>(null);
   const sig = qa ? qa.runs.map((r) => r.id + r.state).join() + runSig : "";
   const fkey = JSON.stringify(filter);
@@ -442,13 +450,14 @@ function Summary({ run, onOpen }: { run: QaRunDetail; onOpen: (id: string) => vo
   );
 }
 
-export function QaRunView({ id, onBack, onIdent, onOpen, onRerun }: {
-  id: string; onBack: () => void; onIdent: (id: string) => void; onOpen: (id: string) => void;
+export function QaRunView({ id, tab: tabParam, onTab, onBack, onIdent, onOpen, onRerun }: {
+  id: string; tab?: string; onTab: (tab: string) => void;
+  onBack: () => void; onIdent: (id: string) => void; onOpen: (id: string) => void;
   onRerun: (slot: number, combo: string) => void;
 }) {
   const [run, setRun] = React.useState<QaRunDetail | null | undefined>(undefined);
   const [history, setHistory] = React.useState<ComboEntry["history"]>([]);
-  const [tab, setTab] = React.useState<Tab>("summary");
+  const tab: Tab = (["summary", "report", "shots", "video", "logs", "files"] as const).find((t) => t === tabParam) ?? "summary";
   const [report, setReport] = React.useState<string | null>(null);
   const [log, setLog] = React.useState<{ path: string; lines: Line[] } | null>(null);
 
@@ -468,6 +477,11 @@ export function QaRunView({ id, onBack, onIdent, onOpen, onRerun }: {
       })) }),
       () => setLog({ path, lines: [{ text: "없음", kind: "meta" }] }));
   }, [id]);
+
+  React.useEffect(() => {
+    const first = LOGS.find((l) => run?.files.some((f) => f.path === l));
+    if (tab === "logs" && !log && first) openLog(first);
+  }, [tab, run, log, openLog]);
 
   if (run === undefined) return <div />;
   if (run === null) return (
@@ -521,7 +535,7 @@ export function QaRunView({ id, onBack, onIdent, onOpen, onRerun }: {
 
       <div className="thin-scroll flex items-center gap-1 overflow-x-auto border-b border-line px-4 py-1.5 md:px-5">
         {TABS.map(([k, t]) => (
-          <button key={k} onClick={() => { setTab(k); if (k === "logs" && !log && logs[0]) openLog(logs[0]); }}
+          <button key={k} onClick={() => onTab(k)}
             className={cn("num shrink-0 cursor-pointer whitespace-nowrap rounded-[5px] px-2.5 py-1 text-[12.5px] transition-colors",
               tab === k ? "bg-secondary text-ink" : "text-dim hover:text-body")}>{t}</button>
         ))}

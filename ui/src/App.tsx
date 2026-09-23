@@ -11,6 +11,7 @@ import { FlowDiagram, Shas, fmtDur, when } from "@/components/Flow";
 import { Id } from "@/components/Id";
 import { type AuditRow, type State } from "@/lib/lab";
 import type { Host } from "@/lib/box";
+import { navigate, parse } from "@/lib/route";
 
 const EMPTY: State = { slots: [], sets: [], domain: null, maxSlot: 9 };
 
@@ -21,10 +22,24 @@ export default function App() {
   const [lastOk, setLastOk] = React.useState(0);
   const [offline, setOffline] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
-  const [view, setView] = React.useState<View | null>(null);
-  const back = React.useRef<View>({ kind: "qa" });
-  const openIdent = (id: string) => { if (view && view.kind !== "ident") back.current = view; setView({ kind: "ident", id }); };
+  const [view, setViewState] = React.useState<View | null>(() => parse());
+  /** 화면을 바꾸면 주소도 바꿉니다. 뒤로가기는 popstate 가 되돌립니다. */
+  const setView = React.useCallback((v: View, replace = false) => { navigate(v, replace); setViewState(v); }, []);
+  const openIdent = (id: string) => setView({ kind: "ident", id });
+  /** 앱 안에서 온 것이면 뒤로, 주소로 바로 열었으면 QA 목록으로. */
+  const goBack = () => (history.state?.lab ? history.back() : setView({ kind: "qa" }));
   const [ask, setAsk] = React.useState<AskSpec<any> | null>(null);
+  const askRef = React.useRef<AskSpec<any> | null>(null);
+  askRef.current = ask;
+  // 확인 창은 히스토리에 안 넣습니다. 열린 채 뒤로가기면 창만 닫고 앞으로 한 칸 돌아가 화면은 그대로 둡니다.
+  React.useEffect(() => {
+    const onPop = () => {
+      if (askRef.current) { askRef.current.resolve(null); history.forward(); return; }
+      setViewState(parse());
+    };
+    addEventListener("popstate", onPop);
+    return () => removeEventListener("popstate", onPop);
+  }, []);
   const [job, setJob] = React.useState<number | null>(null);
   const [lines, setLines] = React.useState<Line[]>([]);
   const [pick, setPick] = React.useState("");   // "" = 환경 전체
@@ -130,13 +145,13 @@ export default function App() {
   // 첫 화면은 **돌고 있는 것**입니다. 하나도 없으면 「새 환경」으로 엽니다.
   React.useEffect(() => {
     if (view || loading) return;
-    setView(state.slots.length ? { kind: "env", slot: state.slots[0].slot } : { kind: "new" });
+    setView(state.slots.length ? { kind: "env", slot: state.slots[0].slot } : { kind: "new" }, true);
   }, [state, loading, view]);
 
   // 보던 환경이 사라지면(내렸으면) 다른 데로 옮깁니다.
   React.useEffect(() => {
     if (view?.kind === "env" && !loading && !state.slots.some((e) => e.slot === view.slot)) {
-      setView(state.slots.length ? { kind: "env", slot: state.slots[0].slot } : { kind: "new" });
+      setView(state.slots.length ? { kind: "env", slot: state.slots[0].slot } : { kind: "new" }, true);
     }
   }, [state, view, loading]);
 
@@ -260,7 +275,7 @@ export default function App() {
         ) : view?.kind === "qa" ? (
           <QaView envs={state.slots} qa={qa} onRun={runQa} onCancel={cancelQa} onOpen={(id) => setView({ kind: "qa-run", id })} />
         ) : view?.kind === "qa-run" ? (
-          <QaRunView key={view.id} id={view.id} onBack={() => setView({ kind: "qa" })}
+          <QaRunView key={view.id} id={view.id} tab={view.tab} onTab={(tab) => setView({ ...view, tab })} onBack={goBack}
             onIdent={openIdent} onOpen={(id) => setView({ kind: "qa-run", id })}
             onRerun={async (slot, combo) => {
               const entry = (await getQaCatalog())?.combos.find((c) => c.name === combo);
@@ -269,7 +284,7 @@ export default function App() {
               runQa(slot, entry);
             }} />
         ) : view?.kind === "ident" ? (
-          <IdentView key={view.id} id={view.id} onBack={() => setView(back.current)}
+          <IdentView key={view.id} id={view.id} onBack={goBack}
             onOpen={(id) => setView({ kind: "qa-run", id })} onIdent={openIdent} />
         ) : view?.kind === "activity" ? (
           <div className="thin-scroll min-h-0 overflow-y-auto"><Activity rows={audit} err={state.auditErr} /></div>
