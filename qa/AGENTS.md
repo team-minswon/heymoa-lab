@@ -68,3 +68,8 @@ aws s3 sync s3://heymoa-lab-audio/qa/runs/<ID>/ ~/Desktop/heymoa/lab-evidence/qa
 - `./lab down` — 볼륨까지 지웁니다. 다시 돌리려면 `./lab reset N` 후 `qa/seed.sh N`.
 - 구글 로그인 자동화 — seed 가 대신합니다. 운영 전 Google 로그인은 사람이 손으로 한 번.
 - 원인 모를 ERROR·WARN 을 「무해」로 넘기기.
+
+## 채팅 입력 — `fill()` 금지
+
+메시지 편집기는 contenteditable 이고 회의록 칩이 **미리 붙어** 있습니다. `fill()` 은 내용을 통째로 바꿔 칩까지 지웁니다 — 2026-09-23 의 채팅 담당자 fail 이 그것으로 첫 질문부터 `noteIds=[]` 였습니다. 편집기를 누르고 `End` 뒤 `keyboard.type` 으로 칩 뒤에 이어 치고, 보내기 전에 `[data-scope-chip="note"]` 1개를 확인하고, 요청 본문의 `noteIds` 를 `note("chat", …)` 에 남깁니다(`flow.spec.ts` 의 `ask`).
+
