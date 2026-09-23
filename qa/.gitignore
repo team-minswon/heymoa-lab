@@ -1,0 +1,5 @@
+runs/
+state/
+node_modules/
+audio/*.wav
+test-results/

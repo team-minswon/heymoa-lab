@@ -1,0 +1,60 @@
+# qa — 랩 위에서 브라우저로 도는 회귀 시나리오
+
+브라우저(Playwright)는 **박스 안 컨테이너**에서 돌고, 사람처럼 공개 주소(`https://env-00N.realillust.com`)로
+들어갑니다. LLM 은 쓰지 않습니다 — 같은 스펙이 매번 같은 판정을 냅니다.
+업체(Soniox·pyannote·모델)는 **진짜**입니다(`./lab up … ` 기본값). 요금이 나갑니다.
+
+## 한 번 돌리기
+
+```bash
+./lab up 1 server=<40자 SHA> ai=<SHA> web=<SHA> --origin public   # dev 이름은 fetch 가 깨져 있어 SHA 로
+qa/seed.sh 1                     # QA 계정 A(ADMIN)·B(MEMBER) + 워크스페이스를 DB 에 넣고 토큰을 만듭니다
+qa/run.sh 1 tests/flow.spec.ts tests/special.spec.ts
+```
+
+`qa/runs/<시각>/` 에 남고 `s3://heymoa-lab-audio/qa/runs/<시각>/` 로 올라갑니다. 로컬로 받기:
+
+```bash
+aws s3 sync s3://heymoa-lab-audio/qa/runs/<시각>/ ~/Desktop/heymoa/lab-evidence/qa-runs/<시각>/ --profile heymoa
+```
+
+| 파일 | 무엇 |
+|---|---|
+| `report.md` | **먼저 이것.** 단계 결과 · DB 판정 · 세 컨테이너 로그와 브라우저 이벤트를 시각순으로 · 사람이 할 일 |
+| `pw/*/video.webm` | 계정별 화면 영상 (소리 없음 — 넣은 소리는 `audio/lines.txt` 가 원고) |
+| `pw/*/trace.zip` | `npx playwright show-trace` — 단계별 화면·네트워크·콘솔을 되감기 |
+| `html/` | Playwright 보고서 |
+| `steps/NN-*.png·aria.yml` | 단계마다 화면과 접근성 트리 |
+| `db.txt` · `logs/` · `events.jsonl` | 판정 원자료 |
+| `*-post.json` · `*-get.json` | 종료 POST 응답 원문과 직후 GET — 「응답 = 갱신된 값」 |
+
+## 시나리오
+
+**기본** `tests/flow.spec.ts` — 매번 돌립니다.
+1. 프로젝트·노트·참여자(추가→빼기→다시 추가)·녹음 시작·중지·재개·종료 (약 3분)
+2. 화자 분리 → 분석 → 요약 수정 → 검토 완료 → 할 일 수정·완료·다시 열기 → 채팅 질의·연속 질의·새 대화 (분석 대기 포함 5~10분)
+   2만 다시: `QA_NOTE_URL=$(cat qa/runs/last-note.url) qa/run.sh 1 tests/flow.spec.ts -g "동선 2"` (이미 확정이면 검토를 건너뜁니다)
+
+**특수** `tests/special.spec.ts` — 두 계정이 같은 회의를 만집니다.
+- S1 A 녹음 중에 B 가 종료 → A 의 ACTIVE 세션이 서버에서 끊긴다 (`MEETING_ENDED`·`TRUNCATED`·오디오 정산)
+- S4 A·B 교대 — A 녹음 중 B 시작 불가 → A 중지 → B 재개 → B 중지 → A 종료. 상대 화면이 새로고침 없이 따라오는가
+
+새 특수 시나리오는 `special.spec.ts` 에 `test(...)` 하나를 더합니다. `newMeeting(a, 이름)` 이 프로젝트·노트·B 참여까지 만들어 줍니다.
+라벨을 모를 때: `QA_PATH=/w/0QA000000W001 qa/run.sh 1 tests/explore.spec.ts` → `explore.aria.yml`.
+
+## 판정 원칙
+
+- **화면이 아니라 DB 로 판정합니다** (`qa/check.sh N 노트ID`). 화면에서는 상대 동작이 실시간으로 보이는지만.
+- **업체 판단(화자 수·요약 품질)은 `expect.soft`** — 테스트를 멈추지 않고 보고서에 ❌ 로 남깁니다.
+- 로그 수준은 줄 머리 토큰만 셉니다. `error_type=none` 을 오류로 세지 않습니다.
+- 토큰은 서버가 **실제로 받은** `ACCESS_TOKEN_SECRET` 으로 서명합니다(secrets.env 는 비어 있습니다).
+
+## 사람이 할 일 (report.md 끝에 실행마다 다시 적힙니다)
+
+영상 훑기 · trace 로 실패 지점 · 요약·할 일이 원고의 다섯과 맞는지 · 화자 둘로 갈렸는지 · 채팅 답이 사실·맥락에 맞는지 ·
+**운영 전 Google 로그인은 손으로 한 번** · 원인 모를 ERROR·WARN 은 「무해」로 넘기지 말 것.
+
+## 못 하는 것
+
+- 워치독(하트비트 끊김)은 브라우저로 못 만듭니다 — 끊으면 `CLIENT_DISCONNECTED` 가 먼저 옵니다. server IT 의 몫.
+- 소리는 영상에 안 담깁니다.

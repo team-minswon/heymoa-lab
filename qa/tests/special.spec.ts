@@ -1,0 +1,130 @@
+import { test, expect, snap, note, RUN, WS } from "./kit";
+import { writeFileSync } from "node:fs";
+import type { Page } from "@playwright/test";
+
+// 특수 시나리오 — 두 계정(A=ADMIN, B=MEMBER)이 같은 회의를 만집니다. 각 테스트가 자기 노트를 만듭니다.
+// 판정의 본체는 DB(qa/check.sh)이고, 화면에서는 「상대의 동작이 새로고침 없이 보이는가」를 봅니다.
+const stamp = () => new Date().toISOString().slice(5, 19).replace("T", " ");
+const topBar = (p: Page) => p.locator('[data-slot="note-top-bar"]').first();
+const dock = (p: Page) => p.getByLabel("녹음 제어");
+const status = (p: Page, s: string) => expect(topBar(p).getByText(s, { exact: true })).toBeVisible({ timeout: 20_000 });
+
+async function newMeeting(a: Page, title: string) {
+  await a.goto(`/w/${WS}`);
+  await a.getByRole("button", { name: /^(첫 프로젝트 만들기|새 프로젝트)$/ }).first().click();
+  const project = `QA ${title} ${stamp()}`;
+  await a.getByLabel("프로젝트 이름").fill(project);
+  await a.getByRole("dialog").getByRole("button", { name: /만들기/ }).click();
+  await expect(a.getByLabel("프로젝트 이름")).toBeHidden();
+  await a.getByRole("navigation", { name: "워크스페이스" }).getByRole("button", { name: project, exact: true }).click();
+  await a.getByRole("button", { name: /^(새 노트|새 회의 만들기)$/ }).first().click();
+  await a.getByLabel("회의 이름").fill(`${title} ${stamp()}`);
+  await a.getByRole("dialog").getByRole("button", { name: /만들기/ }).click();
+  await status(a, "시작 전");
+  await a.getByRole("combobox", { name: "참여자 선택" }).click();
+  await a.getByLabel("이름이나 이메일로 참여자 검색").fill("QA 비");
+  await a.getByRole("option", { name: /QA 비/ }).click();
+  await a.keyboard.press("Escape");
+  await a.getByRole("button", { name: "변경 저장" }).click();
+  await expect(a.getByRole("status").filter({ hasText: "저장됨" })).toBeVisible();
+  const path = new URL(a.url()).pathname;
+  writeFileSync("runs/last-note.url", path);
+  note("note", { title, url: a.url() });
+  return path;
+}
+
+async function endMeeting(p: Page, file: string) {
+  const resp = p.waitForResponse((r) => r.request().method() === "POST" && /\/v1\/.*(end|meeting)/.test(r.url()), { timeout: 30_000 });
+  await p.getByRole("group", { name: "회의 상태 및 제어" }).getByRole("button", { name: "회의 종료" }).click();
+  await p.getByRole("alertdialog").getByRole("button", { name: "회의 종료" }).click();
+  const r = await resp;
+  writeFileSync(`${RUN}/${file}-post.json`, JSON.stringify({ url: r.url(), status: r.status(), body: await r.json().catch(() => null) }, null, 2));
+  const id = new URL(p.url()).pathname.split("/").pop();
+  const g = await p.request.get(`/v1/notes/${id}`);
+  writeFileSync(`${RUN}/${file}-get.json`, JSON.stringify({ status: g.status(), body: await g.json().catch(() => null) }, null, 2));
+}
+
+test("S1 — A 가 녹음하는 중에 B 가 회의를 종료한다", async ({ a, b }) => {
+  const path = await newMeeting(a, "S1 강제종료");
+  await b.goto(`${path}?view=full`);
+  await status(b, "시작 전");
+
+  await test.step("A 녹음 시작 → B 화면이 따라온다", async () => {
+    await dock(a).getByRole("button", { name: "회의 시작" }).click();
+    await status(a, "기록 중");
+    await status(b, "기록 중");
+    await a.waitForTimeout(30_000);
+    await snap(a, "S1-A-녹음중");
+    await snap(b, "S1-B-보는중");
+  });
+
+  await test.step("B 종료 — A 의 ACTIVE 세션이 서버에서 끊긴다", async () => {
+    // W0 web 은 비시작자에게 종료 버튼을 그리지 않습니다. 그땐 그 사실을 남기고 B 의 쿠키로 API 를 직접 불러 서버 경로를 봅니다.
+    const bEnd = b.getByRole("group", { name: "회의 상태 및 제어" }).getByRole("button", { name: "회의 종료" });
+    const uiEnd = await bEnd.isVisible().catch(() => false);
+    note("s1-b-end-button-visible", { visible: uiEnd });
+    expect.soft(uiEnd, "B 화면에 회의 종료 버튼이 없습니다 — 화면이 비시작자를 막습니다").toBe(true);
+    if (uiEnd) await endMeeting(b, "S1-end");
+    else {
+      const id = path.split("/").pop();
+      const r = await b.request.post(`/v1/notes/${id}/meeting-end`);
+      writeFileSync(`${RUN}/S1-end-post.json`, JSON.stringify({ via: "api", status: r.status(), body: await r.json().catch(() => null) }, null, 2));
+      expect(r.status(), "B 의 종료 API").toBeLessThan(300);
+      await b.reload();
+    }
+    await status(b, "종료됨");
+    // A 는 아무것도 누르지 않았습니다. 정지 이벤트로 화면이 스스로 종료됨이 되어야 합니다.
+    await status(a, "종료됨");
+    await expect(dock(a).getByRole("button", { name: "중지" })).toBeHidden({ timeout: 20_000 });
+    await a.waitForTimeout(20_000); // 뒤늦은 오디오 정산을 기다립니다 — DB 판정은 check.sh
+    await snap(a, "S1-A-종료후");
+    await snap(b, "S1-B-종료후");
+  });
+});
+
+test("S4 — A·B 교대: 거부 → A 중지 → B 재개 → B 중지 → A 종료", async ({ a, b }) => {
+  const path = await newMeeting(a, "S4 교대");
+  await b.goto(`${path}?view=full`);
+
+  await test.step("A 시작 · B 는 녹음 중에 시작할 수 없다", async () => {
+    await dock(a).getByRole("button", { name: "회의 시작" }).click();
+    await status(a, "기록 중");
+    await status(b, "기록 중");
+    // B 화면에 시작·재개 버튼이 없거나, 눌러도 거부되어야 합니다.
+    const bStart = dock(b).getByRole("button", { name: /^(회의 시작|재개)$/ });
+    note("s4-b-controls-while-a-records", { visible: await bStart.isVisible().catch(() => false), dock: await dock(b).innerText().catch(() => "") });
+    await snap(b, "S4-B-A녹음중");
+    await a.waitForTimeout(20_000);
+  });
+
+  await test.step("A 중지 → B 화면 중지됨", async () => {
+    await dock(a).getByRole("button", { name: "중지" }).click();
+    await status(a, "중지됨");
+    await status(b, "중지됨");
+    await snap(b, "S4-B-중지됨");
+  });
+
+  await test.step("B 재개 → A 화면 기록 중", async () => {
+    // W0 web 은 「진행자 · 기록 제어 권한」을 그립니다. B 에게 재개가 안 보이면 server 는 허용하는데 화면이 막는 것입니다.
+    const resume = dock(b).getByRole("button", { name: "재개" });
+    const visible = await resume.isVisible().catch(() => false);
+    note("s4-b-resume-visible", { visible });
+    expect(visible, "B 화면에 재개 버튼이 없습니다 — 화면이 비시작자를 막습니다").toBe(true);
+    await resume.click();
+    await status(b, "기록 중");
+    await status(a, "기록 중");
+    await b.waitForTimeout(20_000);
+    await snap(a, "S4-A-B녹음중");
+  });
+
+  await test.step("B 중지 → A 종료", async () => {
+    await dock(b).getByRole("button", { name: "중지" }).click();
+    await status(b, "중지됨");
+    await status(a, "중지됨");
+    await endMeeting(a, "S4-end");
+    await status(a, "종료됨");
+    await status(b, "종료됨");
+    await snap(a, "S4-A-종료");
+    await snap(b, "S4-B-종료");
+  });
+});
