@@ -352,7 +352,7 @@ function Summary({ run, onOpen }: { run: QaRunDetail; onOpen: (id: string) => vo
   const failed = run.steps.filter((s) => s.idx >= 0 && s.status !== "passed" && s.status !== "skipped");
   const failedTests = run.steps.filter((s) => s.idx === -1 && s.status !== "passed" && s.status !== "skipped");
   const shots = run.files.filter((f) => /test-failed-\d+\.png$/.test(f.path) || /실패지점.*\.png$/.test(f.path));
-  const tr = run.checks.find((c) => c.name.startsWith("transcript"));
+  const tr = run.checks.find((c) => c.name.startsWith("transcript") && c.verdict !== "skip");
   const chat = run.checks.find((c) => c.name === "chat-assignee");
   const tests = [...new Set(run.steps.map((s) => s.test))];
   const changed = base ? SVC.filter((k) => base.sha[k] && run.sha[k] && base.sha[k] !== run.sha[k]) : [];
