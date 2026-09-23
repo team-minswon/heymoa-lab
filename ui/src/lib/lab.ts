@@ -1,31 +1,6 @@
-/** 관제가 도커에서 읽어 오는 것. `platform/server.mjs` 의 `snapshot()` 이 정본입니다. */
-export type Svc = {
-  name: string; state: string; status: string | null;
-  health: "healthy" | "unhealthy" | "starting" | null;
-  oneShot: boolean; optional: boolean; exitCode: string | null;
-  /** 실제로 도는 이미지. **적어 둔 것이 아니라 뜬 것**입니다. */
-  image: string | null;
-  mem: string | null; startedAt: string | null;
-};
-export type Reach = { ok: boolean; status?: number; ms?: number; why?: string };
-export type Env = {
-  slot: number; name: string; host: string | null;
-  ports: Record<string, number>; knobs: Record<string, string>;
-  stale: boolean; services: Svc[]; running: number; total: number;
-  reach?: { server?: Reach; ai?: Reach };
-  /** 띄울 때 준 저장소별 환경변수. `envs/env-00N/<svc>.env` 가 정본입니다. */
-  custom?: Partial<Record<"server" | "ai" | "web", Record<string, string>>>;
-  /** 지금 도는 것의 배포(관제 DB). SHA 는 요청이 아니라 컨테이너에서 읽은 것입니다. */
-  deployment?: {
-    id: string; action: string; status: "starting" | "ok" | "failed"; actor: string | null;
-    act_server: string | null; act_ai: string | null; act_web: string | null; note: string | null; started_at: string;
-  } | null;
-  dataGen?: string | null;
-};
-export type State = {
-  slots: Env[]; sets: string[]; domain: string | null; maxSlot: number; auditErr?: string;
-};
-export type AuditRow = { id?: string; at: string; actor?: string; action: string; args?: string[]; exit: number };
+/** 관제가 도커에서 읽어 오는 것. 모양은 명세(`platform/openapi.yaml`)가 정본입니다. */
+import type { AuditRow, Env, Reach, State, Svc } from "@/api/gen";
+export type { AuditRow, Env, Reach, State, Svc };
 
 export type EnvState = "run" | "busy" | "fail" | "idle";
 export const LABEL: Record<EnvState, string> = {

@@ -6,22 +6,37 @@ import { Activity } from "@/components/Activity";
 import { IdentView, QaRunView, QaView } from "@/components/Qa";
 import { Confirm, type AskSpec } from "@/components/Confirm";
 import { splitLine, type Line } from "@/components/LogPane";
-import { getAudit, getHost, getQa, getQaCatalog, getState, isFail, post, type ComboEntry, type Qa } from "@/lib/api";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  getGetQaCatalogQueryOptions, useGetAudit, useGetHost, useGetQa, useGetState,
+  usePostEnvAction, usePostQaCancel, usePostQaRun, type EnvActionBody, type PostEnvActionMutationVariables,
+} from "@/api/gen";
+import { failText } from "@/api/fetcher";
+import type { ComboEntry } from "@/lib/api";
+import { Screen, Skeleton } from "@/components/Boundary";
 import { FlowDiagram, Shas, fmtDur, when } from "@/components/Flow";
 import { Id } from "@/components/Id";
-import { type AuditRow, type State } from "@/lib/lab";
-import type { Host } from "@/lib/box";
+import { type State } from "@/lib/lab";
 import { navigate, parse } from "@/lib/route";
 
 const EMPTY: State = { slots: [], sets: [], domain: null, maxSlot: 9 };
 
 export default function App() {
-  const [state, setState] = React.useState<State>(EMPTY);
-  const [host, setHost] = React.useState<Host | null>(null);
-  const [audit, setAudit] = React.useState<AuditRow[]>([]);
-  const [lastOk, setLastOk] = React.useState(0);
-  const [offline, setOffline] = React.useState(false);
-  const [loading, setLoading] = React.useState(true);
+  // 폴링 넷. 🔴 못 읽은 것을 빈 것으로 보이지 않습니다 — 상태를 못 읽으면 「관제 응답 없음」.
+  const qc = useQueryClient();
+  const poll = { query: { refetchInterval: 4000 } };
+  const stateQ = useGetState(poll);
+  const state = stateQ.data ?? EMPTY;
+  const host = useGetHost({ query: { refetchInterval: 4000, retry: false } }).data ?? null;
+  const audit = useGetAudit(poll).data ?? [];
+  const qa = useGetQa(undefined, poll).data ?? null;
+  const lastOk = stateQ.dataUpdatedAt;
+  const offline = stateQ.isError && !stateQ.data;
+  const loading = stateQ.isPending;
+  const load = React.useCallback(() => { qc.invalidateQueries(); }, [qc]);
+  const envAction = usePostEnvAction();
+  const qaRun = usePostQaRun();
+  const qaCancel = usePostQaCancel();
   const [view, setViewState] = React.useState<View | null>(() => parse());
   /** 화면을 바꾸면 주소도 바꿉니다. 뒤로가기는 popstate 가 되돌립니다. */
   const setView = React.useCallback((v: View, replace = false) => { navigate(v, replace); setViewState(v); }, []);
@@ -48,7 +63,6 @@ export default function App() {
   const [jobLabel, setJobLabel] = React.useState<string | null>(null);
   const es = React.useRef<EventSource | null>(null);
   const watching = React.useRef<string | null>(null);   // 지금 붙어 있는 작업 id
-  const [qa, setQa] = React.useState<Qa | null>(null);
 
   const confirm = React.useCallback(<T,>(spec: Omit<AskSpec<T>, "resolve">) =>
     new Promise<T | null>((resolve) => {
@@ -56,22 +70,6 @@ export default function App() {
     }), []);
   const say = React.useCallback((title: string, body: React.ReactNode) =>
     confirm<boolean>({ title, body, choices: [{ label: "확인", value: true, variant: "default" }] }), [confirm]);
-
-  const load = React.useCallback(async () => {
-    try {
-      const s = await getState();
-      setState(s); setLastOk(Date.now()); setOffline(false); setLoading(false);
-      setAudit(await getAudit());
-      setHost(await getHost());
-      setQa(await getQa());
-    } catch {
-      // 🔴 조용히 삼키면 **빈 화면이 「환경이 없나?」로 읽힙니다** — 실제로는 못 물어본 것입니다.
-      setOffline(true); setLoading(false);
-    }
-  }, []);
-
-  React.useEffect(() => { load(); }, [load]);
-  React.useEffect(() => { const t = setInterval(load, 4000); return () => clearInterval(t); }, [load]);
 
   const append = (l: Line) => setLines((p) => [...p.slice(-4000), l]);
 
@@ -133,10 +131,9 @@ export default function App() {
     };
   }
 
-  async function fire(path: string, body: unknown, slot: number | null, label: string) {
-    const r = await post(path, body);
-    if (isFail(r)) { say(r.title, r.body); return; }
-    watchJob(r.jobId, slot, label);
+  async function fire(v: PostEnvActionMutationVariables, label: string) {
+    try { watchJob((await envAction.mutateAsync(v)).jobId, v.slot, label); }
+    catch (e) { const f = failText(e); say(f.title, f.body); }
   }
 
   const freeSlot = [...Array(state.maxSlot)].map((_, i) => i + 1)
@@ -192,7 +189,7 @@ export default function App() {
     const LABEL: Record<string, string> = {
       doctor: "진단", safety: "안전 검사", restart: "다시 시작", down: "내리기",
     };
-    fire(`/api/env/${slot}/${a}`, {}, slot, `${env.name} · ${LABEL[a] ?? a}`);
+    fire({ slot, action: a as PostEnvActionMutationVariables["action"], data: {} }, `${env.name} · ${LABEL[a] ?? a}`);
   }
 
   const qaRunning = qa?.running ?? [];
@@ -230,9 +227,8 @@ export default function App() {
       ],
     });
     if (!go) return;
-    const r = await post("/api/qa/run", { slot, combo: entry.name });
-    if (isFail(r)) { say(r.title, r.body); return; }
-    load();
+    try { await qaRun.mutateAsync({ data: { slot, combo: entry.name } }); }
+    catch (e) { const f = failText(e); say(f.title, f.body); }
   }
 
   async function cancelQa(id: string, queued: boolean) {
@@ -245,9 +241,8 @@ export default function App() {
       ],
     });
     if (!go) return;
-    const r = await post("/api/qa/cancel", { id });
-    if (isFail(r)) say(r.title, r.body);
-    load();
+    try { await qaCancel.mutateAsync({ data: { id } }); }
+    catch (e) { const f = failText(e); say(f.title, f.body); }
   }
 
   const [, tick] = React.useReducer((n: number) => n + 1, 0);
@@ -271,33 +266,40 @@ export default function App() {
             <div className="num text-[15px] font-semibold text-bad">관제 응답 없음</div>
           </div>
         ) : loading ? (
-          <div className="p-6"><div className="h-full animate-pulse rounded-panel border border-line bg-panel" /></div>
+          <Skeleton kind={view?.kind ?? ""} />
         ) : view?.kind === "qa" ? (
-          <QaView envs={state.slots} qa={qa} onRun={runQa} onCancel={cancelQa} onOpen={(id) => setView({ kind: "qa-run", id })} />
+          <Screen resetKey="qa" fallback={<Skeleton kind="qa" />}>
+            <QaView envs={state.slots} qa={qa} onRun={runQa} onCancel={cancelQa} onOpen={(id) => setView({ kind: "qa-run", id })} />
+          </Screen>
         ) : view?.kind === "qa-run" ? (
-          <QaRunView key={view.id} id={view.id} tab={view.tab} onTab={(tab) => setView({ ...view, tab })} onBack={goBack}
-            onIdent={openIdent} onOpen={(id) => setView({ kind: "qa-run", id })}
-            onRerun={async (slot, combo) => {
-              const entry = (await getQaCatalog())?.combos.find((c) => c.name === combo);
-              if (!entry) return say("조합 없음", combo);
-              if (!state.slots.some((e) => e.slot === slot)) return say("환경 없음", `env-00${slot}`);
-              runQa(slot, entry);
-            }} />
+          <Screen resetKey={`run:${view.id}`} fallback={<Skeleton kind="qa-run" />}>
+            <QaRunView key={view.id} id={view.id} tab={view.tab} onTab={(tab) => setView({ ...view, tab })} onBack={goBack}
+              onIdent={openIdent} onOpen={(id) => setView({ kind: "qa-run", id })}
+              onRerun={async (slot, combo) => {
+                const entry = (await qc.fetchQuery(getGetQaCatalogQueryOptions())).combos.find((c) => c.name === combo);
+                if (!entry) return say("조합 없음", combo);
+                if (!state.slots.some((e) => e.slot === slot)) return say("환경 없음", `env-00${slot}`);
+                runQa(slot, entry);
+              }} />
+          </Screen>
         ) : view?.kind === "ident" ? (
-          <IdentView key={view.id} id={view.id} onBack={goBack}
-            onOpen={(id) => setView({ kind: "qa-run", id })} onIdent={openIdent} />
+          <Screen resetKey={`ident:${view.id}`} fallback={<Skeleton kind="ident" />}>
+            <IdentView key={view.id} id={view.id} onBack={goBack}
+              onOpen={(id) => setView({ kind: "qa-run", id })} onIdent={openIdent} />
+          </Screen>
         ) : view?.kind === "activity" ? (
-          <div className="thin-scroll min-h-0 overflow-y-auto"><Activity rows={audit} err={state.auditErr} /></div>
+          <div className="thin-scroll min-h-0 overflow-y-auto"><Activity rows={audit} err={state.auditErr ?? undefined} /></div>
         ) : view?.kind === "new" ? (
           <div className="thin-scroll min-h-0 overflow-y-auto">
+            <Screen resetKey="new" fallback={<Skeleton kind="new" />}>
             <NewEnvView slot={freeSlot} host={host} busy={job === freeSlot} domain={state.domain}
               otherJob={job !== null && job !== freeSlot ? `env-00${job}` : null}
               onUp={(slot, p) => {
                 setView({ kind: "env", slot });
-                fire(`/api/env/${slot}/up`,
-                  { refs: p.refs, origin: "public", fake: p.fake, env: p.env },
-                  slot, `env-00${slot} · 조립 중`);
+                fire({ slot, action: "up", data: { refs: p.refs, origin: "public", fake: p.fake as EnvActionBody["fake"], env: p.env } },
+                  `env-00${slot} · 조립 중`);
               }} />
+            </Screen>
           </div>
         ) : cur ? (
           <EnvView env={cur} working={job === cur.slot} pick={pick} jobLabel={jobLabel}

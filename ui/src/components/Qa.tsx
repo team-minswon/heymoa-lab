@@ -6,9 +6,13 @@ import { LogPane, type Line } from "@/components/LogPane";
 import { Markdown } from "@/components/Markdown";
 import { ComboCards, FlowDiagram, History, Shas, when } from "@/components/Flow";
 import { Id, idShort } from "@/components/Id";
+import { useQueryClient } from "@tanstack/react-query";
 import {
-  getIdent, getQa, getQaCatalog, getQaRun, qaFile,
-  type ComboEntry, type Deployment, type Ident, type Qa, type QaQuery, type QaRun, type QaRunDetail,
+  getGetQaCatalogQueryKey, useGetIdentSuspense, useGetQaCatalog, useGetQaCatalogSuspense, useGetQaFile,
+  useGetQaRunSuspense, useGetQaSuspense,
+} from "@/api/gen";
+import {
+  encPath, qaFile, type ComboEntry, type Deployment, type Qa, type QaQuery, type QaRun, type QaRunDetail,
 } from "@/lib/api";
 import { identColor } from "@/lib/palette";
 import type { Env } from "@/lib/lab";
@@ -200,53 +204,42 @@ export function QaView({
   envs: Env[]; qa: Qa | null;
   onRun: (slot: number, entry: ComboEntry) => void; onCancel: (id: string, queued: boolean) => void; onOpen: (id: string) => void;
 }) {
-  const [catalog, setCatalog] = React.useState<ComboEntry[] | null>(null);
+  const qc = useQueryClient();
   const [slot, setSlot] = React.useState<string>(() => { const e = new URLSearchParams(location.search).get("env"); return e ? `env-${e.padStart(3, "0")}` : ""; });
-  const [combo, setCombo] = React.useState<string>("");
   const running = qa?.running ?? [];
   const busy = running.length + (qa?.queue.length ?? 0) > 0;
   const runSig = running.map((r) => r.id).join();
   // 끝나면 지난 실행 겹침·예상 시간이 바뀝니다.
-  React.useEffect(() => {
-    getQaCatalog().then((c) => {
-      // 단계 0개(explore 같은 터미널 도우미)는 관제에서 돌릴 게 없습니다.
-      const combos = (c?.combos ?? []).filter((x) => x.tests.some((t) => t.steps.length));
-      setCatalog(combos);
-      if (combos[0]) setCombo((v) => v || combos[0].name);
-    });
-  }, [runSig]);
+  React.useEffect(() => { qc.invalidateQueries({ queryKey: getGetQaCatalogQueryKey() }); }, [runSig, qc]);
+  const { data: cat } = useGetQaCatalogSuspense();
+  // 단계 0개(explore 같은 터미널 도우미)는 관제에서 돌릴 게 없습니다.
+  const catalog = React.useMemo(() => cat.combos.filter((x) => x.tests.some((t) => t.steps.length)), [cat]);
+  const [picked, setCombo] = React.useState<string>("");
+  const combo = picked || catalog[0]?.name || "";
   React.useEffect(() => { if (!slot && envs[0]) setSlot(envs[0].name); }, [envs, slot]);
 
   // 필터·쪽은 주소 query 에 둡니다(replaceState — 히스토리를 안 쌓습니다). 새로고침·공유하면 같은 목록.
   const [filter, setFilter] = React.useState<QaQuery>(() => {
     const q = new URLSearchParams(location.search);
-    return { state: q.get("state") ?? undefined, combo: q.get("combo") ?? undefined, actor: q.get("actor") ?? undefined };
+    return { state: (q.get("state") as QaQuery["state"]) ?? undefined, combo: q.get("combo") ?? undefined, actor: q.get("actor") ?? undefined };
   });
   const [page, setPage] = React.useState(() => Math.max(1, Number(new URLSearchParams(location.search).get("page")) || 1));
   React.useEffect(() => {
     if (location.pathname === "/qa") replaceQuery({ ...filter, page: page > 1 ? String(page) : undefined, env: slot.replace(/^env-0*/, "") || undefined });
   }, [filter, page, slot]);
-  const [list, setList] = React.useState<Qa | null>(null);
-  const sig = qa ? qa.runs.map((r) => r.id + r.state).join() + runSig : "";
-  const fkey = JSON.stringify(filter);
-  React.useEffect(() => {
-    let off = false;
-    getQa({ ...filter, page: String(page) }).then((r) => {
-      if (off || !r) return;
-      setList(r);
-      if (r.page !== page) setPage(r.page);
-    });
-    return () => { off = true; };
-  }, [sig, fkey, page]);
-  const pick = (k: keyof QaQuery) => (v: unknown) => {
+  // 필터·쪽을 바꾸는 동안에는 지금 목록을 둡니다(transition — 뼈대로 바꾸지 않습니다).
+  const { data: list } = useGetQaSuspense({ ...filter, page }, { query: { refetchInterval: 4000 } });
+  React.useEffect(() => { if (list.page !== page) setPage(list.page); }, [list.page, page]);
+  const pick = (k: keyof QaQuery) => (v: unknown) => React.startTransition(() => {
     setFilter((f) => ({ ...f, [k]: v === ALL ? undefined : String(v) }));
     setPage(1);
-  };
+  });
+  const goPage = (n: number) => React.startTransition(() => setPage(n));
   const [, tick] = React.useReducer((n: number) => n + 1, 0);
   React.useEffect(() => { const t = setInterval(tick, 1000); return () => clearInterval(t); }, []);
 
   const env = envs.find((e) => e.name === slot);
-  const byName = (n?: string | null) => catalog?.find((c) => c.name === n);
+  const byName = (n?: string | null) => catalog.find((c) => c.name === n);
   const shown = byName(combo);
   const blocked = env?.deployment?.status === "failed";
   const entry = byName(combo);
@@ -282,8 +275,7 @@ export function QaView({
             {blocked && (
               <p role="alert" className="text-[12.5px] text-bad">배포 실패 · {env?.deployment?.note}</p>
             )}
-            {!catalog ? <p className="text-[12.5px] text-faint">…</p>
-              : <ComboCards combos={catalog} value={combo} onChange={setCombo} />}
+            <ComboCards combos={catalog} value={combo} onChange={setCombo} />
           </section>
 
           {qa && <Active qa={qa} onCancel={onCancel} onOpen={onOpen} />}
@@ -291,21 +283,21 @@ export function QaView({
           <section className="flex flex-col" aria-label="기록">
             <div className="flex flex-wrap items-center gap-2 pb-1.5">
               <h2 className="text-[13px] font-semibold text-ink">기록</h2>
-              <span className="num text-[12px] text-faint">{list?.matched ?? 0}{list && list.matched !== list.total && ` / ${list.total}`}</span>
+              <span className="num text-[12px] text-faint">{list.matched}{list.matched !== list.total && ` / ${list.total}`}</span>
               <span className="flex-1" />
               <Filter value={filter.state} onChange={pick("state")} label="결과"
                 items={[["pass", "통과"], ["fail", "실패"], ["cut", "끊김"], ["cancelled", "취소"]]} />
               <Filter value={filter.combo} onChange={pick("combo")} label="조합"
-                items={(catalog ?? []).map((c) => [c.name, c.name])} />
+                items={catalog.map((c) => [c.name, c.name])} />
               <Filter value={filter.actor} onChange={pick("actor")} label="실행자"
-                items={(list?.actors ?? []).map((a) => [a, a])} />
+                items={list.actors.map((a) => [a, a])} />
             </div>
-            {!list ? null : !list.runs.length ? (
+            {!list.runs.length ? (
               <p className="py-2 text-[12.5px] text-faint">없음</p>
             ) : (
               <RunTable runs={list.runs} onOpen={onOpen} footer={list.pages > 1 && (
                 <div className="flex justify-center border-t border-line-soft px-3 py-1.5">
-                  <Pager page={list.page} pages={list.pages} onPage={setPage} />
+                  <Pager page={list.page} pages={list.pages} onPage={goPage} />
                 </div>
               )} />
             )}
@@ -345,8 +337,10 @@ function Summary({ run, onOpen }: { run: QaRunDetail; onOpen: (id: string) => vo
   const failed = run.steps.filter((s) => s.idx >= 0 && s.status !== "passed" && s.status !== "skipped");
   const failedTests = run.steps.filter((s) => s.idx === -1 && s.status !== "passed" && s.status !== "skipped");
   const shots = run.files.filter((f) => /test-failed-\d+\.png$/.test(f.path) || /실패지점.*\.png$/.test(f.path));
-  const tr = run.checks.find((c) => c.name.startsWith("transcript") && c.verdict !== "skip");
-  const chat = run.checks.find((c) => c.name === "chat-assignee");
+  // summary 는 판정마다 모양이 달라 명세에서는 열어 둔 객체입니다.
+  type Loose = { verdict: string; summary: Record<string, any> | null };
+  const tr = run.checks.find((c) => c.name.startsWith("transcript") && c.verdict !== "skip") as Loose | undefined;
+  const chat = run.checks.find((c) => c.name === "chat-assignee") as Loose | undefined;
   const tests = [...new Set(run.steps.map((s) => s.test))];
   const changed = base ? SVC.filter((k) => base.sha[k] && run.sha[k] && base.sha[k] !== run.sha[k]) : [];
 
@@ -455,46 +449,27 @@ export function QaRunView({ id, tab: tabParam, onTab, onBack, onIdent, onOpen, o
   onBack: () => void; onIdent: (id: string) => void; onOpen: (id: string) => void;
   onRerun: (slot: number, combo: string) => void;
 }) {
-  const [run, setRun] = React.useState<QaRunDetail | null | undefined>(undefined);
-  const [history, setHistory] = React.useState<ComboEntry["history"]>([]);
   const tab: Tab = (["summary", "report", "shots", "video", "logs", "files"] as const).find((t) => t === tabParam) ?? "summary";
-  const [report, setReport] = React.useState<string | null>(null);
-  const [log, setLog] = React.useState<{ path: string; lines: Line[] } | null>(null);
-
-  React.useEffect(() => {
-    getQaRun(id).then((r) => {
-      setRun(r);
-      if (r?.combo) getQaCatalog().then((c) => setHistory(c?.combos.find((x) => x.name === r.combo)?.history ?? []));
-    });
-    fetch(qaFile(id, "report.md")).then((r) => (r.ok ? r.text() : null)).then(setReport, () => setReport(null));
-  }, [id]);
-
-  const openLog = React.useCallback((path: string) => {
-    setLog({ path, lines: [] });
-    fetch(qaFile(id, path)).then((r) => (r.ok ? r.text() : Promise.reject(r.status))).then(
-      (t) => setLog({ path, lines: t.split("\n").filter(Boolean).map((text) => ({
-        text, kind: /ERROR|Exception|✗|❌/.test(text) ? "err" : /WARN|⚠/.test(text) ? "warn" : undefined,
-      })) }),
-      () => setLog({ path, lines: [{ text: "없음", kind: "meta" }] }));
-  }, [id]);
-
-  React.useEffect(() => {
-    const first = LOGS.find((l) => run?.files.some((f) => f.path === l));
-    if (tab === "logs" && !log && first) openLog(first);
-  }, [tab, run, log, openLog]);
-
-  if (run === undefined) return <div />;
-  if (run === null) return (
-    <div className="p-5">
-      <Button size="sm" variant="ghost" onClick={onBack}><ArrowLeft /> 목록</Button>
-      <p className="num mt-3 text-[13px] text-dim">없음 · {id}</p>
-    </div>
-  );
+  // 도는 동안만 다시 묻습니다.
+  const { data: run } = useGetQaRunSuspense(id, { query: {
+    refetchInterval: (q) => (q.state.data?.state === "running" || q.state.data?.state === "starting" ? 4000 : false) } });
+  const { data: history = [] } = useGetQaCatalog({ query: { enabled: !!run.combo,
+    select: (c) => c.combos.find((x) => x.name === run.combo)?.history ?? [] } });
+  const { data: report = null } = useGetQaFile(id, "report.md", { query: { enabled: tab === "report", retry: false,
+    select: (t) => (typeof t === "string" ? t : null) } });
+  const logs = LOGS.filter((l) => run.files.some((f) => f.path === l));
+  const [logPick, setLogPick] = React.useState<string | null>(null);
+  const logPath = logPick ?? (tab === "logs" ? logs[0] ?? null : null);
+  const logQ = useGetQaFile(id, encPath(logPath ?? ""), { query: { enabled: !!logPath, retry: false,
+    select: (t): Line[] => String(t ?? "").split("\n").filter(Boolean).map((text) => ({
+      text, kind: /ERROR|Exception|✗|❌/.test(text) ? "err" : /WARN|⚠/.test(text) ? "warn" : undefined,
+    })) } });
+  const log = logPath ? { path: logPath, lines: logQ.isError ? [{ text: "없음", kind: "meta" as const }] : logQ.data ?? [] } : null;
+  const openLog = setLogPick;
 
   const shots = run.files.filter((f) => /\.png$/.test(f.path) && (f.path.startsWith("steps/") || /test-failed/.test(f.path)));
   const videos = run.files.filter((f) => f.path.endsWith(".webm"));
   const traces = run.files.filter((f) => f.path.endsWith("trace.zip"));
-  const logs = LOGS.filter((l) => run.files.some((f) => f.path === l));
   const fromS3 = run.files.filter((f) => f.where === "s3").length;
   // `pw/<테스트 이름>/video-A/page@….webm` → 「테스트 이름 · A」
   const label = (path: string) => {
@@ -623,20 +598,17 @@ function DepLine({ d, onIdent }: { d: Deployment; onIdent?: (id: string) => void
 export function IdentView({ id, onBack, onOpen, onIdent }: {
   id: string; onBack: () => void; onOpen: (id: string) => void; onIdent: (id: string) => void;
 }) {
-  const [x, setX] = React.useState<Ident | null | undefined>(undefined);
-  React.useEffect(() => { getIdent(id).then(setX); }, [id]);
-  if (x === undefined) return <div />;
-  const g = x?.dataGen ?? null;
+  const { data: x } = useGetIdentSuspense(id);
+  const g = x.dataGen ?? null;
   return (
     <div className="thin-scroll min-h-0 overflow-y-auto">
       <header className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-2 md:px-5">
         <Button size="icon-sm" variant="ghost" onClick={onBack} aria-label="QA"><ArrowLeft /></Button>
         <span className="tag">{id.startsWith("dep_") ? "배포" : "데이터"}</span>
         <h1 className="text-[16px] font-semibold text-ink"><Id id={id} /></h1>
-        {x && <EnvName slot={x.slot} className="text-[12.5px]" />}
+        <EnvName slot={x.slot} className="text-[12.5px]" />
       </header>
-      {!x ? <p className="num px-5 py-4 text-[13px] text-dim">없음</p> : (
-        <div className="flex flex-col gap-6 px-4 py-4 md:px-5">
+      <div className="flex flex-col gap-6 px-4 py-4 md:px-5">
           {x.kind === "deployment" && (() => {
             const d = x.deployment;
             const req = { server: d.req_server, ai: d.req_ai, web: d.req_web };
@@ -676,8 +648,7 @@ export function IdentView({ id, onBack, onOpen, onIdent }: {
             <h2 className="pb-1.5 text-[13px] font-semibold text-ink">실행 <span className="num font-normal text-faint">{x.runs.length}</span></h2>
             {x.runs.length ? <RunTable runs={x.runs} onOpen={onOpen} /> : <p className="text-[12.5px] text-faint">없음</p>}
           </section>
-        </div>
-      )}
+      </div>
     </div>
   );
 }

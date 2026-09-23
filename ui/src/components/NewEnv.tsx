@@ -2,7 +2,8 @@ import * as React from "react";
 import { X } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { getRefs, type Branch, type Refs } from "@/lib/api";
+import { useGetRefsSuspense } from "@/api/gen";
+import type { Branch } from "@/lib/api";
 import { fmtSize } from "@/components/Meter";
 import { ENV_MiB } from "@/lib/lab";
 import { cn } from "@/lib/utils";
@@ -86,18 +87,14 @@ export function NewEnv({ slot, plan, domain, host, busy, blocked, onUp }: {
   slot: number; plan: Plan; domain: string | null; host: Host | null;
   busy: boolean; blocked: string | null; onUp: () => void;
 }) {
-  const [refs, setRefs] = React.useState<Refs | null>(null);
-  const [err, setErr] = React.useState<string | null>(null);
+  const { data: refs } = useGetRefsSuspense();
   const [, redraw] = React.useReducer((x: number) => x + 1, 0);
   const [envSvc, setEnvSvc] = React.useState<Svc>("server");
   const [k, setK] = React.useState("");
   const [v, setV] = React.useState("");
 
-  React.useEffect(() => { getRefs().then(setRefs).catch((e) => setErr(String(e))); }, []);
   const touch = (f: () => void) => { f(); redraw(); };
 
-  if (err) return <p className="num text-[13px] text-bad">브랜치 목록 실패 · {err}</p>;
-  if (!refs) return null;
 
   const find = (svc: string, name: string): Branch | undefined =>
     refs[svc]?.branches.find((b) => b.name === name);

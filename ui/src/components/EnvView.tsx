@@ -11,7 +11,7 @@ import { identColor, slotColor } from "@/lib/palette";
 import type { Env, Svc } from "@/lib/lab";
 import { LABEL, done, envState, envUptime, failed, fmtUptime, memPair, parked } from "@/lib/lab";
 import { cn } from "@/lib/utils";
-import { getDeploys, type Deployment } from "@/lib/api";
+import { useGetDeploys } from "@/api/gen";
 import { Shas, when } from "@/components/Flow";
 import { Id } from "@/components/Id";
 
@@ -267,8 +267,8 @@ export function EnvView({
 /** 이 슬롯의 배포 이력. 한 줄이 `lab up`·`restart` 한 번이고, SHA 는 **컨테이너에서 읽은 것**입니다.
  *  실패한 배포도 남습니다 — 그 위에서 돈 QA 를 가려내는 것이 이 목록의 목적입니다. */
 function DeployTimeline({ slot, current, onIdent }: { slot: number; current: string | null; onIdent?: (id: string) => void }) {
-  const [rows, setRows] = React.useState<Deployment[] | null>(null);
-  React.useEffect(() => { getDeploys(slot).then(setRows); }, [slot, current]);
+  const { data: rows, refetch } = useGetDeploys({ slot }, { query: { refetchInterval: 15000 } });
+  React.useEffect(() => { refetch(); }, [current, refetch]);
   return (
     <section aria-label="배포 이력" className="shrink-0 px-4 py-3">
       <h2 className="tag mb-2">배포 이력</h2>

@@ -21,7 +21,8 @@ https://lab.realillust.com/ — 랩의 환경을 띄우고 내리고 로그를 �
 
 | 하려는 것 | 자리 |
 |---|---|
-| API 추가 | `server.mjs` 의 라우터(`createServer` 안), QA 는 `qaRoute()` |
+| API 추가·변경 | `server.mjs` 의 라우터(`createServer` 안), QA 는 `qaRoute()` → 같이 `platform/openapi.yaml` → `cd ui && npm run gen`(생성 훅 `src/api/gen.ts` 도 올린다) → `npm run check` |
+| 화면의 데이터 | `@/api/gen` 의 훅만 쓴다(손으로 쓴 fetch 없음). 폴링은 `refetchInterval`, 화면마다 `Boundary.tsx` 의 `Screen`(Suspense·오류·뼈대) |
 | QA 조합 목록 | `qa/run.sh --list` 가 정본(`이름 설명  [스펙…]`). 없으면 `qa/tests/*.spec.ts` |
 | 조합 → 동선 → 단계 카탈로그 | `server.mjs` 의 `parseSpec()` — `test("…")`·`test.step("…")` 를 정적으로 읽는다. 단계 안에 `expect(`·`expect.poll(`·`throw` 가 있으면 판정(●), `expect.soft` 만 있으면 기록(○). `/api/qa/catalog` |
 | QA 기록·배포 API | `/api/qa`(SQL 로 거르기·쪽) · `/api/qa/run/<ID>` · `/api/deploys?slot=N`. 쓰는 곳은 없다 — 기록은 `labdb.mjs` 로만 |
@@ -32,6 +33,7 @@ https://lab.realillust.com/ — 랩의 환경을 띄우고 내리고 로그를 �
 
 ## 규칙
 
+- 응답 모양은 `openapi.yaml` 이 정본. `npm run check`(tsc + `scripts/check-openapi.mjs`)가 살아 있는 관제의 GET 전부를 명세에 댄다(`BASE=` 로 다른 관제). POST 는 부르지 않는다.
 - 인자는 `spawn` 배열로만. 들어오는 값은 목록(슬롯·조합·서비스)으로 거른다.
 - 한 환경에 작업 하나(`busySlot`). QA 는 **대기열**입니다 — `POST /api/qa/run` 은 `qa_runs` 에 `queued`(`q_<ULID>`)로 넣고, `pumpQueue` 가 동시 `LAB_QA_MAX`(기본 1)개·환경마다 하나까지 띄웁니다. 대기열은 DB 라 관제를 재시작해도 남습니다. 빼기·취소는 `POST /api/qa/cancel {id}`. 실패 배포 위에는 넣기 전에 409.
 - 식별자 표기는 `ui/src/components/Id.tsx` 하나 — 접두 + 6~8자, hover 전체, 누르면 복사. `GET /api/ident/<dep_|data_>` 가 그 배포·세대와 그 위의 실행을 냅니다. 활동 기록 줄은 `act_<ULID>`.
