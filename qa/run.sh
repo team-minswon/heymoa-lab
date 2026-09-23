@@ -1,22 +1,70 @@
 #!/usr/bin/env bash
-# usage: qa/run.sh N [playwright 인자...]   예) qa/run.sh 1 tests/flow.spec.ts -g 녹음
-# 결과: qa/runs/<시각>/ (영상·trace·html·result.json·logs/) → s3://heymoa-lab-audio/qa/runs/<시각>/
+# usage: qa/run.sh N <조합|스펙...> [playwright 인자...]   예) qa/run.sh 1 smoke · qa/run.sh 1 tests/flow.spec.ts -g 녹음
+#        qa/run.sh --list                                   조합 목록
+#        qa/run.sh N <조합> --list                          고를 테스트만 보여 줍니다 (web·잠금·보고서 없이)
+# 결과: qa/runs/<ID>/ (영상·trace·html·result.json·logs/) → s3://heymoa-lab-audio/qa/runs/<ID>/
 set -uo pipefail
 cd "$(dirname "$0")"
-N="${1:?환경 번호}"; shift; ENV=$(printf 'env-%03d' "$N")
+
+# 이름|필요한 세트(sets/<이름>.env, 없으면 비움)|스펙|설명
+COMBOS='smoke||tests/flow.spec.ts|대표 동선 1·2 — 녹음부터 분석·요약·할 일·채팅까지
+two-accounts||tests/special.spec.ts|두 계정 S1·S4 — 녹음 중 상대 종료 · 교대
+all||tests/flow.spec.ts tests/special.spec.ts|smoke + two-accounts
+explore||tests/explore.spec.ts|QA_PATH 를 열어 접근성 트리만 뜹니다 (라벨 찾기)'
+
+# 한 줄에 조합 하나(`이름 설명`) — 관제 화면(platform/server.mjs)이 이 모양으로 읽습니다.
+combos() { printf '%s\n' "$COMBOS" | awk -F'|' '{ printf "%-13s %s  [%s]%s\n", $1, $4, $3, ($2 ? " --from " $2 " 환경 필요" : "") }'; }
+[ "${1:-}" = --list ] && { combos; exit 0; }
+
+N="${1:?환경 번호 (조합 목록: qa/run.sh --list)}"; shift; ENV=$(printf 'env-%03d' "$N")
+[ -f "../envs/$ENV/.env" ] || { echo "✗ $ENV 가 없습니다 (./lab ls)"; exit 1; }
+
+# 첫 인자가 경로·옵션이 아니면 조합 이름입니다. 스펙 경로를 직접 주는 옛 사용법은 그대로 됩니다.
+case "${1:-}" in
+  ''|-*|*/*|*.ts) ;;
+  *)
+    LINE="$(printf '%s\n' "$COMBOS" | awk -F'|' -v n="$1" '$1 == n')"
+    [ -n "$LINE" ] || { echo "✗ 모르는 조합: $1"; combos; exit 2; }
+    SET="$(printf '%s' "$LINE" | cut -d'|' -f2)"
+    SPECS="$(printf '%s' "$LINE" | cut -d'|' -f3)"
+    shift
+    # 환경은 바꾸지 않습니다. 세트의 줄이 이 환경 .env(= ./lab show N)에 그대로 있어야 돕니다.
+    if [ -n "$SET" ]; then
+      MISS="$(grep -vE '^(#|$)' "../sets/$SET.env" | grep -vxFf "../envs/$ENV/.env" || true)"
+      [ -z "$MISS" ] || { printf '✗ 이 조합은 ./lab up %s --from %s 로 띄운 환경이 필요합니다. 없는 줄:\n%s\n' "$N" "$SET" "$MISS"; exit 1; }
+    fi
+    # shellcheck disable=SC2086
+    set -- $SPECS "$@" ;;
+esac
+
+LIST=0; for a in "$@"; do [ "$a" = --list ] && LIST=1; done
+PW=(docker run --rm --ipc=host -v "$PWD:/qa" -w /qa)
+IMG=mcr.microsoft.com/playwright:v1.61.1-noble
+[ -d node_modules/@playwright/test ] || "${PW[@]}" "$IMG" npm i --silent --no-audit --no-fund
+if [ "$LIST" = 1 ]; then
+  RUN="$(mktemp -d runs/list-XXXX)"
+  "${PW[@]}" -e QA_RUN_DIR="$RUN" "$IMG" npx playwright test --reporter=list "$@"; CODE=$?
+  sudo rm -rf "$RUN" 2>/dev/null || rm -rf "$RUN"
+  exit "$CODE"
+fi
+
+# 같은 환경에서 둘이 돌면 같은 QA 계정으로 서로의 녹음을 건드립니다. 환경마다 하나만.
+exec 9>"runs/.lock-$ENV"
+flock -n 9 || { echo "✗ $ENV 에서 run.sh 가 이미 돌고 있습니다"; exit 1; }
+
 ORIGIN="$(grep -m1 '^LAB_ORIGIN=' "../envs/$ENV/.env" | cut -d= -f2-)"
 [ -n "$ORIGIN" ] || { echo "✗ $ENV 에 공개 주소가 없습니다 (./lab up $N --origin public)"; exit 1; }
 ID="$(date -u +%Y%m%dT%H%M%SZ)"; RUN="runs/$ID"; mkdir -p "$RUN/logs"
 SINCE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-[ -d node_modules/@playwright/test ] || docker run --rm -v "$PWD:/qa" -w /qa mcr.microsoft.com/playwright:v1.61.1-noble npm i --silent --no-audit --no-fund
 # web 이 죽어 있으면 Cloudflare 502 화면에서 클릭을 15초씩 기다리다 흩어진 실패만 남깁니다(2026-09-23). 먼저 봅니다.
 for i in $(seq 1 60); do [ "$(curl -s -o /dev/null -w '%{http_code}' "$ORIGIN/")" = 200 ] && break; sleep 5; done
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$ORIGIN/")" = 200 ] || { echo "✗ $ORIGIN 가 200 이 아닙니다 -- docker logs heymoa-$ENV-web-1 을 보세요"; exit 1; }
-docker run --rm --ipc=host -v "$PWD:/qa" -w /qa \
+"${PW[@]}" \
   -e QA_BASE_URL="$ORIGIN" -e QA_ENV="$ENV" -e QA_PATH="${QA_PATH:-/}" -e QA_NOTE_URL="${QA_NOTE_URL:-}" -e QA_RUN_DIR="$RUN" \
   -e QA_STATE_A="state/$ENV-a.json" -e QA_STATE_B="state/$ENV-b.json" \
-  mcr.microsoft.com/playwright:v1.61.1-noble npx playwright test "$@" 2>&1 | tee "$RUN/stdout.log"
+  "$IMG" npx playwright test "$@" 2>&1 | tee "$RUN/stdout.log"
 CODE=${PIPESTATUS[0]}
+# web(next start)은 요청을 로그하지 않습니다 — 기동 뒤 SSR 오류·console 이 없으면 web.log 는 0줄이 정상입니다.
 for s in server ai web; do docker logs --timestamps --since "$SINCE" "heymoa-$ENV-$s-1" > "$RUN/logs/$s.log" 2>&1; done
 # 이번 실행이 만든 노트 전부(events.jsonl 의 note) + QA_NOTE_URL 로 DB 판정과 보고서를 붙입니다.
 NOTE="$( { [ -n "${QA_NOTE_URL:-}" ] && echo "$QA_NOTE_URL"; grep '"kind":"note"' "$RUN/events.jsonl" 2>/dev/null | python3 -c 'import sys,json;[print(json.loads(l)["url"]) for l in sys.stdin]'; } | sed -E 's#\?.*##; s#.*/##' | awk 'NF && !seen[$0]++' | tr '

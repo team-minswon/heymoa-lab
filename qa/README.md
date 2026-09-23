@@ -7,10 +7,22 @@
 ## 한 번 돌리기
 
 ```bash
-./lab up 1 server=<40자 SHA> ai=<SHA> web=<SHA> --origin public   # dev 이름은 fetch 가 깨져 있어 SHA 로
+./lab up 1 server=<40자 SHA> ai=<SHA> web=<SHA> --origin public   # 박스는 server·ai 를 fetch 못 해 SHA 로
 qa/seed.sh 1                     # QA 계정 A(ADMIN)·B(MEMBER) + 워크스페이스를 DB 에 넣고 토큰을 만듭니다
-qa/run.sh 1 tests/flow.spec.ts tests/special.spec.ts
+qa/run.sh 1 all                  # 조합 이름. 스펙 경로를 직접 줘도 됩니다: qa/run.sh 1 tests/flow.spec.ts -g 녹음
 ```
+
+| 조합 | 스펙 | 무엇 |
+|---|---|---|
+| `smoke` | `flow.spec.ts` | 대표 동선 1·2 |
+| `two-accounts` | `special.spec.ts` | 두 계정 S1·S4 |
+| `all` | 둘 다 | 위 둘 |
+| `explore` | `explore.spec.ts` | 라벨 찾기 (`QA_PATH`) |
+
+정본은 `run.sh` 맨 위 `COMBOS` 입니다 — `qa/run.sh --list`. 조합에 세트 칸을 채우면 그 세트의 줄이
+환경 `.env` 에 그대로 있을 때만 돌고, 아니면 `./lab up N --from <세트>` 로 띄우라고 멈춥니다(환경은 안 바꿉니다).
+고를 테스트만 보려면 `qa/run.sh 1 smoke --list` — web·잠금·보고서 없이 끝납니다.
+같은 환경에서 둘을 동시에 돌리면 뒤엣것이 멈춥니다(`runs/.lock-env-00N`).
 
 `qa/runs/<시각>/` 에 남고 `s3://heymoa-lab-audio/qa/runs/<시각>/` 로 올라갑니다. 로컬로 받기:
 
@@ -21,7 +33,7 @@ aws s3 sync s3://heymoa-lab-audio/qa/runs/<시각>/ ~/Desktop/heymoa/lab-evidenc
 | 파일 | 무엇 |
 |---|---|
 | `report.md` | **먼저 이것.** 단계 결과 · DB 판정 · 세 컨테이너 로그와 브라우저 이벤트를 시각순으로 · 사람이 할 일 |
-| `pw/*/video.webm` | 계정별 화면 영상 (소리 없음 — 넣은 소리는 `audio/lines.txt` 가 원고) |
+| `pw/*/video-{A,B}/*.webm` | 계정별 화면 영상 (소리 없음 — 넣은 소리는 `audio/lines.txt` 가 원고) |
 | `pw/*/trace.zip` | `npx playwright show-trace` — 단계별 화면·네트워크·콘솔을 되감기 |
 | `html/` | Playwright 보고서 |
 | `steps/NN-*.png·aria.yml` | 단계마다 화면과 접근성 트리 |
@@ -33,7 +45,8 @@ aws s3 sync s3://heymoa-lab-audio/qa/runs/<시각>/ ~/Desktop/heymoa/lab-evidenc
 **기본** `tests/flow.spec.ts` — 매번 돌립니다.
 1. 프로젝트·노트·참여자(추가→빼기→다시 추가)·녹음 시작·중지·재개·종료 (약 3분)
 2. 화자 분리 → 분석 → 요약 수정 → 검토 완료 → 할 일 수정·완료·다시 열기 → 채팅 질의·연속 질의·새 대화 (분석 대기 포함 5~10분)
-   2만 다시: `QA_NOTE_URL=$(cat qa/runs/last-note.url) qa/run.sh 1 tests/flow.spec.ts -g "동선 2"` (이미 확정이면 검토를 건너뜁니다)
+   2만 다시: `QA_NOTE_URL=$(cat qa/runs/<ID>/note.url) qa/run.sh 1 smoke -g "동선 2"` (이미 확정이면 검토를 건너뜁니다)
+   동선 2 는 **같은 실행**의 `note.url` 만 씁니다 — 동선 1 이 노트를 못 만들었으면 바로 실패합니다.
 
 **특수** `tests/special.spec.ts` — 두 계정이 같은 회의를 만집니다.
 - S1 A 녹음 중에 B 가 종료 → A 의 ACTIVE 세션이 서버에서 끊긴다 (`MEETING_ENDED`·`TRUNCATED`·오디오 정산)
@@ -56,5 +69,6 @@ aws s3 sync s3://heymoa-lab-audio/qa/runs/<시각>/ ~/Desktop/heymoa/lab-evidenc
 
 ## 못 하는 것
 
+- `logs/web.log` 가 0줄인 것은 정상입니다 — web 은 `next start` 라 요청을 로그하지 않고, 기동 로그는 `--since` 앞입니다. SSR 오류·console 만 남습니다.
 - 워치독(하트비트 끊김)은 브라우저로 못 만듭니다 — 끊으면 `CLIENT_DISCONNECTED` 가 먼저 옵니다. server IT 의 몫.
 - 소리는 영상에 안 담깁니다.

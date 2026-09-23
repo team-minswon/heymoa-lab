@@ -1,9 +1,10 @@
 import { test, expect, snap, note, RUN, WS } from "./kit";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 // 대표 동선. 앞 절반(녹음까지)과 뒤 절반(분석 이후)을 나눕니다 — 분석을 기다리는 동안 앞을 다시 돌 필요가 없게.
-// 뒤만 돌리기: QA_NOTE_URL=/w/.../notes/... qa/run.sh 1 tests/flow.spec.ts -g 분석
-const NOTE_FILE = "runs/last-note.url";
+// 뒤만 돌리기: QA_NOTE_URL=$(cat qa/runs/<ID>/note.url) qa/run.sh 1 smoke -g "동선 2"
+// 노트 주소는 실행 폴더에 둡니다 — runs/ 에 하나를 두면 동선 1 이 실패한 실행이나 옆 실행의 노트로 동선 2 가 돕니다.
+const NOTE_FILE = `${RUN}/note.url`;
 const stamp = new Date().toISOString().slice(5, 19).replace("T", " ");
 const dock = (p: import("@playwright/test").Page) => p.getByLabel("녹음 제어");
 const topBar = (p: import("@playwright/test").Page) => p.locator('[data-slot="note-top-bar"]').first();
@@ -98,6 +99,7 @@ test("대표 동선 1 — 프로젝트·노트·참여자·녹음", async ({ a: 
 });
 
 test("대표 동선 2 — 분석 이후", async ({ a: page }) => {
+  if (!process.env.QA_NOTE_URL && !existsSync(NOTE_FILE)) throw new Error("이번 실행에서 동선 1 이 노트를 만들지 못했습니다 — 동선 2 를 돌리지 않습니다 (QA_NOTE_URL 로 지정 가능)");
   const path = process.env.QA_NOTE_URL || readFileSync(NOTE_FILE, "utf8").trim();
   const view = (tab: string) => page.goto(`${path}?view=full&tab=${tab}`);
 

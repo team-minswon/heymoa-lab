@@ -28,7 +28,6 @@ async function newMeeting(a: Page, title: string) {
   await a.getByRole("button", { name: "변경 저장" }).click();
   await expect(a.getByRole("status").filter({ hasText: "저장됨" })).toBeVisible();
   const path = new URL(a.url()).pathname;
-  writeFileSync("runs/last-note.url", path);
   note("note", { title, url: a.url() });
   return path;
 }
