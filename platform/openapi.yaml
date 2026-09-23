@@ -1,0 +1,651 @@
+openapi: 3.1.0
+info:
+  title: heymoa-lab 관제
+  version: "1"
+  description: |
+    `platform/server.mjs` 의 HTTP API. 화면 코드(`ui/src/api/gen.ts`)는 이 파일에서 `npm run gen` 으로 만듭니다.
+    응답이 이 명세와 맞는지는 `ui/scripts/check-openapi.mjs` 가 살아 있는 관제에 물어 확인합니다.
+
+    인증: Cloudflare Access 가 붙이는 `cf-access-authenticated-user-email` 머리. 관제는 이 값을 실행자(actor)로 적습니다.
+
+    오류: JSON `{ "error": string }` (4xx·5xx). 모르는 경로만 평문 `없습니다` 404 입니다.
+servers:
+  - url: /
+security:
+  - cfAccess: []
+
+paths:
+  /api/state:
+    get:
+      operationId: getState
+      summary: 환경 전체 — 도커에서 읽은 서비스·포트·노브·지금 배포
+      responses:
+        "200": { description: 환경, content: { application/json: { schema: { $ref: "#/components/schemas/State" } } } }
+        "500": { $ref: "#/components/responses/Error" }
+  /api/audit:
+    get:
+      operationId: getAudit
+      summary: 활동 기록 최근 200줄(최신 뒤)
+      responses:
+        "200": { description: 활동, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AuditRow" } } } } }
+        "500": { $ref: "#/components/responses/Error" }
+  /api/refs:
+    get:
+      operationId: getRefs
+      summary: 저장소별로 고를 수 있는 브랜치·지난 지점과 ECR 이미지 유무
+      responses:
+        "200": { description: 저장소별, content: { application/json: { schema: { $ref: "#/components/schemas/Refs" } } } }
+        "500": { $ref: "#/components/responses/Error" }
+  /api/host:
+    get:
+      operationId: getHost
+      summary: 호스트 램·스왑·디스크·부하 (MiB)
+      responses:
+        "200": { description: 호스트, content: { application/json: { schema: { $ref: "#/components/schemas/Host" } } } }
+        "500": { $ref: "#/components/responses/Error" }
+  /api/deploys:
+    get:
+      operationId: getDeploys
+      summary: 슬롯의 배포 이력(최신순)
+      parameters:
+        - { name: slot, in: query, required: true, schema: { $ref: "#/components/schemas/Slot" } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        "200": { description: 배포, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Deployment" } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/ident/{id}:
+    get:
+      operationId: getIdent
+      summary: 배포·데이터 세대 식별자 하나와 그 위에서 돈 실행
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { anyOf: [{ $ref: "#/components/schemas/DeploymentId" }, { $ref: "#/components/schemas/DataGenId" }] }
+      responses:
+        "200": { description: 식별자, content: { application/json: { schema: { $ref: "#/components/schemas/Ident" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/ports:
+    get:
+      operationId: getPorts
+      summary: "`lab ports N` 출력"
+      parameters:
+        - { name: slot, in: query, required: true, schema: { $ref: "#/components/schemas/Slot" } }
+      responses:
+        "200":
+          description: 명령 결과
+          content:
+            application/json:
+              schema: { type: object, required: [code, out], properties: { code: { type: integer }, out: { type: string } } }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /api/env/{slot}/{action}:
+    post:
+      operationId: postEnvAction
+      summary: 환경 작업(lab 명령)을 띄웁니다. 출력은 /api/job/{jobId}/stream
+      parameters:
+        - { name: slot, in: path, required: true, schema: { $ref: "#/components/schemas/Slot" } }
+        - name: action
+          in: path
+          required: true
+          schema: { type: string, enum: [up, down, restart, set, unset, knobs, doctor, safety] }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EnvActionBody" }
+      responses:
+        "202": { description: 띄움, content: { application/json: { schema: { $ref: "#/components/schemas/JobStarted" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/env/{slot}/logs:
+    get:
+      operationId: streamEnvLogs
+      summary: "docker compose logs -f (SSE, 이벤트 `line` {text})"
+      parameters:
+        - { name: slot, in: path, required: true, schema: { $ref: "#/components/schemas/Slot" } }
+        - { name: service, in: query, schema: { type: string } }
+      responses:
+        "200": { description: SSE, content: { text/event-stream: { schema: { type: string } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/job/{jobId}/stream:
+    get:
+      operationId: streamJob
+      summary: "작업 출력 (SSE, 이벤트 `meta` {args} · `line` {text, stream} · `done` {code})"
+      parameters:
+        - { name: jobId, in: path, required: true, schema: { $ref: "#/components/schemas/JobId" } }
+      responses:
+        "200": { description: SSE, content: { text/event-stream: { schema: { type: string } } } }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/qa:
+    get:
+      operationId: getQa
+      summary: 도는 것·대기열·실행 기록 한 쪽(최신순)
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, default: 25 } }
+        - { name: state, in: query, schema: { $ref: "#/components/schemas/QaState" } }
+        - { name: combo, in: query, schema: { type: string } }
+        - { name: actor, in: query, schema: { type: string } }
+      responses:
+        "200": { description: QA, content: { application/json: { schema: { $ref: "#/components/schemas/Qa" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/qa/combos:
+    get:
+      operationId: getQaCombos
+      summary: 조합 이름과 설명
+      responses:
+        "200":
+          description: 조합
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [source, combos]
+                properties:
+                  source: { type: string, enum: [list, specs] }
+                  combos:
+                    type: array
+                    items: { type: object, required: [name, desc], properties: { name: { type: string }, desc: { type: string } } }
+  /api/qa/catalog:
+    get:
+      operationId: getQaCatalog
+      summary: 조합 → 동선 → 단계(스펙을 정적으로 읽음)와 조합별 이력·예상 시간
+      responses:
+        "200": { description: 카탈로그, content: { application/json: { schema: { $ref: "#/components/schemas/Catalog" } } } }
+  /api/qa/run:
+    post:
+      operationId: postQaRun
+      summary: QA 실행을 대기열에 넣습니다(자리가 있으면 바로 띄움)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slot, combo]
+              properties: { slot: { $ref: "#/components/schemas/Slot" }, combo: { type: string } }
+      responses:
+        "202":
+          description: 넣음
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [queued, jobId, position]
+                properties:
+                  queued: { $ref: "#/components/schemas/QueueId" }
+                  jobId: { anyOf: [{ $ref: "#/components/schemas/JobId" }, { type: "null" }] }
+                  position: { type: integer, minimum: 0 }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/qa/cancel:
+    post:
+      operationId: postQaCancel
+      summary: 대기 중이면 빼고, 관제가 띄운 실행이면 멈춥니다
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: { anyOf: [{ $ref: "#/components/schemas/QueueId" }, { $ref: "#/components/schemas/RunId" }] }
+      responses:
+        "202":
+          description: 뺌 또는 멈춤
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { type: object, required: [cancelled], properties: { cancelled: { $ref: "#/components/schemas/QueueId" } } }
+                  - { $ref: "#/components/schemas/JobStarted" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/qa/run/{id}:
+    get:
+      operationId: getQaRun
+      summary: 실행 하나 — 파일·판정·단계·배포·직전 통과
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/RunId" } }
+      responses:
+        "200": { description: 실행, content: { application/json: { schema: { $ref: "#/components/schemas/QaRunDetail" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/qa/file/{id}/{path}:
+    get:
+      operationId: getQaFile
+      summary: 실행 파일 하나. 로컬에 없으면 S3 에서(글자는 흘리고 매체는 서명 주소로 302)
+      description: "`path` 는 조각마다 encodeURIComponent 한 뒤 `/` 로 이은 값입니다(한글·공백·`→`)."
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/RunId" } }
+        - { name: path, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: 파일, content: { "*/*": { schema: { type: string } } } }
+        "206": { description: 범위 요청 }
+        "302": { description: S3 서명 주소 }
+        "404": { $ref: "#/components/responses/Error" }
+
+components:
+  securitySchemes:
+    cfAccess: { type: apiKey, in: header, name: cf-access-authenticated-user-email }
+
+  responses:
+    Error:
+      description: 오류
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorBody" }
+
+  schemas:
+    ErrorBody:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+        jobId: { $ref: "#/components/schemas/JobId", description: 409 — 그 환경에서 이미 도는 작업 }
+
+    # ── 식별자 ── ULID 는 Crockford base32 26자. 화면은 접두 + 끝 6~8자로 줄여 보입니다.
+    Ulid: { type: string, pattern: "^[0-9A-HJKMNP-TV-Z]{26}$" }
+    RunId: { type: string, pattern: "^\\d{8}T\\d{6}Z$", description: "QA 실행. 화면 표기 run_MMDDHHMM", examples: ["20260923T141030Z"] }
+    QueueId: { type: string, pattern: "^q_[0-9A-HJKMNP-TV-Z]{26}$", description: 대기열에 있는 동안의 QA 실행 }
+    DeploymentId: { type: string, pattern: "^dep_[0-9A-HJKMNP-TV-Z]{26}$" }
+    DataGenId: { type: string, pattern: "^data_[0-9A-HJKMNP-TV-Z]{26}$", description: postgres 볼륨 세대 }
+    ActivityId: { type: string, pattern: "^act_[0-9A-HJKMNP-TV-Z]{26}$" }
+    JobId: { type: string, pattern: "^[0-9a-f]{8}$", description: 관제 메모리의 작업(30분) }
+    Slot: { type: integer, minimum: 1, maximum: 9 }
+    Sha: { type: [string, "null"], pattern: "^[0-9a-f]{7,40}$" }
+    Time: { type: string, format: date-time }
+    NullableTime: { type: [string, "null"], format: date-time }
+
+    Sha3:
+      type: object
+      required: [server, ai, web]
+      properties: { server: { $ref: "#/components/schemas/Sha" }, ai: { $ref: "#/components/schemas/Sha" }, web: { $ref: "#/components/schemas/Sha" } }
+
+    # ── 환경 ──
+    State:
+      type: object
+      required: [slots, sets, domain, maxSlot]
+      properties:
+        slots: { type: array, items: { $ref: "#/components/schemas/Env" } }
+        sets: { type: array, items: { type: string } }
+        domain: { type: [string, "null"] }
+        maxSlot: { type: integer }
+        auditErr: { type: [string, "null"] }
+    Env:
+      type: object
+      required: [slot, name, host, ports, knobs, stale, services, running, total]
+      properties:
+        slot: { $ref: "#/components/schemas/Slot" }
+        name: { type: string, pattern: "^env-\\d{3}$" }
+        host: { type: [string, "null"] }
+        ports: { type: object, additionalProperties: { type: integer } }
+        knobs: { type: object, additionalProperties: { type: string } }
+        stale: { type: boolean }
+        services: { type: array, items: { $ref: "#/components/schemas/Svc" } }
+        running: { type: integer }
+        total: { type: integer }
+        reach:
+          type: object
+          properties: { server: { $ref: "#/components/schemas/Reach" }, ai: { $ref: "#/components/schemas/Reach" } }
+        custom:
+          type: object
+          description: 띄울 때 준 저장소별 환경변수
+          additionalProperties: { type: object, additionalProperties: { type: string } }
+        deployment:
+          anyOf:
+            - type: "null"
+            - type: object
+              required: [id, action, status, actor, act_server, act_ai, act_web, note, started_at]
+              properties:
+                id: { $ref: "#/components/schemas/DeploymentId" }
+                action: { type: string }
+                status: { $ref: "#/components/schemas/DeployStatus" }
+                actor: { type: [string, "null"] }
+                act_server: { $ref: "#/components/schemas/Sha" }
+                act_ai: { $ref: "#/components/schemas/Sha" }
+                act_web: { $ref: "#/components/schemas/Sha" }
+                note: { type: [string, "null"] }
+                started_at: { $ref: "#/components/schemas/Time" }
+                data_gen_id: { anyOf: [{ $ref: "#/components/schemas/DataGenId" }, { type: "null" }] }
+        dataGen: { anyOf: [{ $ref: "#/components/schemas/DataGenId" }, { type: "null" }] }
+    Svc:
+      type: object
+      required: [name, state, status, health, oneShot, optional, exitCode, image, mem, startedAt]
+      properties:
+        name: { type: string }
+        state: { type: string }
+        status: { type: [string, "null"] }
+        health: { enum: [healthy, unhealthy, starting, null] }
+        oneShot: { type: boolean }
+        optional: { type: boolean }
+        exitCode: { type: [string, "null"] }
+        image: { type: [string, "null"] }
+        mem: { type: [string, "null"] }
+        startedAt: { type: [string, "null"] }
+        createdAt: { type: [string, "null"] }
+    Reach:
+      type: object
+      required: [ok]
+      properties: { ok: { type: boolean }, status: { type: integer }, ms: { type: integer }, why: { type: string } }
+    AuditRow:
+      type: object
+      required: [at, action, exit]
+      properties:
+        id: { $ref: "#/components/schemas/ActivityId" }
+        at: { $ref: "#/components/schemas/Time" }
+        actor: { type: string }
+        action: { type: string }
+        args: { type: array, items: { type: string } }
+        exit: { type: integer }
+        run: { $ref: "#/components/schemas/RunId" }
+        queue: { $ref: "#/components/schemas/QueueId" }
+        cancelledBy: { type: string }
+    Refs:
+      type: object
+      additionalProperties:
+        type: object
+        required: [branches]
+        properties:
+          branches:
+            type: array
+            items:
+              type: object
+              required: [name, sha, when, ecr]
+              properties:
+                name: { type: string }
+                sha: { type: string, pattern: "^[0-9a-f]{7,40}$" }
+                when: { type: string }
+                ecr: { type: [boolean, "null"] }
+          past:
+            type: array
+            items:
+              type: object
+              required: [sha, subject, when]
+              properties: { sha: { type: string }, subject: { type: string }, when: { type: string } }
+          error: { type: string }
+    Host:
+      type: object
+      required: [mem, swap, disk, load, cpus, bootedAt]
+      properties:
+        mem:
+          type: object
+          required: [total, used, available]
+          properties: { total: { type: integer }, used: { type: integer }, available: { type: integer } }
+        swap: { type: object, required: [total, used], properties: { total: { type: integer }, used: { type: integer } } }
+        disk: { type: object, required: [total, used], properties: { total: { type: integer }, used: { type: integer } } }
+        load: { type: array, items: { type: number } }
+        cpus: { type: integer }
+        bootedAt: { type: string }
+        qaReclaim:
+          type: object
+          required: [mib, runs, keep]
+          properties: { mib: { type: integer }, runs: { type: integer }, keep: { type: integer } }
+    EnvActionBody:
+      type: object
+      description: 작업마다 쓰는 칸이 다릅니다. up — refs·origin·fake·env·from·web·noBuild. set — sets 또는 key·value. unset — keys 또는 key. restart — service.
+      properties:
+        refs: { type: object, additionalProperties: { type: [string, "null"] } }
+        origin: { enum: [local, public] }
+        fake: { type: array, items: { enum: [pyannote, soniox, llm] } }
+        env: { type: object, additionalProperties: { type: object, additionalProperties: { type: string } } }
+        from: { type: string }
+        web: { type: boolean }
+        noBuild: { type: boolean }
+        sets: { type: object, additionalProperties: { type: string } }
+        key: { type: string }
+        value: { type: string }
+        keys: { type: array, items: { type: string } }
+        service: { type: string }
+    JobStarted:
+      type: object
+      required: [jobId]
+      properties: { jobId: { $ref: "#/components/schemas/JobId" } }
+
+    # ── 배포·데이터 ──
+    DeployStatus: { enum: [starting, ok, failed] }
+    Deployment:
+      type: object
+      required: [id, slot, action, status, actor, req_server, req_ai, req_web, act_server, act_ai, act_web, images, config,
+        config_hash, data_gen_id, lab_sha, exit_code, note, started_at, finished_at, ended_at]
+      properties:
+        id: { $ref: "#/components/schemas/DeploymentId" }
+        slot: { $ref: "#/components/schemas/Slot" }
+        action: { enum: [up, restart, observe] }
+        status: { $ref: "#/components/schemas/DeployStatus" }
+        actor: { type: [string, "null"] }
+        req_server: { type: [string, "null"] }
+        req_ai: { type: [string, "null"] }
+        req_web: { type: [string, "null"] }
+        act_server: { $ref: "#/components/schemas/Sha" }
+        act_ai: { $ref: "#/components/schemas/Sha" }
+        act_web: { $ref: "#/components/schemas/Sha" }
+        images: { type: [object, "null"], additionalProperties: true }
+        config:
+          anyOf:
+            - type: "null"
+            - type: object
+              required: [env, svcEnv, compose, profiles, fakes]
+              properties:
+                env: { type: object, additionalProperties: { type: string } }
+                svcEnv: { type: object, additionalProperties: { type: object, additionalProperties: { type: string } } }
+                compose: { type: [string, "null"] }
+                profiles: { type: string }
+                fakes: { type: array, items: { type: string } }
+                secrets: { type: object, additionalProperties: { type: string }, description: 값이 아니라 해시 }
+        config_hash: { type: [string, "null"] }
+        data_gen_id: { anyOf: [{ $ref: "#/components/schemas/DataGenId" }, { type: "null" }] }
+        lab_sha: { type: [string, "null"] }
+        exit_code: { type: [integer, "null"] }
+        note: { type: [string, "null"] }
+        started_at: { $ref: "#/components/schemas/Time" }
+        finished_at: { $ref: "#/components/schemas/NullableTime" }
+        ended_at: { $ref: "#/components/schemas/NullableTime" }
+    DataGen:
+      type: object
+      required: [id, slot, volume, volume_created_at, reason, started_at, ended_at]
+      properties:
+        id: { $ref: "#/components/schemas/DataGenId" }
+        slot: { $ref: "#/components/schemas/Slot" }
+        volume: { type: string }
+        volume_created_at: { type: [string, "null"] }
+        reason: { type: string }
+        started_at: { $ref: "#/components/schemas/Time" }
+        ended_at: { $ref: "#/components/schemas/NullableTime" }
+    Ident:
+      oneOf:
+        - type: object
+          required: [kind, id, slot, deployment, dataGen, runs]
+          properties:
+            kind: { const: deployment }
+            id: { $ref: "#/components/schemas/DeploymentId" }
+            slot: { $ref: "#/components/schemas/Slot" }
+            deployment: { $ref: "#/components/schemas/Deployment" }
+            dataGen: { anyOf: [{ $ref: "#/components/schemas/DataGen" }, { type: "null" }] }
+            runs: { type: array, items: { $ref: "#/components/schemas/QaRun" } }
+        - type: object
+          required: [kind, id, slot, dataGen, deployments, runs]
+          properties:
+            kind: { const: data }
+            id: { $ref: "#/components/schemas/DataGenId" }
+            slot: { $ref: "#/components/schemas/Slot" }
+            dataGen: { $ref: "#/components/schemas/DataGen" }
+            deployments: { type: array, items: { $ref: "#/components/schemas/Deployment" } }
+            runs: { type: array, items: { $ref: "#/components/schemas/QaRun" } }
+
+    # ── QA ──
+    QaState: { enum: [pass, fail, running, starting, cut, cancelled], description: "DB 에 running 인데 프로세스가 없으면 cut" }
+    QaRun:
+      type: object
+      required: [id, at, endedAt, slot, specs, combo, actor, source, state, exit, passed, failed, flaky, skipped, ms, wallMs,
+        deploymentId, dataGenId, depStatus, sha, transcript, chat, note, prunedAt]
+      properties:
+        id: { anyOf: [{ $ref: "#/components/schemas/RunId" }, { $ref: "#/components/schemas/QueueId" }] }
+        at: { $ref: "#/components/schemas/Time" }
+        endedAt: { $ref: "#/components/schemas/NullableTime" }
+        slot: { $ref: "#/components/schemas/Slot" }
+        specs: { type: array, items: { type: string } }
+        combo: { type: [string, "null"] }
+        actor: { type: [string, "null"] }
+        source: { enum: [ui, cli, null] }
+        state: { $ref: "#/components/schemas/QaState" }
+        exit: { type: [integer, "null"] }
+        passed: { type: [integer, "null"] }
+        failed: { type: [integer, "null"] }
+        flaky: { type: [integer, "null"] }
+        skipped: { type: [integer, "null"] }
+        ms: { type: [integer, "null"], description: Playwright 가 잰 시간 }
+        wallMs: { type: [integer, "null"], description: 시작~끝(웹 대기·전사 대조·업로드 포함) }
+        deploymentId: { anyOf: [{ $ref: "#/components/schemas/DeploymentId" }, { type: "null" }] }
+        dataGenId: { anyOf: [{ $ref: "#/components/schemas/DataGenId" }, { type: "null" }] }
+        depStatus: { enum: [ok, failed, starting, null] }
+        sha: { $ref: "#/components/schemas/Sha3" }
+        transcript: { enum: [pass, fail, skip, null] }
+        chat: { enum: [pass, fail, null] }
+        note: { type: [string, "null"] }
+        prunedAt: { $ref: "#/components/schemas/NullableTime" }
+    QaCheck:
+      type: object
+      required: [name, verdict, summary]
+      properties:
+        name: { type: string }
+        verdict: { type: string }
+        summary: { type: [object, "null"], additionalProperties: true }
+    QaStep:
+      type: object
+      required: [test, idx, title, status, ms]
+      properties:
+        test: { type: string }
+        idx: { type: integer, minimum: -1, description: "-1 은 테스트 자체의 결과" }
+        title: { type: string }
+        status: { type: string }
+        ms: { type: [integer, "null"] }
+        error: { type: [string, "null"] }
+    QaFile:
+      type: object
+      required: [path, size, where]
+      properties: { path: { type: string }, size: { type: integer }, where: { enum: [local, s3] } }
+    QaBaseline:
+      type: object
+      required: [id, at, deploymentId, wallMs, sha, steps]
+      properties:
+        id: { $ref: "#/components/schemas/RunId" }
+        at: { $ref: "#/components/schemas/Time" }
+        deploymentId: { anyOf: [{ $ref: "#/components/schemas/DeploymentId" }, { type: "null" }] }
+        wallMs: { type: [integer, "null"] }
+        sha: { $ref: "#/components/schemas/Sha3" }
+        steps: { type: array, items: { $ref: "#/components/schemas/QaStep" } }
+    QaRunDetail:
+      allOf:
+        - $ref: "#/components/schemas/QaRun"
+        - type: object
+          required: [files, checks, deployment, s3, steps, baseline]
+          properties:
+            files: { type: array, items: { $ref: "#/components/schemas/QaFile" } }
+            checks: { type: array, items: { $ref: "#/components/schemas/QaCheck" } }
+            deployment: { anyOf: [{ $ref: "#/components/schemas/Deployment" }, { type: "null" }] }
+            s3: { type: string, pattern: "^s3://" }
+            steps: { type: array, items: { $ref: "#/components/schemas/QaStep" } }
+            baseline: { anyOf: [{ $ref: "#/components/schemas/QaBaseline" }, { type: "null" }], description: 같은 조합에서 이 실행 전의 마지막 통과 }
+    QaRunning:
+      type: object
+      required: [id, jobId, actor, slot, combo, at, runId, state, source, deploymentId]
+      properties:
+        id: { type: string, description: "q_… (seed 중) 또는 RUN ID" }
+        jobId: { anyOf: [{ $ref: "#/components/schemas/JobId" }, { type: "null" }], description: 관제가 띄운 것만. 터미널 실행은 null }
+        actor: { type: string }
+        slot: { $ref: "#/components/schemas/Slot" }
+        combo: { type: string }
+        at: { type: number, description: epoch ms }
+        runId: { anyOf: [{ $ref: "#/components/schemas/RunId" }, { type: "null" }] }
+        state: { enum: [starting, running] }
+        source: { enum: [ui, cli, null] }
+        deploymentId: { anyOf: [{ $ref: "#/components/schemas/DeploymentId" }, { type: "null" }] }
+    QaQueued:
+      type: object
+      required: [id, slot, combo, actor, source, queued_at, position]
+      properties:
+        id: { $ref: "#/components/schemas/QueueId" }
+        slot: { $ref: "#/components/schemas/Slot" }
+        combo: { type: string }
+        actor: { type: [string, "null"] }
+        source: { type: [string, "null"] }
+        queued_at: { $ref: "#/components/schemas/Time" }
+        position: { type: integer }
+    Qa:
+      type: object
+      required: [running, queue, max, runs, page, pages, limit, matched, total, actors]
+      properties:
+        running: { type: array, items: { $ref: "#/components/schemas/QaRunning" } }
+        queue: { type: array, items: { $ref: "#/components/schemas/QaQueued" } }
+        max: { type: integer, description: 동시에 도는 QA 상한(LAB_QA_MAX) }
+        runs: { type: array, items: { $ref: "#/components/schemas/QaRun" } }
+        page: { type: integer, description: 실제 쪽. 범위 밖이면 서버가 마지막 쪽으로 맞춥니다 }
+        pages: { type: integer }
+        limit: { type: integer }
+        matched: { type: integer, description: 거른 뒤 }
+        total: { type: integer, description: 거르기 전 }
+        actors: { type: array, items: { type: string } }
+    QaHistory:
+      type: object
+      required: [id, state, flaky, wallMs]
+      properties:
+        id: { $ref: "#/components/schemas/RunId" }
+        state: { enum: [pass, fail] }
+        flaky: { type: integer }
+        wallMs: { type: [integer, "null"] }
+    FlowStep:
+      type: object
+      required: [title, kind, cond, soft]
+      properties:
+        title: { type: string }
+        kind: { enum: [gate, record], description: "gate = 틀리면 동선이 멈춤 · record = expect.soft" }
+        cond: { type: boolean, description: 조건부 단계 }
+        soft: { type: array, items: { type: string } }
+    FlowTest:
+      type: object
+      required: [spec, title, accounts, steps]
+      properties:
+        spec: { type: string }
+        title: { type: string }
+        accounts: { type: array, items: { type: string } }
+        steps: { type: array, items: { $ref: "#/components/schemas/FlowStep" } }
+    PostCheck:
+      type: object
+      required: [name, title, kind, detail]
+      properties:
+        name: { enum: [db, transcript] }
+        title: { type: string }
+        kind: { enum: [gate, record] }
+        detail: { type: string }
+    ComboEntry:
+      type: object
+      required: [name, desc, specs, needsSet, history, tests, post, estimateMs, samples, last]
+      properties:
+        name: { type: string }
+        desc: { type: string }
+        specs: { type: array, items: { type: string } }
+        needsSet: { type: [string, "null"] }
+        history: { type: array, items: { $ref: "#/components/schemas/QaHistory" }, description: 끝난 실행 최근 12건(최신 먼저) }
+        tests: { type: array, items: { $ref: "#/components/schemas/FlowTest" } }
+        post: { type: array, items: { $ref: "#/components/schemas/PostCheck" } }
+        estimateMs: { type: [integer, "null"], description: 최근 끝난 실행(최대 5)의 시작~끝 중앙값 }
+        samples: { type: integer }
+        last:
+          anyOf:
+            - type: "null"
+            - type: object
+              required: [id, at, status, wallMs, steps, checks]
+              properties:
+                id: { $ref: "#/components/schemas/RunId" }
+                at: { $ref: "#/components/schemas/Time" }
+                status: { enum: [pass, fail] }
+                wallMs: { type: [integer, "null"] }
+                steps: { type: array, items: { $ref: "#/components/schemas/QaStep" } }
+                checks: { type: array, items: { $ref: "#/components/schemas/QaCheck" } }
+    Catalog:
+      type: object
+      required: [source, combos]
+      properties:
+        source: { enum: [list, specs] }
+        combos: { type: array, items: { $ref: "#/components/schemas/ComboEntry" } }

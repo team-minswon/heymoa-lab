@@ -892,7 +892,8 @@ function qaBaseline(r) {
   const b = db.prepare(`SELECT r.id, r.started_at, r.ended_at, r.deployment_id, d.act_server, d.act_ai, d.act_web
       FROM qa_runs r LEFT JOIN deployments d ON d.id = r.deployment_id
       WHERE r.combo = ? AND r.status = 'pass' AND r.started_at < ? ORDER BY r.started_at DESC LIMIT 1`).get(r.combo, r.started_at);
-  return b && { id: b.id, at: b.started_at, deploymentId: b.deployment_id,
+  // 없으면 null — undefined 면 JSON 에서 키가 빠져 명세(QaRunDetail.baseline 필수)와 어긋납니다.
+  return !b ? null : { id: b.id, at: b.started_at, deploymentId: b.deployment_id,
     wallMs: b.ended_at ? Date.parse(b.ended_at) - Date.parse(b.started_at) : null,
     sha: { server: b.act_server, ai: b.act_ai, web: b.act_web }, steps: qaSteps(b.id) };
 }
