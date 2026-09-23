@@ -85,6 +85,16 @@ test("대표 동선 1 — 프로젝트·노트·참여자·녹음", async ({ a: 
     writeFileSync(`${RUN}/end-get.json`, JSON.stringify({ status: g.status(), body: await g.json().catch(() => null) }, null, 2));
     await snap(page, "종료됨");
   });
+
+  await test.step("종료한 그 화면에 화자 분리 결과가 스스로 들어오는가", async () => {
+    // 이 페이지는 회의 중에 연 노트 소켓이 래치로 살아 있습니다(60초 catch-up). 새로 연 화면은 동선 2 가 봅니다.
+    await page.getByRole("tab", { name: "스크립트" }).click();
+    const speakers = page.getByRole("tabpanel", { name: "스크립트" }).getByRole("combobox", { name: /화자 지정/ });
+    const live = await speakers.first().waitFor({ timeout: 4 * 60_000 }).then(() => true, () => false);
+    note("speakers-live-same-page", { live });
+    expect.soft(live, "회의를 끝낸 화면에도 화자 분리 결과가 들어오지 않았습니다").toBe(true);
+    await snap(page, "종료화면-화자");
+  });
 });
 
 test("대표 동선 2 — 분석 이후", async ({ a: page }) => {
@@ -99,7 +109,7 @@ test("대표 동선 2 — 분석 이후", async ({ a: page }) => {
     // 열어 둔 화면에 화자 결과가 스스로 들어오는지 3분 봅니다. 안 오면 새로고침해서 결과만 확인하고 그 사실을 남깁니다.
     const live = await speakers.first().waitFor({ timeout: 3 * 60_000 }).then(() => true, () => false);
     note("speakers-live", { live });
-    expect.soft(live, "화자 분리 결과가 열린 화면에 들어오지 않았습니다(새로고침 필요)").toBe(true);
+    expect.soft(live, "종료 뒤 새로 연 화면에 화자 분리 결과가 들어오지 않았습니다(새로고침 필요)").toBe(true);
     if (!live) {
       await view("transcript");
       await expect(speakers.first()).toBeVisible({ timeout: 5 * 60_000 });
