@@ -125,7 +125,7 @@ dc() {   # $1 = slot, 나머지 = compose 인자
   # 다른 나무를 구우면 **태그를 가릅니다** -- 안 그러면 슬롯끼리 이미지를 덮어씁니다(L-117).
   # 🔴 server 만 갈라 놓고 ai 를 빼 뒀다가 **같은 글에서 「아직 안 갈랐습니다」로
   #    남겼습니다**(L-118). 구멍을 알면서 남기는 것이 이 세션에서 세 번째라 같이 답니다.
-  ctx_tag() { basename "$1" | tr -c 'a-zA-Z0-9_.-' '-'; }
+  ctx_tag() { printf %s "$(basename "$1")" | tr -c 'a-zA-Z0-9_.-' '-'; }
   if [ -n "${SERVER_CONTEXT:-}" ] && [ "${SERVER_CONTEXT}" != "../heymoa-server" ]; then
     export SERVER_IMAGE="${SERVER_IMAGE:-heymoa-server:ctx-$(ctx_tag "$SERVER_CONTEXT")}"
   fi
@@ -504,8 +504,13 @@ cmd_up() {
     say "  web     ${c_dim}$ref_web →${c_0} ${sha:0:12}"
   fi
   # 전부 고정했으면 굽지 않습니다 -- gradle·uv 를 통째로 건너뜁니다.
+  # 🔴 `server=local ai=<sha>` 처럼 섞으면 ref 는 둘 다 있어 굽기를 통째로 건너뛰었고,
+  #    local 쪽 이미지가 없어 「No such image」로 죽었습니다(2026-09-23). `--build` 로 돌리면
+  #    반대로 ECR 태그를 단 쪽까지 로컬 나무로 덮어 굽습니다. **local 인 것만 먼저 굽습니다.**
   if [ "$pinned" = 1 ] && [ -n "$ref_server" ] && [ -n "$ref_ai" ]; then
     build="--no-build"
+    [ "$sha_server" = local ] && { dc "$slot" build server || die "server 를 못 구웠습니다."; }
+    [ "$sha_ai" = local ] && { dc "$slot" build ai || die "ai 를 못 구웠습니다."; }
     # 🔴 **가짜 셋은 레지스트리에 없습니다.** `--no-build` 가 그것들까지 건너뛰어
     #    「No such image: heymoa-lab-fake-model:latest」로 죽었습니다(2026-09-16 호스트).
     #    server·ai 만 건너뛰고 싶었던 건데 compose 는 그 구분을 모릅니다.
