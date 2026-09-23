@@ -22,8 +22,8 @@ async function newMeeting(a: Page, title: string) {
   await a.getByRole("dialog").getByRole("button", { name: /만들기/ }).click();
   await status(a, "시작 전");
   await a.getByRole("combobox", { name: "참여자 선택" }).click();
-  await a.getByLabel("이름이나 이메일로 참여자 검색").fill("QA 비");
-  await a.getByRole("option", { name: /QA 비/ }).click();
+  await a.getByLabel("이름이나 이메일로 참여자 검색").fill("이서연");
+  await a.getByRole("option", { name: /이서연/ }).click();
   await a.keyboard.press("Escape");
   await a.getByRole("button", { name: "변경 저장" }).click();
   await expect(a.getByRole("status").filter({ hasText: "저장됨" })).toBeVisible();

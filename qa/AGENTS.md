@@ -51,7 +51,7 @@ aws s3 sync s3://heymoa-lab-audio/qa/runs/<ID>/ ~/Desktop/heymoa/lab-evidence/qa
 | 이름 | 어디서 | 통과 |
 |---|---|---|
 | 전사 대조 `transcript` | `run.sh` 뒤 `transcript_check.py` — 원고(`audio/lines.txt`)와 실시간 전사 | 기준(파일 맨 위 상수) 미달이면 **실행 실패** |
-| 채팅 담당자 `chat-assignee` | 동선 2 의 마지막 단계 — 현재 회의 범위 채팅에 「누가 무슨 할 일을 맡았어? 담당자 이름으로 알려줘」 | 답에 「QA 에이」나 「QA 비」가 있고 「확인되지 않」·「발화자」가 없음. `expect.soft` 라 멈추지 않고 실패로 셉니다 |
+| 채팅 담당자 `chat-assignee` | 동선 2 의 마지막 단계 — 현재 회의 범위 채팅에 「누가 무슨 할 일을 맡았어? 담당자 이름으로 알려줘」 | 답에 「박지훈」이나 「이서연」이 있고 「확인되지 않」·「발화자」가 없음. `expect.soft` 라 멈추지 않고 실패로 셉니다 |
 
 둘 다 `report.md` 에 절이 있고 `./lab db show <RUN ID>` 의 `checks` 에 한 줄씩 들어갑니다.
 

@@ -36,8 +36,8 @@ test("대표 동선 1 — 프로젝트·노트·참여자·녹음", async ({ a: 
     // 여러 명을 고르는 콤보박스라 같은 항목을 다시 누르면 빠집니다 — 추가 → 빼기 → 다시 추가로 수정까지 밟습니다.
     const toggleB = async () => {
       await page.getByRole("combobox", { name: "참여자 선택" }).click();
-      await page.getByLabel("이름이나 이메일로 참여자 검색").fill("QA 비");
-      await page.getByRole("option", { name: /QA 비/ }).click();
+      await page.getByLabel("이름이나 이메일로 참여자 검색").fill("이서연");
+      await page.getByRole("option", { name: /이서연/ }).click();
       await page.keyboard.press("Escape");
       await page.getByRole("button", { name: "변경 저장" }).click();
       await expect(page.getByRole("status").filter({ hasText: "저장됨" })).toBeVisible();
@@ -130,7 +130,8 @@ test("대표 동선 2 — 분석 이후", async ({ a: page }) => {
     const panel = page.getByRole("tabpanel", { name: "스크립트" });
     const unnamed = panel.getByRole("combobox", { name: /^화자 \S+ 화자 지정$/ });
     const assigned: string[] = [];
-    for (const name of ["QA 에이", "QA 비"]) {
+    // 첫 화자는 여자 목소리(Yuna)라 이서연, 둘째(Reed)가 박지훈 — 대본이 「지훈 님」·「서연 님」으로 부릅니다.
+    for (const name of ["이서연", "박지훈"]) {
       if ((await unnamed.count()) === 0) break;
       const before = await unnamed.count();
       await unnamed.first().click();
@@ -251,14 +252,14 @@ test("대표 동선 2 — 분석 이후", async ({ a: page }) => {
     await snap(page, "채팅-새대화");
   });
 
-  // 화자 지정(QA 에이·QA 비)이 노트 문맥까지 가는가. 할 일 줄의 「담당 QA 비」, 전사 줄의 「QA 에이: …」를 모델이 받으면
+  // 화자 지정(이서연·박지훈)이 노트 문맥까지 가는가. 할 일 줄의 「담당 박지훈」, 전사 줄의 「이서연: …」를 모델이 받으면
   // 이름으로 답합니다. 못 받으면 「확인되지 않습니다」·「발화자 A」로 답합니다(server #259 · ai #175 전).
   await test.step("에이전트 채팅 — 담당자를 참여자 이름으로 답하는가", async () => {
     await expect(page.getByText(/현재 회의 범위/).first()).toBeVisible();
     await page.getByRole("button", { name: "새 대화" }).click();
     const q = "누가 무슨 할 일을 맡았어? 담당자 이름으로 알려줘";
     const a = await ask(q);
-    const names = ["QA 에이", "QA 비"].filter((n) => a.includes(n));
+    const names = ["박지훈", "이서연"].filter((n) => a.includes(n));
     const bad = ["확인되지 않", "발화자"].filter((w) => a.includes(w));
     const verdict = names.length && !bad.length ? "pass" : "fail";
     note("chat-assignee", { q, a: a.slice(0, 1500), names, bad, verdict, ...lastScope });

@@ -9,8 +9,8 @@ PG="heymoa-$ENV-postgres-1"
 docker exec -i "$PG" sh -c 'psql -v ON_ERROR_STOP=1 -q -U "$POSTGRES_USER" -d heymoa' <<'SQL'
 INSERT INTO workspaces (id,name,created_at,updated_at) VALUES ('0QA000000W001','QA 워크스페이스',now(),now()) ON CONFLICT DO NOTHING;
 INSERT INTO users (id,name,email,created_at,updated_at) VALUES
-  ('0QA00000000A1','QA 에이','qa-a@lab.invalid',now(),now()),
-  ('0QA00000000B1','QA 비','qa-b@lab.invalid',now(),now()) ON CONFLICT DO NOTHING;
+  ('0QA00000000A1','박지훈','qa-a@lab.invalid',now(),now()),
+  ('0QA00000000B1','이서연','qa-b@lab.invalid',now(),now()) ON CONFLICT DO NOTHING;
 INSERT INTO workspace_members (id,workspace_id,user_id,role,created_at,updated_at) VALUES
   ('0QA000000M0A1','0QA000000W001','0QA00000000A1','ADMIN',now(),now()),
   ('0QA000000M0B1','0QA000000W001','0QA00000000B1','MEMBER',now(),now()) ON CONFLICT DO NOTHING;
