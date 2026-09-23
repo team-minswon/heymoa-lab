@@ -676,7 +676,8 @@ const RUN_SELECT = `
   SELECT r.*, CASE WHEN r.status = 'running' AND r.id IN (SELECT value FROM json_each(:dead)) THEN 'cut' ELSE r.status END AS state,
     d.act_server, d.act_ai, d.act_web, d.status AS dep_status,
     (SELECT verdict FROM qa_checks c WHERE c.run_id = r.id AND c.name LIKE 'transcript%'
-      ORDER BY CASE verdict WHEN 'fail' THEN 0 WHEN 'pass' THEN 1 ELSE 2 END LIMIT 1) AS transcript
+      ORDER BY CASE verdict WHEN 'fail' THEN 0 WHEN 'pass' THEN 1 ELSE 2 END LIMIT 1) AS transcript,
+    (SELECT verdict FROM qa_checks c WHERE c.run_id = r.id AND c.name = 'chat-assignee') AS chat
   FROM qa_runs r LEFT JOIN deployments d ON d.id = r.deployment_id`;
 const toRun = (r) => ({
   id: r.id, at: r.started_at, endedAt: r.ended_at, slot: r.slot, specs: JSON.parse(r.specs || "[]"),
@@ -684,7 +685,7 @@ const toRun = (r) => ({
   passed: r.passed, failed: r.failed, flaky: r.flaky, skipped: r.skipped, ms: r.ms,
   wallMs: r.ended_at ? Date.parse(r.ended_at) - Date.parse(r.started_at) : null,
   deploymentId: r.deployment_id, dataGenId: r.data_gen_id, depStatus: r.dep_status,
-  sha: { server: r.act_server, ai: r.act_ai, web: r.act_web }, transcript: r.transcript,
+  sha: { server: r.act_server, ai: r.act_ai, web: r.act_web }, transcript: r.transcript, chat: r.chat,
 });
 
 const QA_PAGE = 25, QA_PAGE_MAX = 100, QA_STATES = ["pass", "fail", "running", "cut"];

@@ -31,7 +31,9 @@ function word(s: Svc): { t: string; tone: "ok" | "warn" | "bad" | "idle" } {
 /** 🔴 **도는 컨테이너의 이미지를 봅니다.** `.env` 에 적힌 것은 의도이고 도는 것은
  *  사실입니다 — `lab up` 이 중간에 실패하면 둘이 갈라집니다. web 은 배포 기록이 읽은 소스 HEAD 입니다. */
 function combo(env: Env, svc: "server" | "ai" | "web") {
-  const ref = env.knobs[`LAB_REF_${svc.toUpperCase()}`] || null;
+  // 40자 SHA 를 ref 로 줬으면 옆의 짧은 SHA 와 같은 말입니다 — 브랜치·PR 이름일 때만 냅니다.
+  const raw = env.knobs[`LAB_REF_${svc.toUpperCase()}`] || null;
+  const ref = raw && /^[0-9a-f]{40}$/.test(raw) ? null : raw;
   if (svc === "web") {
     const wt = /worktrees?\//.test(env.knobs.WEB_SOURCE ?? "");
     return { ref: wt ? ref : null, sha: env.deployment?.act_web?.slice(0, 8) ?? null, local: !wt };

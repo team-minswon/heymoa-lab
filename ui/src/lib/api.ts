@@ -66,6 +66,8 @@ export type QaRun = {
   deploymentId: string | null; dataGenId: string | null; depStatus: "ok" | "failed" | "starting" | null;
   /** 실행 시점 배포에서 **컨테이너로 읽은** SHA. */
   sha: Sha3; transcript: "pass" | "fail" | "skip" | null;
+  /** 동선 2 의 채팅 담당자 판정(담당자를 참여자 이름으로 답하는가). */
+  chat: "pass" | "fail" | null;
 };
 export type QaCheck = { name: string; verdict: string; summary: Record<string, any> | null };
 export type QaRunDetail = QaRun & { files: QaFile[]; checks: QaCheck[]; deployment: Deployment | null };

@@ -30,6 +30,11 @@ function Result({ r }: { r: QaRun }) {
           전사 {r.transcript === "pass" ? "✓" : "✗"}
         </Badge>
       )}
+      {r.chat && (
+        <Badge variant={r.chat === "pass" ? "success" : "destructive"} title="채팅 담당자 판정 — 담당자를 참여자 이름으로 답하는가">
+          채팅 {r.chat === "pass" ? "✓" : "✗"}
+        </Badge>
+      )}
       {r.passed !== null && (
         <span className="num text-[12px] text-dim">
           {r.passed}<span className="text-faint"> 통과</span>
@@ -182,7 +187,7 @@ export function QaView({
         <span className="text-[13px] text-dim">Playwright 동선 · 기록은 관제 DB · 파일은 <span className="num">qa/runs/</span></span>
       </header>
 
-      <div className="grid min-h-0 grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+      <div className="grid min-h-0 grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <div className="thin-scroll flex min-h-0 flex-col gap-5 overflow-y-auto border-r border-line px-5 py-5">
 
           {/* ── 실행 ── */}
@@ -256,16 +261,16 @@ export function QaView({
               <p className="text-[13px] text-dim">{fkey === "{}" ? "실행 기록 없음" : "맞는 실행 없음"}</p>
             ) : (
               <div className="overflow-hidden rounded-panel border border-line bg-panel">
-                <div className="grid grid-cols-[84px_minmax(0,.9fr)_minmax(0,1.25fr)_minmax(0,1.1fr)_40px] gap-3 border-b border-line-soft px-3.5 py-2">
+                <div className="grid grid-cols-[92px_minmax(0,.8fr)_minmax(0,1.35fr)_minmax(0,.95fr)_40px] gap-3 border-b border-line-soft px-3.5 py-2">
                   <span className="tag">시작 · 환경</span><span className="tag">조합 · 누가</span><span className="tag">배포 · 도는 SHA</span>
                   <span className="tag">결과</span><span className="tag text-right">소요</span>
                 </div>
                 <div className="divide-y divide-line-soft">
                   {list.runs.map((r) => (
                     <button key={r.id} onClick={() => onOpen(r.id)} aria-label={`${r.id} ${STATE[r.state].t} 열기`}
-                      className="grid w-full cursor-pointer grid-cols-[84px_minmax(0,.9fr)_minmax(0,1.25fr)_minmax(0,1.1fr)_40px] items-center gap-3 px-3.5 py-2 text-left transition-colors hover:bg-secondary/50 focus-visible:bg-secondary/50 focus-visible:outline-none">
+                      className="grid w-full cursor-pointer grid-cols-[92px_minmax(0,.8fr)_minmax(0,1.35fr)_minmax(0,.95fr)_40px] items-center gap-3 px-3.5 py-2 text-left transition-colors hover:bg-secondary/50 focus-visible:bg-secondary/50 focus-visible:outline-none">
                       <span className="flex flex-col">
-                        <span className="num text-[12.5px] text-dim">{when(r.at)}</span>
+                        <span className="num whitespace-nowrap text-[12.5px] text-dim">{when(r.at)}</span>
                         <span className="num text-[11.5px]" style={{ color: identColor(`env-00${r.slot}`) }}>{envName(r.slot)}</span>
                       </span>
                       <span className="flex min-w-0 flex-col">
@@ -364,6 +369,7 @@ export function QaRunView({ id, onBack }: { id: string; onBack: () => void }) {
 
   const dep = run.deployment;
   const tr = run.checks.find((c) => c.name.startsWith("transcript"));
+  const chat = run.checks.find((c) => c.name === "chat-assignee");
   return (
     <div className="grid min-h-0 grid-rows-[auto_auto_auto_minmax(0,1fr)]">
       <header className="flex h-14 items-center gap-3 border-b border-line px-5">
@@ -389,6 +395,13 @@ export function QaRunView({ id, onBack }: { id: string; onBack: () => void }) {
           <div className="flex items-baseline gap-2"><dt className="tag">전사 대조</dt>
             <dd className={cn("num", tr.verdict === "fail" ? "text-bad" : "text-body")}>
               {tr.verdict}{tr.summary?.total != null && ` · 들은 줄 ${tr.summary.heard}/${tr.summary.total} · 닮음 ${Number(tr.summary.mean).toFixed(2)} · 화자 틀림 ${tr.summary.misassigned}/${tr.summary.labeled}`}
+            </dd></div>
+        )}
+        {chat && (
+          <div className="flex min-w-0 items-baseline gap-2"><dt className="tag">채팅 담당자</dt>
+            <dd className={cn("num", chat.verdict === "fail" ? "text-bad" : "text-body")}
+              title={String(chat.summary?.a ?? "")}>
+              {chat.verdict} · 이름 {(chat.summary?.names ?? []).join(", ") || "없음"}{chat.summary?.bad?.length ? ` · 금지어 ${chat.summary.bad.join(", ")}` : ""}
             </dd></div>
         )}
         {dep?.note && <div className="basis-full text-[12px] text-faint">배포 메모 · {dep.note}</div>}
