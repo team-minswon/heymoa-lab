@@ -3,7 +3,7 @@
 heymoa 한 벌을 **띄웠다 내립니다.** 여러 벌이 동시에 뜹니다.
 
 ```
-./lab up                  빈 자리에 한 벌 (server·ai·postgres·valkey + 가짜 둘)
+./lab up                  빈 자리에 한 벌 (server·ai·web·postgres·valkey — 업체는 진짜)
 ./lab ls                  뭐가 떠 있나
 ./lab doctor 1            왜 안 되나
 ./lab down 1              내립니다 (볼륨까지)
@@ -17,8 +17,8 @@ heymoa 한 벌을 **띄웠다 내립니다.** 여러 벌이 동시에 뜹니다.
 ## 처음 한 번
 
 ```bash
-cp secrets.env.example secrets.env    # 비워 둬도 됩니다. 전부 가짜로 돕니다
-./lab up
+cp secrets.env.example secrets.env    # 기본이 진짜 업체라 키가 필요합니다. 박스는 ./secrets.sh
+./lab up                              # 키 없이: ./lab up --fake pyannote,soniox,llm
 ```
 
 `server` 와 `ai` 는 옆 저장소(`../heymoa-server`, `../heymoa-ai`)의 **지금 작업 트리**를
@@ -49,9 +49,8 @@ cp secrets.env.example secrets.env    # 비워 둬도 됩니다. 전부 가짜�
 
 (2026-09-15 실측 · `memory.peak` · web 제외 · 두 벌은 [L-115](결정사항.md#l-115) 에서 동시에 띄워 확인)
 
-`--web` 은 환경마다 **+1,152 MiB 로 시작해 자랍니다** (열몇 페이지 뒤 1,338 · 상한 2,048).
-`next dev` 가 요청할 때마다 컴파일해서 그렇습니다 — **한 벌 띄우는 것과 맞먹습니다.**
-여러 벌 볼 거면 web 은 빼세요.
+web 은 **기본으로 뜨고**(`--no-web` 으로 끕니다) `pnpm build && pnpm start` 입니다. 상한이
+**3 GiB**(`WEB_MEM_LIMIT`)라 **한 벌 띄우는 것과 맞먹습니다.** 여러 벌 볼 거면 web 은 빼세요.
 
 **디스크도 봅니다** — 모자라면 램은 볼 것도 없습니다.
 
@@ -137,9 +136,9 @@ WebSocket `Origin` 검사 · 빌드에 백엔드 주소를 박는 일이 **한�
 |---|---|---|---|
 | Google OAuth | server | 아웃 + **리디렉션 인바운드** | 🔴 진짜만 |
 | **S3** (audio) | server ×4 | 아웃 | 🔴 진짜만 — `endpointOverride` 가 없습니다 |
-| pyannote | server | 아웃 + **webhook 인바운드** | 가짜 |
-| Soniox (전사) | server, wss | 아웃 | 🟢 **가짜** (`fake-soniox`) — 주소를 돌려 막았습니다 |
-| LLM 게이트웨이 | ai | 아웃 | 가짜 (`fake-model`) |
+| pyannote | server | 아웃 + **webhook 인바운드** | 진짜 (`--fake pyannote` 로 가짜) |
+| Soniox (전사) | server, wss | 아웃 | 진짜 (`--fake soniox` 로 가짜) |
+| LLM 게이트웨이 | ai | 아웃 | 진짜 (`--fake llm` 으로 가짜) |
 | Linear **OAuth 만** | server | 아웃 + 리디렉션 | 가짜 값으로 뜸 |
 | GitHub **OAuth 만** | server | 아웃 + 리디렉션 | 가짜 값으로 뜸 |
 | SES (초대 메일) | server | 아웃 | 꺼짐 — 로그만 찍습니다 |
@@ -186,13 +185,14 @@ web 의 `cdn.heymoa.com`·`images.heymoa.test` 는 **msw 목과 테스트 픽스
 
 ## 무엇이 가짜인가
 
-기본값은 **밖으로 아무것도 안 나갑니다.**
+🔵 **2026-09-17 부터 기본이 진짜입니다.** 업체 셋은 `./lab up N --fake pyannote,soniox,llm` 으로
+지목한 것만 가짜 컨테이너로 돌리고 주소를 그쪽으로 돌립니다. 요금이 나갑니다.
 
-| | 기본 | 진짜로 바꾸려면 |
+| | 기본 | 가짜로 |
 |---|---|---|
-| LLM | `fake-model` | `GATEWAY_BASE_URL` + `LLM_API_KEY` |
-| 화자 분리 | `fake-pyannote` | 아래 |
-| 전사 (Soniox) | **`fake-soniox`** | `SONIOX_API_KEY` + `SONIOX_ENDPOINT` 를 진짜로 |
+| LLM | 진짜 (`GATEWAY_BASE_URL` 기본 openrouter + `LLM_API_KEY`) | `--fake llm` → `fake-model` |
+| 화자 분리 | 진짜 pyannote | `--fake pyannote` → `fake-pyannote` |
+| 전사 (Soniox) | 진짜 Soniox (`SONIOX_API_KEY`) | `--fake soniox` → `fake-soniox` |
 | 메일 (SES) | 로그만 찍음 | `INVITATION_EMAIL_ENABLED=true` |
 | Langfuse | 꺼짐 | 키 셋 |
 | OTel | 꺼짐 | `OTEL_SDK_DISABLED=false` |
@@ -237,13 +237,8 @@ APP-640 이 랩을 `dev` 프로필로 옮기면서 제품에서 걷어내고 랩
 ### 진짜 pyannote
 
 업체가 결과를 **webhook 으로 되돌려 칩니다.** 우리 주소가 인터넷에서 닿아야 합니다.
-
-```bash
-cloudflared tunnel --url http://localhost:12101
-./lab set 1 PYANNOTE_BASE_URL=https://api.pyannote.ai/v1 \
-            APP_API_BASE_URL=https://xxxx.trycloudflare.com
-./lab restart 1
-```
+`--origin public` 으로 띄우면 `APP_API_BASE_URL` 이 `LAB_ORIGIN`(`https://env-00N.realillust.com`)
+을 따라가므로 따로 할 일이 없습니다. 로컬 주소로 띄운 환경은 webhook 이 못 돌아옵니다.
 
 ⚠️ **진짜를 붙이면 잃는 게 있습니다.** 웹훅 유실·시계 어긋남·업체 실패는 진짜로는
 만들 수가 없습니다. `fake-pyannote` 의 노브가 싼 대체품이 아니라 **진짜가 못 주는 것**입니다.
@@ -308,8 +303,7 @@ cloudflared tunnel --url http://localhost:12101
 | 🔴 **SQS** | `SqsMessageListener` 가 `matchIfMissing = true` 라 로컬에서도 켜지고, 큐 이름 기본값이 **운영 큐** `heymoa-outbound` 였습니다. 게다가 **발행 쪽은 리스너를 꺼도 돕니다** — 아웃박스에 행이 생기면 10초마다 재시도만 쌓이고 초대 메일이 영영 안 갑니다 (실제로 재현) | `SPRING_CLOUD_AWS_SQS_ENDPOINT` 를 **MiniStack** 으로. 자격이 진짜여도 운영에 못 갑니다 — 큐 이름을 막는 것보다 강합니다 |
 | 🔴 **ai 의 Linear·GitHub 쓰기** | ai 가 `api.linear.app`·`api.github.com` 을 **직접 부릅니다.** 진짜 계정을 연결하면 에이전트가 진짜 이슈를 만들고 **되돌릴 수 없습니다** | `external_tool(writes=True)` 로 표시한 셋을 `EXTERNAL_WRITES_ENABLED` 로 막습니다. **기본이 꺼짐**이라 안 적어도 안전하고, 켜는 곳은 운영 태스크 정의 하나입니다. 읽기는 안 막습니다 — 사람이 보는 화면이 진짜와 같아야 판단을 봅니다 |
 | 🔴 **AWS 자격** | `~/.aws` 를 통째로 마운트하고 있었습니다. 그 자격은 S3 만이 아니라 SQS·SES·Secrets Manager 로도 나갑니다 | 마운트를 옵트인으로. 기본은 빈 디렉터리 — `./lab set 1 LAB_AWS_DIR=$HOME/.aws` |
-| 🔴 **쿠키** | **포트는 쿠키를 가르지 않습니다.** `localhost:12101` 과 `:12201` 이 같은 호스트라 두 환경을 한 브라우저로 열면 뒤엣것이 앞엣것을 덮었습니다 | 이름을 환경마다 (`access_token_env-001`). server 와 web 양쪽에 같은 값 |
-| 🔴 **ai 의 Linear·GitHub 쓰기** | ai 가 두 API 를 **직접 부릅니다.** 진짜 계정을 연결하면 에이전트가 진짜 이슈를 만들고 되돌릴 수 없습니다 | `external_tool(writes=True)` 셋을 `EXTERNAL_WRITES_ENABLED` 로. **기본 꺼짐** — 켜는 곳은 운영 태스크 정의 하나 |
+| 🔴 **쿠키** | **포트는 쿠키를 가르지 않습니다.** `localhost:12101` 과 `:12201` 이 같은 호스트라 두 환경을 한 브라우저로 열면 뒤엣것이 앞엣것을 덮었습니다 | 로컬 주소는 이름을 환경마다 (`access_token_env-001`). 공인 주소는 서브도메인이 가르므로 운영과 같은 이름 + host-only (`lab` 의 `apply_origin`) |
 | ⚠️ **OTel 메트릭** | 무료 티어가 활성 시리즈 10k 이고 넘으면 **조용히 버려집니다**. `deployment.environment` 를 가르면 시리즈가 환경 수만큼 곱해집니다 | 메트릭은 아예 안 보냅니다. 로그·트레이스만 노브로 |
 
 ## 세 저장소에 필요한 수정
@@ -361,16 +355,21 @@ envs/env-00N/.env   환경별 포트·노브 (lab 이 만듭니다)
 sets/               저장해둔 노브 묶음
 fake-pyannote/      진짜가 못 주는 상황을 만드는 가짜 업체
 aws-init.sh         MiniStack 에 큐를 만듭니다 (DLQ · maxReceiveCount 3)
-patches/            저장소에 얹을 여섯. **아직 안 얹었습니다**
+fake-soniox/        같은 것, 실시간 전사
+patches/            저장소에 얹을 것의 장부 — 상태는 patches/README.md 가 정본
+qa/                 박스 안 Playwright 회귀 — qa/AGENTS.md
+qa-조사/             QA 에이전트를 붙일 수 있나 — 조사 일곱 편
+ui/                 관제 화면 소스 (맥에서 구워 platform/dist/ 로)
 창고/                지금 안 쓰는 것 — 조사 12편 · terraform · 디자인 원본 · 옛 관제 화면
 ```
 
 `창고/` 는 **지우지 않은 것들**입니다. 참고할 일이 있고 되살릴 수도 있지만,
 여기 있으면 「무엇이 도는 파일인가」가 안 보여서 뺐습니다. [창고/README.md](창고/README.md).
 
-## 나중에 — EC2
+## EC2 (박스)
 
-노트북에서 충분해지면 EC2 한 대로 옮깁니다. 스크립트는 **그대로** 돕니다.
+지금은 `t4g.large` 한 대(`i-025c1d73572dd98d1`, 루트 30 GiB, 롤 `heymoa-lab-role` — 2026-09-23 확인)
+에서 돕니다. 배스천과 따로입니다. 스크립트는 노트북과 **그대로** 같습니다.
 
 - `t4g.xlarge` (16 GiB / 4 vCPU) — web 을 켠 채로 네 벌. 끄면 large 로 충분합니다
 - 앞에 Caddy 하나 → `env-001.realillust.com` ([L-130](결정사항.md#l-130))

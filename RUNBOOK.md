@@ -28,16 +28,15 @@ cd heymoa-lab && ./lab up 1
 
 ```bash
 ./lab safety 1     # 안전장치 열하나가 닫혀 있나 — 돌고 있는 컨테이너에 직접 묻습니다
-./lab smoke 1      # 이 버전 조합이 맞물리나 — 회의 하나를 끝까지 돌립니다
+qa/seed.sh 1 && qa/run.sh 1 smoke   # 이 버전 조합이 맞물리나 — 회의 하나를 끝까지 (공개 주소 필요, qa/AGENTS.md)
 ```
 
 ⚠️ **여러 벌은 한 번에 하나씩 띄웁니다.** 서버 하나 기동이 정점에서 **3.5 코어**를 쓰는데
 박스는 2 vCPU 입니다(t4g 는 large 까지 전부 2). 같이 띄우면 서로 굶다가
 `start_period: 180s` 를 넘길 수 있습니다. **떠 있는 것은 괜찮습니다** — 유휴는 환경당 0.1 코어입니다.
 
-`smoke` 가 **빨간 것이 정상일 수 있습니다.** 지금은 그렇습니다 —
-server 가 부르는 `/internal/v1/meeting-analyses` 를 ai 가 안 엽니다([L-43](결정사항.md#l-43)).
-그건 랩의 고장이 아니라 **두 저장소 버전이 어긋났다는 보고**입니다.
+`qa/run.sh` 가 빨가면 `qa/runs/<ID>/report.md` 부터 봅니다. 랩의 고장인지
+**두 저장소 버전이 어긋났다는 보고**인지 거기서 갈립니다. (lab 의 옛 smoke 명령은 없어졌습니다.)
 
 특정 버전 조합을 보려면:
 
@@ -45,7 +44,8 @@ server 가 부르는 `/internal/v1/meeting-analyses` 를 ai 가 안 엽니다([L
 ./lab up 2 server=#210 ai=dev     # PR 번호 · 브랜치 · 40자 SHA · local(작업 트리)
 ```
 
-ref 를 주면 SHA 로 고정하고 ECR 이미지를 씁니다 — 빌드를 건너뜁니다.
+ref 를 주면 SHA 로 고정하고 ECR 이미지를 씁니다 — 고정 안 된 것만 굽습니다.
+**박스는 server·ai 저장소를 fetch 못 합니다** — 브랜치 이름은 멈추고, 40자 SHA 로 주면 됩니다.
 **「없는 SHA」 오류는 「그 커밋은 CI 가 안 통과했다」와 같은 말입니다** — 초록인 커밋만 굽습니다.
 
 ---
@@ -80,22 +80,19 @@ docker system df          # 지금 얼마나 쓰나
 docker builder prune -f   # 빌드 캐시만 비웁니다 (이미지는 남습니다)
 ```
 
-⚠️ **다음 둘은 돌고 있는 EC2 를 바꿉니다. 승인받고 치세요.** 재기동은 없습니다.
+박스는 배스천과 따로입니다: `i-025c1d73572dd98d1`, 롤 `heymoa-lab-role` (2026-09-23 확인).
+
+⚠️ **다음은 돌고 있는 EC2 를 바꿉니다. 승인받고 치세요.** 재기동은 없습니다.
+2026-09-23 에 본 값은 **hop 2** 였습니다 — 아직 안 한 것입니다.
 
 ```bash
 # ① 컨테이너를 IMDS 에서 끊는다 (hop 2 → 1)
 aws ec2 modify-instance-metadata-options --profile heymoa --region ap-northeast-2 \
-  --instance-id i-0bcdbac952b20e944 --http-put-response-hop-limit 1 --http-tokens required
-
-# ② 박스에 dev 시크릿만 읽는 권한 (prod 는 넣지 않습니다)
-aws iam put-role-policy --profile heymoa --role-name heymoa-bastion-ssm-role \
-  --policy-name heymoa-lab-dev-secrets --policy-document '{
-    "Version":"2012-10-17","Statement":[{"Effect":"Allow",
-      "Action":"secretsmanager:GetSecretValue",
-      "Resource":"arn:aws:secretsmanager:ap-northeast-2:110080810555:secret:heymoa/*/dev-*"}]}'
+  --instance-id i-025c1d73572dd98d1 --http-put-response-hop-limit 1 --http-tokens required
 ```
 
-`-*` 를 빼지 마세요 — Secrets Manager 가 이름 뒤에 6자리 무작위 suffix 를 붙입니다.
+② dev 시크릿 읽기는 **이미 있습니다** — `heymoa-lab-role` 의 `heymoa-lab-minimal` 이
+`secret:heymoa/*/dev*` 만 엽니다(2026-09-23 확인). prod 는 넣지 않습니다.
 
 ### B-2. 노브 다섯
 
@@ -104,7 +101,7 @@ export LAB_RESTART=unless-stopped      # 박스는 오래 떠 있습니다. 크�
 export LAB_COOKIE_DOMAIN=              # ← 비웁니다. 형제 서브도메인에 새는 것을 막습니다
 export LAB_COOKIE_SECURE=true          # https 로 열리니까
 export LAB_DOMAIN=realillust.com       # 앞단이 쓰는 이름. **환경 주소는 여기서 나옵니다**
-export LAB_INSTANCE_ID=i-0bcdbac952b20e944   # safety 가 IMDS hop 을 볼 수 있게
+export LAB_INSTANCE_ID=i-025c1d73572dd98d1   # safety 가 IMDS hop 을 볼 수 있게
 ```
 
 ⚠️ **`LAB_ORIGIN` 을 손으로 내보내지 마세요.** 예전 절차에 그렇게 적혀 있었는데,
@@ -118,7 +115,7 @@ export LAB_INSTANCE_ID=i-0bcdbac952b20e944   # safety 가 IMDS hop 을 볼 수 �
 
 ```bash
 ./lab safety 1     # IMDS hop 항목이 이제 skip 이 아니라 ✓ 여야 합니다
-./lab smoke 1
+qa/seed.sh 1 && qa/run.sh 1 smoke
 ```
 
 ### 잊기 쉬운 것 넷
@@ -180,8 +177,8 @@ Vercel preview 를 우리 도메인 아래로 끌어오는 건 **아직 안 했�
 
 ## D. 진짜 키를 넣는다
 
-**기본은 안 넣는 것입니다.** 전부 가짜로 돕니다. Google 로그인이나 진짜 Soniox 를
-볼 때만 넣습니다.
+**기본이 진짜 업체라(2026-09-17) 키가 있어야 돕니다.** 키 없이 볼 거면
+`./lab up N --fake pyannote,soniox,llm` 로 가짜를 지목합니다.
 
 ```bash
 ./secrets.sh          # Secrets Manager → secrets.env  (기본 heymoa/*/dev)
@@ -260,7 +257,7 @@ $EDITOR safety.sh
 |---|---|---|
 | 화자 분리가 영영 안 끝남 | `AUDIO_S3_BUCKET` 이 비어 있음 | `./lab doctor 1` |
 | 로그인이 안 됨 (오류도 없음) | `__Host-` 에 `Domain` 이 붙음 | `./lab safety 1` 의 쿠키 항목 |
-| 회의 요약이 안 나옴 | ai 가 그 경로를 안 엶 | `./lab smoke 1` |
+| 회의 요약이 안 나옴 | server↔ai 버전이 어긋남 | `qa/run.sh 1 smoke` 의 `report.md` |
 | 진짜 키를 넣었는데 가짜로 돔 | `secrets.env` 가 안 닿음 | `./lab safety 1` 의 ⑩ |
 | 다 healthy 인데 unhealthy 로 뜸 | actuator 8081 은 **dev·prod** | `./lab doctor 1` 의 상태 줄 |
 | 컨테이너가 자꾸 다시 뜸 | 크래시 루프 | `docker inspect -f '{{.RestartCount}}' <이름>` |
