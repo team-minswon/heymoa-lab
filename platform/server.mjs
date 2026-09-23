@@ -6,9 +6,9 @@
  * 이 상자에 이미 node 가 있어야 하는 이유(web)가 있고, 그 위에 npm 트리를 얹지 않습니다 —
  * 이 서비스가 하는 일의 전부는 `./lab` 을 대신 불러 주고 그 출력을 흘려보내는 것입니다.
  *
- * **상태를 따로 안 들고 있습니다.** 무엇이 떠 있나는 도커가 정본이고, 환경별 노브는
- * `envs/env-00N/.env` 가 정본입니다. 여기서 DB 를 두면 그 둘과 어긋날 자리만 생깁니다.
- * 남기는 것은 **누가 무엇을 했나** 하나뿐이고 그것만 JSONL 로 덧붙입니다.
+ * **무엇이 떠 있나는 도커가, 노브는 `envs/env-00N/.env` 가 정본입니다.** 이력(배포 · 데이터 세대 ·
+ * QA 실행)은 관제 DB(`platform/data/lab.db`)에 있고, 쓰는 것은 `lab`·`qa/run.sh` 가 부르는
+ * `platform/labdb.mjs` 하나입니다. 여기는 **읽기만** 합니다. 누가 무엇을 눌렀나는 `audit.jsonl`.
  *
  * 기본은 **루프백에만 붙습니다.** 이 화면은 환경을 띄우고 내리고 로그를 읽으므로 공개하면
  * 안 됩니다. SSM 포트 포워딩으로 봅니다 — 그러면 비밀번호를 만들 일도, 흘릴 일도 없습니다.
@@ -28,12 +28,14 @@ import { dirname, extname, join, resolve, sep, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { request as httpRequest } from "node:http";
+import { openDb } from "./labdb.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
 const LAB = join(ROOT, "lab");
 const ENVS = join(ROOT, "envs");
 const AUDIT = join(ROOT, "audit.jsonl");
+const db = openDb();
 
 const PORT = Number(process.env.LAB_PORT ?? 7070);
 const BIND = process.env.LAB_BIND ?? "127.0.0.1";
@@ -169,7 +171,8 @@ function runLab(args, meta = {}) {
   // QA 는 `lab` 이 아니라 `bash -c` 를 부릅니다(`meta.cmd`). 취소가 자식까지 죽이도록
   // 그때만 프로세스 그룹을 따로 세웁니다(`detached`) -- `kill(-pid)` 가 그 그룹을 칩니다.
   const child = spawn(meta.cmd ?? LAB, meta.cmdArgs ?? args,
-    { cwd: ROOT, env: { ...process.env, NO_COLOR: "1" }, detached: !!meta.detached });
+    // 실행자는 `lab`·`run.sh` 가 LAB_ACTOR 로 받아 배포·QA 기록에 남깁니다(없으면 $USER).
+    { cwd: ROOT, env: { ...process.env, NO_COLOR: "1", LAB_ACTOR: meta.actor ?? "local", ...meta.env }, detached: !!meta.detached });
   job.child = child;
   const push = (chunk, stream) => {
     for (const line of chunk.toString().split("\n")) {
@@ -483,9 +486,14 @@ async function snapshot() {
         }
       : null;
 
+    const dep = db.prepare(`SELECT d.id, d.action, d.status, d.actor, d.act_server, d.act_ai, d.act_web, d.note, d.started_at,
+        s.data_gen_id FROM slots s LEFT JOIN deployments d ON d.id = s.deployment_id WHERE s.slot = ?`).get(n);
     slots.push({
       slot: n,
       reach,
+      // 지금 도는 것의 배포(dep_…)와 데이터 세대. 이름(env-00N)은 같아도 이 둘이 바뀝니다.
+      deployment: dep?.id ? dep : null,
+      dataGen: dep?.data_gen_id ?? null,
       name: `env-${String(n).padStart(3, "0")}`,
       host: PUBLIC_SUFFIX ? `env-${String(n).padStart(3, "0")}.${PUBLIC_SUFFIX}` : null,
       ports: file?.ports ?? {},
@@ -513,116 +521,203 @@ async function snapshot() {
 }
 
 // ── QA ──────────────────────────────────────────────────────────────────────
-// 정본은 `qa/runs/<RUN ID>/` 입니다. 여기는 읽어서 보여 주고, 실행은 `qa/seed.sh`·`qa/run.sh` 를
-// 그대로 부릅니다 -- 시나리오도 판정도 `qa/` 가 압니다.
+// 실행 기록의 정본은 관제 DB(`platform/labdb.mjs`)입니다 — `qa/run.sh` 가 시작할 때 running 으로 넣고 끝에 채웁니다.
+// 파일(영상·보고서)은 여전히 `qa/runs/<RUN ID>/` 에 있고 여기는 읽어서 냅니다. 실행은 `qa/seed.sh`·`qa/run.sh` 를 그대로 부릅니다.
 // 🔴 **한 번에 하나.** 실행 하나가 진짜 업체를 약 7분 부르고 2코어를 다 씁니다.
-//    누가 무엇을 돌렸나는 `audit.jsonl` 의 `action: "qa"` 줄(`run` 에 RUN ID)이 정본입니다.
 const QA_DIR = join(ROOT, "qa");
 const RUNS = join(QA_DIR, "runs");
-const RUN_ID = /^\d{8}T\d{6}Z$/;
 let qaJob = null;
 
-/** 고를 수 있는 조합. `qa/run.sh --list` 가 있으면 그것이 정본(`이름 설명` 한 줄씩),
+/** 고를 수 있는 조합. `qa/run.sh --list` 가 있으면 그것이 정본(`이름 설명  [스펙…]` 한 줄씩),
  *  없으면 `qa/tests/*.spec.ts` 를 하나씩. **이 목록 밖의 값은 실행 인자로 못 나갑니다.** */
 async function qaCombos() {
   const listed = (await sh(join(QA_DIR, "run.sh"), ["--list"], { cwd: QA_DIR, timeout: 10_000 }))
     .split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"))
-    .map((l) => { const [name, ...rest] = l.split(/\s+/); return { name, desc: rest.join(" "), args: [name] }; })
+    .map((l) => {
+      const m = /^(\S+)\s+(.*?)\s+\[([^\]]*)\](.*)$/.exec(l);
+      const [name, desc, specs, rest] = m ? m.slice(1) : [l.split(/\s+/)[0], l.split(/\s+/).slice(1).join(" "), "", ""];
+      return { name, desc, specs: specs.split(/\s+/).filter(Boolean), needsSet: /--from (\S+)/.exec(rest)?.[1] ?? null, args: [name] };
+    })
     .filter((c) => /^[\w.\/-]{1,80}$/.test(c.name));
   if (listed.length) return { source: "list", combos: listed };
   const specs = await readdir(join(QA_DIR, "tests")).catch(() => []);
   const combos = specs.filter((f) => f.endsWith(".spec.ts")).sort()
-    .map((f) => ({ name: `tests/${f}`, desc: "", args: [`tests/${f}`] }));
-  const base = ["tests/flow.spec.ts", "tests/special.spec.ts"];
-  if (base.every((b) => combos.some((c) => c.name === b)))
-    combos.unshift({ name: "flow+special", desc: "README 의 기본 한 벌", args: base });
+    .map((f) => ({ name: `tests/${f}`, desc: "", specs: [`tests/${f}`], needsSet: null, args: [`tests/${f}`] }));
   return { source: "specs", combos };
 }
 
-/** 도는 QA 의 RUN ID. `run.sh` 가 시작 시각으로 이름을 짓고 끝에서야 말하므로,
- *  **띄우기 전에 없던 디렉터리**로 알아냅니다. 터미널에서 같은 때 돌리면 헷갈립니다. */
-async function qaRunId(job) {
-  if (job.runId) return job.runId;
-  const fresh = (await readdir(RUNS).catch(() => [])).filter((d) => RUN_ID.test(d) && !job.before.has(d)).sort();
-  job.runId = fresh.at(-1) ?? null;
-  return job.runId;
+// ── 조합 → 동선 → 단계 카탈로그 ─────────────────────────────────────────────
+// 스펙을 **정적으로** 읽습니다 — `test("…")`·`test.step("…")` 제목과 그 몸통의 판정 모양.
+// 코드가 바뀌면 다음 요청에 그대로 따라갑니다(캐시 없음, 파일이 작습니다).
+function strEnd(src, i) {
+  for (let j = i + 1; j < src.length; j++) {
+    if (src[j] === "\\") { j++; continue; }
+    if (src[j] === src[i]) return j;
+  }
+  return src.length;
 }
-
-async function auditAll() {
-  const parse = (raw) => raw.split("\n").filter(Boolean)
-    .map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
-  return parse(await readFile(AUDIT + ".1", "utf8").catch(() => ""))
-    .concat(parse(await readFile(AUDIT, "utf8").catch(() => "")));
+/** `from` 의 여는 괄호에 맞는 닫는 괄호. 문자열·템플릿·주석은 건너뜁니다.
+ *  ponytail: 정규식 리터럴 안의 따옴표·괄호는 모릅니다 — 스펙에 그런 정규식이 생기면 여기서 어긋납니다. */
+function closeOf(src, from) {
+  const open = src[from], close = { "{": "}", "(": ")" }[open];
+  let depth = 0;
+  for (let i = from; i < src.length; i++) {
+    const c = src[i];
+    if (c === '"' || c === "'" || c === "`") { i = strEnd(src, i); continue; }
+    if (c === "/" && src[i + 1] === "/") { i = src.indexOf("\n", i); if (i < 0) return src.length; continue; }
+    if (c === "/" && src[i + 1] === "*") { i = src.indexOf("*/", i) + 1; continue; }
+    if (c === open) depth++;
+    else if (c === close && --depth === 0) return i;
+  }
+  return src.length;
 }
-
-const summaries = new Map();   // 끝난 실행만. 끝난 것은 안 바뀝니다.
-async function runSummary(id) {
-  if (summaries.has(id)) return summaries.get(id);
-  const dir = join(RUNS, id);
-  const exitRaw = await readFile(join(dir, "exit"), "utf8").catch(() => null);
-  const exit = exitRaw === null || exitRaw.trim() === "" ? null : Number(exitRaw.trim());
-  const result = await readFile(join(dir, "result.json"), "utf8").then(JSON.parse).catch(() => null);
-  const argv = result?.config?.argv ?? [];
-  const st = result?.stats;
-  // 환경 번호는 결과 어디에도 없습니다. 브라우저가 연 주소(events.jsonl)에서 읽습니다.
-  const ev = await readFile(join(dir, "events.jsonl"), "utf8").then((s) => s.slice(0, 4000)).catch(() => "");
-  const slot = /env-0*(\d+)\./.exec(ev)?.[1];
-  const d = /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/.exec(id);
-  const out = {
-    id,
-    at: `${d[1]}-${d[2]}-${d[3]}T${d[4]}:${d[5]}:${d[6]}Z`,
-    exit,
-    slot: slot ? Number(slot) : null,
-    specs: argv.includes("test") ? argv.slice(argv.indexOf("test") + 1) : [],
-    passed: st?.expected ?? null, failed: st ? st.unexpected : null,
-    flaky: st?.flaky ?? null, skipped: st?.skipped ?? null,
-    ms: st?.duration ?? null,
-  };
-  if (exit !== null) summaries.set(id, out);
+const unquote = (s) => {
+  const t = s.trim();
+  if (!/^["'`]/.test(t)) return null;
+  return t.slice(1, strEnd(t, 0)).replace(/\$\{[^}]*\}/g, "…");
+};
+/** `expect.soft(값, "메시지")` 의 메시지들. 메시지가 없으면 값의 식을 냅니다. */
+function softChecks(body) {
+  const out = [];
+  for (const m of body.matchAll(/expect\.soft\(/g)) {
+    const open = m.index + m[0].length - 1, args = body.slice(open + 1, closeOf(body, open));
+    let depth = 0, cut = -1;
+    for (let i = 0; i < args.length && cut < 0; i++) {
+      const c = args[i];
+      if (c === '"' || c === "'" || c === "`") i = strEnd(args, i);
+      else if ("([{".includes(c)) depth++;
+      else if (")]}".includes(c)) depth--;
+      else if (c === "," && depth === 0) cut = i;
+    }
+    out.push((cut >= 0 && unquote(args.slice(cut + 1))) || args.slice(0, cut >= 0 ? cut : undefined).trim());
+  }
   return out;
 }
-
-async function qaContext() {
-  const byRun = new Map((await auditAll()).filter((r) => r.action === "qa" && r.run).map((r) => [r.run, r]));
-  return { byRun, live: qaJob && !qaJob.done ? await qaRunId(qaJob) : null };
-}
-
-async function qaRow(id, { byRun, live }) {
-  const s = await runSummary(id);
-  const a = byRun.get(id) ?? (id === live ? { actor: qaJob.actor, args: qaJob.args.slice(1) } : null);
+const TEST_RE = /(?<![.\w])test\(\s*(["'`])((?:\\.|(?!\1)[^\\])*)\1\s*,\s*async\s*\(\s*\{([^}]*)\}[^)]*\)\s*=>\s*\{/g;
+const STEP_RE = /(if\s*\([^)]*\)\s*)?await\s+test\.step\(\s*(["'`])((?:\\.|(?!\2)[^\\])*)\2\s*,\s*async\s*\(\s*\)\s*=>\s*\{/g;
+function parseSpec(src, spec) {
+  const tests = [];
+  for (const t of src.matchAll(TEST_RE)) {
+    const open = t.index + t[0].length - 1, end = closeOf(src, open), body = src.slice(open, end);
+    const accounts = t[3].split(",").map((x) => x.split(":")[0].trim()).filter((x) => /^[ab]$/.test(x)).map((x) => x.toUpperCase());
+    const steps = [];
+    for (const s of body.matchAll(STEP_RE)) {
+      const so = s.index + s[0].length - 1, sb = body.slice(so, closeOf(body, so));
+      const soft = softChecks(sb);
+      const hard = /\bexpect(\.poll)?\s*\(|throw new Error/.test(sb.replace(/expect\.soft\(/g, ""));
+      steps.push({ title: s[3], cond: !!s[1], kind: !hard && soft.length ? "record" : "gate", soft });
+    }
+    tests.push({ spec, title: t[2], accounts, steps });
+  }
   return {
-    ...s,
-    // 끝을 못 봤으면(exit 없음) 도는 중이거나 도중에 죽은 것입니다. 둘을 가릅니다.
-    state: s.exit !== null ? (s.exit === 0 ? "pass" : "fail") : id === live ? "running" : "cut",
-    actor: a?.actor ?? null, combo: a?.args?.[1] ?? null,
+    tests,
+    // 대표 노트(title 없는 note)를 만드는 스펙이면 run.sh 가 뒤에 전사 대조를, 노트가 있으면 DB 판정을 붙입니다.
+    db: /note\(\s*["']note["']/.test(src),
+    transcript: /note\(\s*["']note["']\s*,\s*\{\s*url/.test(src),
   };
 }
+
+async function transcriptRule() {
+  const src = await readFile(join(QA_DIR, "transcript_check.py"), "utf8").catch(() => "");
+  const v = (k) => Number(new RegExp(`^${k}\\s*=\\s*([\\d.]+)`, "m").exec(src)?.[1]);
+  const parts = [];
+  if (v("MIN_HEARD_SHARE")) parts.push(`들은 줄 ≥ ${Math.round(v("MIN_HEARD_SHARE") * 100)}%`);
+  if (v("MIN_MEAN")) parts.push(`평균 닮음 ≥ ${v("MIN_MEAN")}`);
+  if (v("MAX_MISASSIGNED_SHARE")) parts.push(`화자 틀린 줄 ≤ ${Math.round(v("MAX_MISASSIGNED_SHARE") * 100)}%`);
+  parts.push("두 목소리가 다른 화자");
+  return parts.join(" · ");
+}
+
+const median = (xs) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : null; };
+async function qaCatalog() {
+  const { source, combos } = await qaCombos();
+  const specCache = new Map();
+  const spec = async (p) => {
+    if (!specCache.has(p)) specCache.set(p, parseSpec(await readFile(join(QA_DIR, p), "utf8").catch(() => ""), p));
+    return specCache.get(p);
+  };
+  const rule = await transcriptRule();
+  const out = [];
+  for (const c of combos) {
+    const parsed = await Promise.all(c.specs.map(spec));
+    const post = [];
+    if (parsed.some((p) => p.db)) post.push({ name: "db", title: "DB 판정 — check.sh", kind: "record", detail: "노트마다 세션·전사·분석 상태를 report.md 에" });
+    if (parsed.some((p) => p.transcript)) post.push({ name: "transcript", title: "전사 대조 — 원고와 실시간 전사", kind: "gate", detail: rule });
+    const lastRow = db.prepare(`SELECT * FROM qa_runs WHERE combo = ? AND status IN ('pass','fail') ORDER BY started_at DESC LIMIT 1`).get(c.name);
+    const walls = db.prepare(`SELECT (julianday(ended_at) - julianday(started_at)) * 86400000 AS w FROM qa_runs
+        WHERE combo = ? AND status IN ('pass','fail') AND ended_at IS NOT NULL ORDER BY started_at DESC LIMIT 5`).all(c.name).map((r) => r.w);
+    out.push({
+      name: c.name, desc: c.desc, specs: c.specs, needsSet: c.needsSet,
+      tests: parsed.flatMap((p) => p.tests), post,
+      estimateMs: walls.length ? Math.round(median(walls)) : null, samples: walls.length,
+      last: lastRow ? {
+        id: lastRow.id, at: lastRow.started_at, status: lastRow.status,
+        wallMs: lastRow.ended_at ? Date.parse(lastRow.ended_at) - Date.parse(lastRow.started_at) : null,
+        steps: db.prepare("SELECT test, idx, title, status, ms FROM qa_steps WHERE run_id = ? ORDER BY test, idx").all(lastRow.id),
+        checks: db.prepare("SELECT name, verdict, summary FROM qa_checks WHERE run_id = ?").all(lastRow.id)
+          .map((k) => ({ ...k, summary: k.summary ? JSON.parse(k.summary) : null })),
+      } : null,
+    });
+  }
+  return { source, combos: out };
+}
+
+// ── 실행 목록 (DB) ───────────────────────────────────────────────────────────
+/** 그 pid 가 아직 run.sh 인가. 관제가 띄운 것(`bash -c … exec qa/run.sh`)도 터미널 것도 같은 모양입니다. */
+function alive(pid) {
+  if (!pid) return false;
+  if (!existsSync("/proc")) { try { process.kill(pid, 0); return true; } catch { return false; } }
+  try { return readFileSync(`/proc/${pid}/cmdline`, "utf8").includes("run.sh"); } catch { return false; }
+}
+/** running 으로 남았는데 프로세스가 없으면 끊긴 것입니다. 읽는 쪽에서만 가르고 DB 는 안 고칩니다. */
+const deadRuns = () => JSON.stringify(db.prepare("SELECT id, pid FROM qa_runs WHERE status = 'running'").all()
+  .filter((r) => !alive(r.pid)).map((r) => r.id));
+const RUN_SELECT = `
+  SELECT r.*, CASE WHEN r.status = 'running' AND r.id IN (SELECT value FROM json_each(:dead)) THEN 'cut' ELSE r.status END AS state,
+    d.act_server, d.act_ai, d.act_web, d.status AS dep_status,
+    (SELECT verdict FROM qa_checks c WHERE c.run_id = r.id AND c.name LIKE 'transcript%'
+      ORDER BY CASE verdict WHEN 'fail' THEN 0 WHEN 'pass' THEN 1 ELSE 2 END LIMIT 1) AS transcript
+  FROM qa_runs r LEFT JOIN deployments d ON d.id = r.deployment_id`;
+const toRun = (r) => ({
+  id: r.id, at: r.started_at, endedAt: r.ended_at, slot: r.slot, specs: JSON.parse(r.specs || "[]"),
+  combo: r.combo, actor: r.actor, source: r.source, state: r.state, exit: r.exit_code,
+  passed: r.passed, failed: r.failed, flaky: r.flaky, skipped: r.skipped, ms: r.ms,
+  wallMs: r.ended_at ? Date.parse(r.ended_at) - Date.parse(r.started_at) : null,
+  deploymentId: r.deployment_id, dataGenId: r.data_gen_id, depStatus: r.dep_status,
+  sha: { server: r.act_server, ai: r.act_ai, web: r.act_web }, transcript: r.transcript,
+});
 
 const QA_PAGE = 25, QA_PAGE_MAX = 100, QA_STATES = ["pass", "fail", "running", "cut"];
-/** 최신순 `page` 쪽(1부터). **범위 밖 page 는 마지막 쪽으로 맞춥니다** -- 응답의 `page` 가 실제 쪽입니다.
- *  거르면 `matched` 를 세려고 전부 요약합니다(끝난 요약은 캐시라 두 번째부터는 Map 조회).
- *  안 거르면 그 쪽만 요약합니다.
- *  `combo` 는 관제에서 돌린 것만 압니다 -- 터미널 실행은 조합으로 걸리지 않습니다. */
-async function qaPage({ page, limit, state, combo, actor }) {
-  const ids = (await readdir(RUNS).catch(() => [])).filter((d) => RUN_ID.test(d)).sort().reverse();
-  const ctx = await qaContext();
-  let rows = ids;
-  if (state || combo || actor) {
-    rows = [];
-    for (const id of ids) {
-      const r = await qaRow(id, ctx);
-      if ((!state || r.state === state) && (!combo || r.combo === combo) && (!actor || r.actor === actor)) rows.push(r);
-    }
-  }
-  const pages = Math.max(1, Math.ceil(rows.length / limit));
+/** 최신순 `page` 쪽(1부터). **범위 밖 page 는 마지막 쪽으로 맞춥니다** -- 응답의 `page` 가 실제 쪽입니다. */
+function qaPage({ page, limit, state, combo, actor }) {
+  const p = { dead: deadRuns(), state, combo, actor };
+  const where = "WHERE (:state = '' OR state = :state) AND (:combo = '' OR combo = :combo) AND (:actor = '' OR actor = :actor)";
+  const matched = db.prepare(`SELECT count(*) AS n FROM (${RUN_SELECT}) ${where}`).get(p).n;
+  const pages = Math.max(1, Math.ceil(matched / limit));
   page = Math.min(page, pages);
-  const runs = await Promise.all(rows.slice((page - 1) * limit, page * limit)
-    .map((r) => typeof r === "string" ? qaRow(r, ctx) : r));
+  const runs = db.prepare(`SELECT * FROM (${RUN_SELECT}) ${where} ORDER BY started_at DESC LIMIT :limit OFFSET :off`)
+    .all({ ...p, limit, off: (page - 1) * limit }).map(toRun);
   return {
-    runs, page, pages, matched: rows.length, total: ids.length,
-    actors: [...new Set([...ctx.byRun.values()].map((r) => r.actor).filter(Boolean))].sort(),
+    runs, page, pages, matched, total: db.prepare("SELECT count(*) AS n FROM qa_runs").get().n,
+    actors: db.prepare("SELECT DISTINCT actor FROM qa_runs WHERE actor IS NOT NULL ORDER BY actor").all().map((r) => r.actor),
   };
 }
+
+/** 지금 도는 QA. 터미널에서 돌린 것도 DB 에 running 으로 있으니 보입니다. 관제가 띄운 것만 jobId(취소·출력)가 있습니다. */
+function qaRunning() {
+  const uiJob = qaJob && !qaJob.done ? qaJob : null;
+  const live = db.prepare("SELECT * FROM qa_runs WHERE status = 'running' ORDER BY started_at DESC").all().filter((r) => alive(r.pid))[0];
+  if (live) {
+    const mine = uiJob && uiJob.child.pid === live.pid ? uiJob : null;
+    return { jobId: mine?.id ?? null, actor: live.actor, slot: live.slot, combo: live.combo ?? JSON.parse(live.specs).join(" "),
+      at: Date.parse(live.started_at), runId: live.id, source: live.source, deploymentId: live.deployment_id };
+  }
+  // seed 가 도는 동안은 아직 DB 에 없습니다.
+  return uiJob ? { jobId: uiJob.id, actor: uiJob.actor, slot: uiJob.slot, combo: uiJob.combo, at: uiJob.at,
+    runId: null, source: "ui", deploymentId: null } : null;
+}
+const qaRunId = (job) => job.runId ??= db.prepare("SELECT id FROM qa_runs WHERE pid = ? ORDER BY started_at DESC LIMIT 1")
+  .get(job.child.pid)?.id ?? null;
 
 /** `qa/runs/<id>/` 밑의 파일 목록. Playwright html 보고서(`html/`)는 뺍니다 -- 수백 개입니다. */
 async function runFiles(id) {
@@ -677,26 +772,29 @@ async function sendRunFile(req, res, id, rel) {
   createReadStream(file).pipe(res);
 }
 
+const parseJson = (v) => { try { return v ? JSON.parse(v) : null; } catch { return null; } };
+const depRow = (d) => d && ({ ...d, images: parseJson(d.images), config: parseJson(d.config) });
+
 /** `/api/qa*` 를 받습니다. 처리했으면 true, 아니면 undefined (아래 404 로 갑니다). */
 async function qaRoute(req, res, p, actor) {
   let m;
   if (p === "/api/qa" && req.method === "GET") {
-    const running = qaJob && !qaJob.done
-      ? { jobId: qaJob.id, actor: qaJob.actor, slot: qaJob.slot, combo: qaJob.combo, at: qaJob.at,
-          runId: await qaRunId(qaJob) }
-      : null;
     const q = new URL(req.url, "http://lab").searchParams;
     const state = q.get("state") || "", n = Number(q.get("limit") || QA_PAGE), page = Number(q.get("page") || 1);
     if (!Number.isInteger(page) || page < 1) return json(res, 400, { error: "page 는 1 이상 정수입니다" }), true;
     if (state && !QA_STATES.includes(state)) return json(res, 400, { error: `state 는 ${QA_STATES.join("·")} 중 하나입니다` }), true;
     if (!Number.isInteger(n) || n < 1) return json(res, 400, { error: "limit 은 1 이상 정수입니다" }), true;
     const limit = Math.min(n, QA_PAGE_MAX);
-    json(res, 200, { running, limit, ...await qaPage({ page, state, limit, combo: q.get("combo") || "", actor: q.get("actor") || "" }) });
+    json(res, 200, { running: qaRunning(), limit, ...qaPage({ page, state, limit, combo: q.get("combo") || "", actor: q.get("actor") || "" }) });
     return true;
   }
   if (p === "/api/qa/combos") {
     const { source, combos } = await qaCombos();
     json(res, 200, { source, combos: combos.map(({ name, desc }) => ({ name, desc })) });
+    return true;
+  }
+  if (p === "/api/qa/catalog") {
+    json(res, 200, await qaCatalog());
     return true;
   }
   if (p === "/api/qa/run" && req.method === "POST") {
@@ -707,24 +805,24 @@ async function qaRoute(req, res, p, actor) {
     const combo = (await qaCombos()).combos.find((c) => c.name === b.combo);
     if (!combo) return json(res, 400, { error: `모르는 조합입니다: ${String(b.combo).slice(0, 60)}` }), true;
     // 겹치면 **거절합니다.** 누가 돌리는지를 같이 말합니다 -- 기다릴지 물어볼지 사람이 정합니다.
-    if (qaJob && !qaJob.done)
-      return json(res, 409, { error: `QA 가 이미 돌고 있습니다 — ${qaJob.actor} · env-00${qaJob.slot} · ${qaJob.combo}`,
-        jobId: qaJob.id, actor: qaJob.actor }), true;
+    const running = qaRunning();
+    if (running)
+      return json(res, 409, { error: `QA 가 이미 돌고 있습니다 — ${running.actor} · env-00${running.slot} · ${running.combo}` +
+        (running.source === "cli" ? " (터미널)" : ""), jobId: running.jobId, actor: running.actor }), true;
     const holder = busySlot.get(slot);
     if (holder && !jobs.get(holder)?.done)
       return json(res, 409, { error: `env-00${slot} 에 아직 도는 작업이 있습니다`, jobId: holder }), true;
-    const before = new Set(await readdir(RUNS).catch(() => []));
     // 셸을 지나지만 **값은 인자로만** 갑니다(`$1`·`$@`). 조합은 위 목록에서 왔습니다.
     qaJob = runLab(["qa", slot, combo.name], {
-      actor, slot: Number(slot), combo: combo.name, before, detached: true, cmd: "bash",
+      actor, slot: Number(slot), combo: combo.name, detached: true, cmd: "bash", env: { QA_SOURCE: "ui" },
       cmdArgs: ["-c", 'qa/seed.sh "$1" && exec qa/run.sh "$@"', "qa", slot, ...combo.args],
-      onClose: async (job) => ({ run: await qaRunId(job), ...(job.cancelledBy ? { cancelledBy: job.cancelledBy } : {}) }),
+      onClose: async (job) => ({ run: qaRunId(job), ...(job.cancelledBy ? { cancelledBy: job.cancelledBy } : {}) }),
     });
     json(res, 202, { jobId: qaJob.id });
     return true;
   }
   if (p === "/api/qa/cancel" && req.method === "POST") {
-    if (!qaJob || qaJob.done) return json(res, 409, { error: "도는 QA 가 없습니다" }), true;
+    if (!qaJob || qaJob.done) return json(res, 409, { error: "관제가 띄운 QA 가 없습니다 (터미널 실행은 거기서 멈춥니다)" }), true;
     qaJob.cancelledBy = actor;
     // 그룹째 칩니다. `docker run` 은 받은 신호를 컨테이너 안 playwright 에 넘깁니다.
     try { process.kill(-qaJob.child.pid, "SIGTERM"); } catch { /* 이미 끝났으면 그만입니다 */ }
@@ -732,8 +830,15 @@ async function qaRoute(req, res, p, actor) {
     return true;
   }
   if ((m = /^\/api\/qa\/run\/(\d{8}T\d{6}Z)$/.exec(p))) {
-    if (!existsSync(join(RUNS, m[1]))) return json(res, 404, { error: "그 실행이 없습니다" }), true;
-    json(res, 200, { ...await qaRow(m[1], await qaContext()), files: await runFiles(m[1]) });
+    const r = db.prepare(`${RUN_SELECT} WHERE r.id = :id`).get({ dead: deadRuns(), id: m[1] });
+    if (!r) return json(res, 404, { error: "관제 DB 에 없는 실행입니다" }), true;
+    json(res, 200, {
+      ...toRun(r),
+      deployment: depRow(r.deployment_id ? db.prepare("SELECT * FROM deployments WHERE id = ?").get(r.deployment_id) : null),
+      checks: db.prepare("SELECT name, verdict, summary FROM qa_checks WHERE run_id = ?").all(m[1])
+        .map((k) => ({ ...k, summary: parseJson(k.summary) })),
+      files: await runFiles(m[1]),
+    });
     return true;
   }
   if ((m = /^\/api\/qa\/file\/(\d{8}T\d{6}Z)\/(.+)$/.exec(p))) {
@@ -743,6 +848,11 @@ async function qaRoute(req, res, p, actor) {
     return true;
   }
   return undefined;
+}
+
+/** 슬롯의 배포 이력(최신순). 설정 스냅샷의 비밀은 이미 해시입니다(labdb). */
+function deploys(slot, limit) {
+  return db.prepare("SELECT * FROM deployments WHERE slot = ? ORDER BY started_at DESC LIMIT ?").all(slot, limit).map(depRow);
 }
 
 // ── HTTP ────────────────────────────────────────────────────────────────────
@@ -828,6 +938,12 @@ const server = createServer(async (req, res) => {
     if (p === "/api/refs") return json(res, 200, await refs());
 
     if (p === "/api/host") return json(res, 200, await hostInfo());
+
+    if (p === "/api/deploys") {
+      const slot = url.searchParams.get("slot"), limit = Math.min(Number(url.searchParams.get("limit") || 30), 100);
+      if (!isSlot(slot) || !Number.isInteger(limit) || limit < 1) return json(res, 400, { error: "slot=1..9, limit=1..100" });
+      return json(res, 200, deploys(Number(slot), limit));
+    }
 
     if (p.startsWith("/api/qa") && await qaRoute(req, res, p, actor)) return;
 
