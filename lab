@@ -320,9 +320,11 @@ ecr_image() {   # $1 = 서비스, $2 = sha
 # web 은 이미지가 없습니다(운영 런타임이 Vercel). 그 ref 의 워크트리를 만들어 물립니다.
 web_worktree() {   # $1 = sha, $2 = 슬롯
   local wt="$HERE/../heymoa-web/.worktrees/lab-$(slot_name "$2")"
+  # 워크트리가 이미 있어도 요청 SHA 가 없으면 받아 옵니다 -- 만들 때만 fetch 해서 web dev 새 커밋으로 못 옮겼습니다.
+  git -C "$HERE/../heymoa-web" cat-file -e "$1^{commit}" 2>/dev/null \
+    || git -C "$HERE/../heymoa-web" fetch --quiet origin || true
   if [ ! -d "$wt" ]; then
     say "${c_dim}web 워크트리를 만듭니다: $wt${c_0}"
-    git -C "$HERE/../heymoa-web" fetch --quiet origin || true
     git -C "$HERE/../heymoa-web" worktree add --detach "$wt" "$1" >/dev/null \
       || die "web 워크트리를 못 만들었습니다 ($1)."
   elif [ "$(git -C "$wt" rev-parse HEAD 2>/dev/null)" != "$1" ]; then
