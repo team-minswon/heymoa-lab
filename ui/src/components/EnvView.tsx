@@ -1,5 +1,5 @@
 import * as React from "react";
-import { ExternalLink, MoreHorizontal, RotateCw, ShieldCheck, Stethoscope, Trash2 } from "lucide-react";
+import { MoreHorizontal } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
@@ -57,7 +57,7 @@ function Custom({ svc, kv }: { svc: string; kv: Record<string, string> }) {
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={`${svc} 에 준 환경변수 ${keys.length}개 보기`}
-        className="num cursor-pointer text-[11.5px] text-[color:var(--lab-accent)] hover:underline">
+        className="num cursor-pointer text-[11.5px] text-dim underline decoration-line underline-offset-2 hover:text-ink">
         env {keys.length}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-[340px] p-3">
@@ -108,17 +108,17 @@ export function EnvView({
         </span>
         {env.host && (
           <a href={`https://${env.host}`} target="_blank" rel="noreferrer"
-            className="num inline-flex min-w-0 items-center gap-1 truncate text-[12.5px] text-[color:var(--lab-accent)] hover:underline">
-            {env.host}<ExternalLink className="size-3 shrink-0" />
+            className="num inline-flex min-w-0 items-center gap-1 truncate text-[12.5px] text-body hover:text-ink hover:underline">
+            {env.host}
           </a>
         )}
 
         <span className="flex-1" />
         <Button size="sm" variant="ghost" onClick={() => onAct("doctor")} loading={working} aria-label="진단">
-          <Stethoscope /><span className="hidden sm:inline">진단</span>
+          진단
         </Button>
         <Button size="sm" variant="ghost" onClick={() => onAct("safety")} aria-label="안전 검사">
-          <ShieldCheck /><span className="hidden sm:inline">안전 검사</span>
+          안전 검사
         </Button>
         <DropdownMenu>
           <DropdownMenuTrigger aria-label="더 많은 작업"
@@ -126,11 +126,11 @@ export function EnvView({
             <MoreHorizontal className="size-4" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-48">
-            <DropdownMenuItem onClick={() => onAct("restart")}><RotateCw /> 다시 시작</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onAct("restart")}>다시 시작</DropdownMenuItem>
             <DropdownMenuItem onClick={() => onAct("ports")}>포트 보기</DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" onClick={() => onAct("down")}>
-              <Trash2 /> 내리기 · 데이터 삭제
+              내리기 · 데이터 삭제
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -146,8 +146,8 @@ export function EnvView({
               <span className="tag">{svc}</span>
               <span className="num text-[12.5px]">
                 {c.local ? <span className="text-warn">로컬</span> : (<>
-                  <span className="text-ink">{c.ref ?? "ECR"}</span>
-                  {c.sha && <span className="ml-1.5 text-faint">{c.sha}</span>}
+                  {c.ref && <span className="mr-1.5 text-ink">{c.ref}</span>}
+                  <span className="text-body">{c.sha ?? "—"}</span>
                 </>)}
               </span>
               {kv && Object.keys(kv).length > 0 && <Custom svc={svc} kv={kv} />}
@@ -214,7 +214,7 @@ export function EnvView({
           <button onClick={() => onPick("")}
             className={cn("relative flex h-9 shrink-0 items-center border-b border-line-soft px-4 text-left text-[13px] transition-colors",
               pick === "" ? "bg-secondary text-ink" : "text-dim hover:bg-secondary/55")}>
-            {pick === "" && <span className="absolute top-0 bottom-0 left-0 w-[2px]" style={{ background: "var(--lab-accent)" }} />}
+            {pick === "" && <span className="absolute top-0 bottom-0 left-0 w-[2px]" style={{ background: "var(--lab-ink)" }} />}
             전체
           </button>
           {env.services.map((s) => {
@@ -227,7 +227,7 @@ export function EnvView({
                   on ? "bg-secondary" : "hover:bg-secondary/45")}>
                 {/* 고른 줄만 강조색 막대. 색 규칙 그대로 -- 강조색은 「고른 것」 전용입니다. */}
                 {on && <span className="absolute top-0 bottom-0 left-0 w-[2px]"
-                  style={{ background: "var(--lab-accent)" }} />}
+                  style={{ background: "var(--lab-ink)" }} />}
                 <Dot tone={w.tone} pulse={w.tone === "warn"} />
                 {/* 🔴 **이름이 곧 색입니다.** 로그의 `fake-soniox-1 |` 앞머리와 같은 색이라
                     한 번 익히면 로그만 보고 누구 말인지 압니다. 점(상태)과는 자리가
@@ -283,7 +283,7 @@ function DeployTimeline({ slot, current, onIdent }: { slot: number; current: str
                 <div className="num flex items-baseline gap-1.5 text-[12px]">
                   <Id id={d.id} className={d.ended_at ? "text-dim" : "text-ink"} onOpen={onIdent ? () => onIdent(d.id) : undefined} />
                   <span className="text-faint">{d.action}</span>
-                  {!d.ended_at && <span className="text-[11px] text-[color:var(--lab-accent)]">지금</span>}
+                  {!d.ended_at && <span className="whitespace-nowrap text-[11px] font-medium text-ink">지금</span>}
                   {d.status === "failed" && <span className="text-[11px] text-bad">실패</span>}
                   <span className="ml-auto text-[11px] text-faint">{when(d.started_at)}</span>
                 </div>

@@ -1,5 +1,4 @@
 import * as React from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Id } from "@/components/Id";
 import { identColor } from "@/lib/palette";
@@ -91,13 +90,13 @@ export function Activity({ rows, err }: { rows: AuditRow[]; err?: string }) {
       {pages > 1 && (
         <div className="flex items-center gap-3">
           <Button size="sm" variant="ghost" disabled={p === 0} onClick={() => setPage(p - 1)}>
-            <ChevronLeft /> 이전
+            이전
           </Button>
           <span className="num text-[12.5px] text-dim">
             {p * PER + 1}–{Math.min(list.length, (p + 1) * PER)} <span className="text-faint">/ {list.length}</span>
           </span>
           <Button size="sm" variant="ghost" disabled={p >= pages - 1} onClick={() => setPage(p + 1)}>
-            다음 <ChevronRight />
+            다음
           </Button>
         </div>
       )}

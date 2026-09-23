@@ -71,7 +71,16 @@ export type QaRun = {
   note: string | null; prunedAt: string | null;
 };
 export type QaCheck = { name: string; verdict: string; summary: Record<string, any> | null };
-export type QaRunDetail = QaRun & { files: QaFile[]; checks: QaCheck[]; deployment: Deployment | null; s3: string };
+export type QaStep = { test: string; idx: number; title: string; status: string; ms: number | null; error: string | null };
+export type QaBaseline = { id: string; at: string; deploymentId: string | null; wallMs: number | null; sha: Sha3; steps: QaStep[] };
+export type QaRunDetail = QaRun & {
+  files: QaFile[]; checks: QaCheck[]; deployment: Deployment | null; s3: string;
+  /** idx -1 은 테스트 자체의 결과입니다. */
+  steps: QaStep[];
+  /** 같은 조합에서 이 실행 전의 마지막 통과. */
+  baseline: QaBaseline | null;
+};
+export type QaHistory = { id: string; state: "pass" | "fail"; flaky: number; wallMs: number | null };
 export type QaRunning = {
   /** q_… (seed 중) 또는 RUN ID. */
   id: string;
@@ -104,6 +113,8 @@ export type FlowTest = { spec: string; title: string; accounts: string[]; steps:
 export type PostCheck = { name: "db" | "transcript"; title: string; kind: "gate" | "record"; detail: string };
 export type ComboEntry = {
   name: string; desc: string; specs: string[]; needsSet: string | null;
+  /** 끝난 실행 최근 12건(최신 먼저). */
+  history: QaHistory[];
   tests: FlowTest[]; post: PostCheck[];
   /** 최근 끝난 실행(최대 5)의 시작~끝 중앙값. */
   estimateMs: number | null; samples: number;

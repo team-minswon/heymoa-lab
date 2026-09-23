@@ -6,7 +6,7 @@ import { Activity } from "@/components/Activity";
 import { IdentView, QaRunView, QaView } from "@/components/Qa";
 import { Confirm, type AskSpec } from "@/components/Confirm";
 import { splitLine, type Line } from "@/components/LogPane";
-import { getAudit, getHost, getQa, getState, isFail, post, type ComboEntry, type Qa } from "@/lib/api";
+import { getAudit, getHost, getQa, getQaCatalog, getState, isFail, post, type ComboEntry, type Qa } from "@/lib/api";
 import { FlowDiagram, Shas, fmtDur, when } from "@/components/Flow";
 import { Id } from "@/components/Id";
 import { type AuditRow, type State } from "@/lib/lab";
@@ -155,7 +155,7 @@ export default function App() {
     if (a === "ports") {
       return say(`${env.name} 주소`, (
         <div className="num flex flex-col gap-1 text-[13px]">
-          {env.host && <div>바깥 <span className="text-[color:var(--lab-accent)]">https://{env.host}</span></div>}
+          {env.host && <div>바깥 <span className="text-ink">https://{env.host}</span></div>}
           {Object.entries(env.ports).map(([k, v]) => (
             <div key={k}><span className="text-faint">{k}</span> localhost:{v}</div>
           ))}
@@ -166,8 +166,7 @@ export default function App() {
       // 되돌릴 수 없습니다. **무엇을 잃는지**를 적습니다 — "정말?" 만 물으면 아무도 안 읽습니다.
       const go = await confirm<boolean>({
         title: `${env.name} 내리기`,
-        body: (<>postgres 볼륨 · 녹음 임시 파일 · 큐 메시지 · 노브 설정이 지워집니다.
-          <b className="font-semibold text-ink"> 되돌릴 수 없습니다.</b></>),
+        body: (<>삭제: postgres 볼륨 · 녹음 임시 파일 · 큐 메시지 · 노브 설정 · <b className="font-semibold text-ink">복구 불가</b></>),
         choices: [
           { label: "그만두기", value: false, variant: "outline" },
           { label: "내리기", value: true, variant: "destructive" },
@@ -232,7 +231,7 @@ export default function App() {
   async function cancelQa(id: string, queued: boolean) {
     const go = queued || await confirm<boolean>({
       title: "QA 취소",
-      body: <>도는 실행을 멈춥니다. <b className="text-ink">끊김</b>으로 남습니다.</>,
+      body: <>기록: <b className="text-ink">끊김</b></>,
       choices: [
         { label: "계속 돌리기", value: false, variant: "default" },
         { label: "취소", value: true, variant: "destructive" },
@@ -272,7 +271,13 @@ export default function App() {
             onRun={runQa} onCancel={cancelQa} onOpen={(id) => setView({ kind: "qa-run", id })} />
         ) : view?.kind === "qa-run" ? (
           <QaRunView key={view.id} id={view.id} onBack={() => setView({ kind: "qa" })}
-            onIdent={openIdent} />
+            onIdent={openIdent} onOpen={(id) => setView({ kind: "qa-run", id })}
+            onRerun={async (slot, combo) => {
+              const entry = (await getQaCatalog())?.combos.find((c) => c.name === combo);
+              if (!entry) return say("조합 없음", combo);
+              if (!state.slots.some((e) => e.slot === slot)) return say("환경 없음", `env-00${slot}`);
+              runQa(slot, entry);
+            }} />
         ) : view?.kind === "ident" ? (
           <IdentView key={view.id} id={view.id} onBack={() => setView(back.current)}
             onOpen={(id) => setView({ kind: "qa-run", id })} onIdent={openIdent} />

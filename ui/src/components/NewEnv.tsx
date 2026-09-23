@@ -1,5 +1,5 @@
 import * as React from "react";
-import { CircleCheck, Hammer, CircleAlert, Plus, X } from "lucide-react";
+import { X } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { getRefs, type Branch, type Refs } from "@/lib/api";
@@ -58,7 +58,7 @@ function Pair({ fake, onReal, onFake }: { fake: boolean; onReal: () => void; onF
         className={cn(base, !fake ? "bg-raise text-ink" : "bg-sunk text-faint hover:text-dim")}>진짜</button>
       <button type="button" onClick={onFake}
         className={cn(base, "border-l border-line",
-          fake ? "bg-[color:var(--lab-accent)]/15 text-[color:var(--lab-accent)]" : "bg-sunk text-faint hover:text-dim")}>
+          fake ? "bg-raise text-ink" : "bg-sunk text-faint hover:text-dim")}>
         가짜
       </button>
     </span>
@@ -157,9 +157,9 @@ export function NewEnv({ slot, plan, domain, host, busy, blocked, onUp }: {
                     </Select>
                     <span className="flex items-center gap-1.5 text-[12px] text-faint">
                       {svc !== "web" && plan.refs[svc] !== "local" && (
-                        cur?.ecr === true ? <><CircleCheck className="size-3 text-ok" />바로 기동</>
-                        : cur?.ecr === false ? <><Hammer className="size-3 text-warn" />빌드 필요</>
-                        : <><CircleAlert className="size-3 text-warn" />ECR 확인 못 함</>
+                        cur?.ecr === true ? <span className="text-ok">ECR</span>
+                        : cur?.ecr === false ? <span className="text-warn">빌드</span>
+                        : <span className="text-warn">ECR 미확인</span>
                       )}
                       {(svc === "web" || plan.refs[svc] === "local") && NOTE[svc]}
                     </span>
@@ -223,7 +223,7 @@ export function NewEnv({ slot, plan, domain, host, busy, blocked, onUp }: {
                 placeholder="PT5S" className={FIELD + " w-[128px]"} />
               <Button size="sm" variant="secondary" disabled={!k.trim() || !v.trim()}
                 onClick={() => touch(() => { plan.env[envSvc][k.trim()] = v; setK(""); setV(""); })}>
-                <Plus className="size-3.5" /> 추가
+                추가
               </Button>
             </div>
           </div>
@@ -245,8 +245,8 @@ export function NewEnv({ slot, plan, domain, host, busy, blocked, onUp }: {
             plan.fake.length === 0
               ? <span className="text-ink">진짜</span>
               : realOnes.length === 0
-                ? <span className="text-[color:var(--lab-accent)]">가짜</span>
-                : <span className="text-[color:var(--lab-accent)]">
+                ? <span className="text-warn">가짜</span>
+                : <span className="text-warn">
                     가짜 {VENDORS.filter((x) => plan.fake.includes(x.id)).map((x) => x.일).join(" · ")}
                   </span>} />
           {envRows.length > 0 && <Row 이름="환경변수" 값={<span className="num text-dim">{envRows.length}</span>} />}

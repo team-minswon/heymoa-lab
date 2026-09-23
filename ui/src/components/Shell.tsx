@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Plus, History, BookOpen, RefreshCw, FlaskConical, ClipboardCheck } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { Separator } from "@/components/ui/separator";
 import { Dot, fmtSize } from "@/components/Meter";
 import { slotColor } from "@/lib/palette";
@@ -26,7 +26,7 @@ function NavItem({
         active ? "bg-secondary text-ink" : "text-dim hover:bg-secondary/50 hover:text-body")}>
       {active && (
         <span className="absolute top-1.5 bottom-1.5 left-0 w-[2px] rounded-full"
-          style={{ background: mark ?? "var(--lab-accent)" }} />
+          style={{ background: mark ?? "var(--lab-ink)" }} />
       )}
       {icon && <span className="grid size-4 shrink-0 place-items-center [&_svg]:size-4">{icon}</span>}
       <span className="min-w-0 truncate md:flex-1">{label}</span>
@@ -74,8 +74,7 @@ export function Shell({
         <nav className="thin-scroll flex min-w-0 items-center gap-1 overflow-x-auto border-b border-line bg-panel px-2 py-1.5
                         md:min-h-0 md:flex-col md:items-stretch md:overflow-x-visible md:overflow-y-auto md:border-r md:border-b-0 md:px-2.5 md:py-3">
           <div className="flex shrink-0 items-center gap-2 px-1.5 md:mb-3">
-            <FlaskConical className="size-4" style={{ color: "var(--lab-accent)" }} />
-            <span className="hidden text-[14px] font-semibold text-ink md:inline">HeyMoa <span className="num text-[11.5px] tracking-[.14em]" style={{ color: "var(--lab-accent)" }}>LAB</span></span>
+                        <span className="hidden text-[14px] font-semibold text-ink md:inline">HeyMoa <span className="num text-[11.5px] font-medium text-dim">lab</span></span>
           </div>
 
           <div className="tag hidden px-3 pb-1 md:block">환경</div>
@@ -90,21 +89,20 @@ export function Shell({
                 right={<span className="num hidden text-[11.5px] text-faint md:inline">{e.running}/{e.total}</span>} />
             );
           })}
-          <NavItem icon={<Plus />} label="새 환경" active={view.kind === "new"} onClick={onNew} />
+          <NavItem label="새 환경" active={view.kind === "new"} onClick={onNew} />
 
           <Separator className="my-2.5 hidden bg-line-soft md:block" />
 
-          <NavItem icon={<ClipboardCheck />} label="QA" active={view.kind === "qa" || view.kind === "qa-run" || view.kind === "ident"}
+          <NavItem label="QA" active={view.kind === "qa" || view.kind === "qa-run" || view.kind === "ident"}
             onClick={() => onView({ kind: "qa" })}
             right={qaRunning || qaQueued ? (
               <span className="num inline-flex items-center gap-1.5 text-[11px] text-faint">
                 {!!qaRunning && <Dot tone="warn" pulse />}{qaRunning || ""}{qaQueued ? `+${qaQueued}` : ""}
               </span>) : undefined} />
-          <NavItem icon={<History />} label="활동" active={view.kind === "activity"}
+          <NavItem label="활동" active={view.kind === "activity"}
             onClick={() => onView({ kind: "activity" })} />
           <a href="/docs" className="flex shrink-0 items-center gap-2.5 rounded-control py-2 pr-2.5 pl-3
                                      text-[13.5px] text-dim transition-colors hover:bg-secondary/50 hover:text-body md:w-full">
-            <span className="grid size-4 shrink-0 place-items-center"><BookOpen className="size-4" /></span>
             문서
           </a>
         </nav>

@@ -34,7 +34,7 @@ export function Id({ id, className, onOpen }: { id: string | null | undefined; c
       </button>
       {onOpen && (
         <button type="button" onClick={(e) => { e.stopPropagation(); onOpen(); }} aria-label={`${id} 열기`}
-          className="cursor-pointer self-center text-[color:var(--lab-accent)]"><ArrowUpRight className="size-3" /></button>
+          className="cursor-pointer self-center text-dim hover:text-ink"><ArrowUpRight className="size-3" /></button>
       )}
     </span>
   );

@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Pause, Play, Search, X } from "lucide-react";
+import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { identColor } from "@/lib/palette";
 import { cn } from "@/lib/utils";
@@ -47,15 +47,14 @@ export function LogPane({ title, lines, live }: { title: string; lines: Line[]; 
 
         <label className="flex h-7 shrink-0 items-center gap-1.5 rounded-control border border-input
                           bg-transparent px-2.5 focus-within:border-[color:var(--lab-accent)]">
-          <Search className="size-3.5 shrink-0 text-faint" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="찾기"
+                    <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="찾기"
             className="w-20 bg-transparent sm:w-28 text-[12.5px] text-ink outline-none placeholder:text-faint" />
           {q && <button onClick={() => setQ("")} className="cursor-pointer text-faint hover:text-ink">
             <X className="size-3.5" /></button>}
         </label>
 
         <Button size="sm" variant="ghost" onClick={() => { setFollow((f) => !f); stick.current = true; }}>
-          {follow ? <><Pause /> 멈춤</> : <><Play /> 따라가기</>}
+          {follow ? "멈춤" : "따라가기"}
         </Button>
       </header>
 

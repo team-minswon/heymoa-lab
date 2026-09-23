@@ -9,7 +9,7 @@
    색은 셋뿐입니다.
 
      신호색  --ok --warn --bad --idle   오직 상태. 점과 배지에만.
-     강조색  --accent                   오직 누를 수 있는 것과 고른 것.
+     강조색  --accent                   오직 키보드 포커스 링. 고른 것은 밝기·면으로.
      정체색  lib/palette.ts             오직 「무엇인지」. 이름으로 고정.
 
    그 밖은 전부 무채색입니다. 🔴 **장식으로 쓰는 색이 하나라도 있으면 나머지가
@@ -31,7 +31,7 @@
   --lab-ink:#eceff4;
   --lab-body:#b6bec9;
   --lab-muted:#8e96a1;
-  --lab-faint:#636b76;
+  --lab-faint:#7b8390;
 
   /* 신호색 — 선명합니다. 정체색보다 채도가 높아야 둘이 안 섞입니다. */
   --lab-ok:#3fcf8e;
@@ -123,15 +123,14 @@
 html, body, #root { height:100% }
 body {
   margin:0; background:var(--lab-ground); color:var(--lab-ink);
-  font-family:var(--font-sans); font-size:14px; line-height:1.5;
+  font-family:var(--font-sans); font-size:14px; line-height:1.5; font-variant-numeric:tabular-nums;
   -webkit-font-smoothing:antialiased;
 }
 * { box-sizing:border-box }
 a { color:inherit }
 
 @utility tag {
-  font-size:11px; letter-spacing:.07em; text-transform:uppercase;
-  color:var(--lab-faint); font-weight:600; font-family:var(--font-sans);
+  font-size:11.5px; color:var(--lab-muted); font-weight:500; font-family:var(--font-sans);
 }
 @utility num { font-family:var(--font-mono); font-variant-numeric:tabular-nums }
 @utility thin-scroll {

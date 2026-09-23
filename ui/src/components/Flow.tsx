@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Check, Minus, X } from "lucide-react";
-import type { ComboEntry, FlowTest, Sha3 } from "@/lib/api";
+import type { ComboEntry, FlowTest, QaHistory, Sha3 } from "@/lib/api";
 import { identColor } from "@/lib/palette";
 import { cn } from "@/lib/utils";
 
@@ -24,6 +24,34 @@ export function Shas({ sha, className }: { sha: Sha3; className?: string }) {
           <span className="text-faint">{k[0]}</span> <span className={sha[k] ? "text-dim" : "text-faint"}>{sha7(sha[k]) ?? "—"}</span>
         </span>
       ))}
+    </span>
+  );
+}
+
+/** 끝난 실행 최근 N건 — 왼쪽이 오래된 것. 결과가 두 번 이상 뒤집히면 「흔들림」. */
+export function History({ items, current, onOpen, className }: {
+  items: QaHistory[]; current?: string; onOpen?: (id: string) => void; className?: string;
+}) {
+  if (!items.length) return null;
+  const seq = [...items].reverse();
+  const pass = seq.filter((r) => r.state === "pass").length;
+  const flips = seq.slice(1).filter((r, i) => r.state !== seq[i].state).length;
+  const walls = seq.map((r) => r.wallMs).filter((w): w is number => w != null).sort((a, b) => a - b);
+  const med = walls.length ? walls[Math.floor(walls.length / 2)] : null;
+  return (
+    <span className={cn("num inline-flex items-center gap-2 text-[11.5px] text-dim", className)}>
+      <span className="inline-flex items-center gap-[2px]" aria-label={`최근 ${seq.length}건 중 통과 ${pass}`}>
+        {seq.map((r) => {
+          const cls = cn("block h-2.5 w-1.5 rounded-[1px]", r.state === "pass" ? (r.flaky ? "bg-[color:var(--lab-warn)]" : "bg-[color:var(--lab-ok)]") : "bg-[color:var(--lab-bad)]",
+            r.id === current && "outline outline-1 outline-offset-1 outline-ink");
+          return onOpen
+            ? <button key={r.id} type="button" title={`${r.id} ${r.state}${r.flaky ? ` · 재시도 ${r.flaky}` : ""}`} onClick={(e) => { e.stopPropagation(); onOpen(r.id); }} className={cn(cls, "cursor-pointer")} />
+            : <span key={r.id} title={`${r.id} ${r.state}`} className={cls} />;
+        })}
+      </span>
+      <span>{pass}/{seq.length}</span>
+      {med != null && <span>{fmtDur(med)}</span>}
+      {flips >= 2 && <span className="text-warn">흔들림</span>}
     </span>
   );
 }
@@ -180,16 +208,16 @@ export function ComboCards({ combos, value, onChange, onPreview }: {
           <label key={c.name} onMouseEnter={() => onPreview(c.name)}
             className={cn("flex cursor-pointer flex-col gap-0.5 rounded-[6px] border px-2.5 py-1.5 transition-colors",
               "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[color:var(--lab-accent)]",
-              on ? "border-[color:var(--lab-accent)] bg-secondary" : "border-line hover:bg-secondary/50")}>
+              on ? "border-body bg-secondary" : "border-line hover:bg-secondary/50")}>
             <input type="radio" name="qa-combo" value={c.name} checked={on} className="sr-only"
               onChange={() => onChange(c.name)} onFocus={() => onPreview(c.name)} onBlur={() => onPreview(null)} />
             <span className="flex items-baseline gap-2">
               <span className={cn("num text-[13.5px] font-semibold", on ? "text-ink" : "text-body")}>{c.name}</span>
-              {c.last && <span className="ml-auto"><Mark status={c.last.status} /></span>}
             </span>
-            <span className="num text-[11.5px] text-faint">
+            <span className="num text-[11.5px] text-dim">
               동선 {c.tests.length} · 단계 {steps}{two ? " · A·B" : ""}
             </span>
+            <History items={c.history} />
             {c.needsSet && <span className="num text-[11.5px] text-warn">세트 {c.needsSet}</span>}
           </label>
         );
