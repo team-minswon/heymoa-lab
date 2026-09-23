@@ -25,9 +25,27 @@ qa/run.sh 1 smoke            # 조합: qa/run.sh --list
 
 결과 위치와 해석 순서는 [qa/AGENTS.md](qa/AGENTS.md).
 
+## 식별자 — 무엇 위에서 돌았나
+
+`env-001` 은 **슬롯 이름일 뿐**입니다. 같은 이름 아래 SHA·설정·DB 가 바뀝니다. 그래서 넷을 따로 셉니다.
+
+| 이름 | 모양 | 언제 바뀌나 |
+|---|---|---|
+| 슬롯 | `env-00N` | 안 바뀝니다 (포트·주소의 자리) |
+| 배포 | `dep_<ULID>` | `lab up`·`lab restart` 한 번마다. 요청 SHA 와 **컨테이너에서 읽은** SHA(이미지 태그·digest, web 은 마운트한 소스의 HEAD), 설정 스냅샷(`.env` 전체 — 이름에 KEY·SECRET·TOKEN·PASSWORD 가 든 값은 sha256 앞 12자), 실행자, 시각 |
+| 데이터 세대 | `data_<ULID>` | postgres 볼륨이 새로 생길 때(볼륨 CreatedAt 으로 가름)와 `lab reset`. SHA 만 바꿔 다시 올리면 배포는 새것, 데이터 세대는 그대로 |
+| 실행 | `qa/runs/<RUN ID>` | `qa/run.sh` 한 번. 시작할 때의 배포·데이터 세대에 묶입니다 |
+
+- **정본**: 관제 DB `platform/data/lab.db`(SQLite, git 밖). 쓰는 길은 `platform/labdb.mjs` 하나 — `lab`·`qa/run.sh` 가 부릅니다. 관제는 읽기만.
+- **보기**: `./lab deploys [N]` · `./lab db runs` · `./lab db show <dep_…|data_…|RUN ID>` · `node platform/labdb.mjs help`
+- 🔴 **요청≠실제면 실패입니다.** `up`·`restart` 가 끝에 컨테이너를 읽어 요청 SHA 와 견주고, 다르면 배포를 `failed` 로 남기고 **비0 으로 끝납니다.** `lab` 이 도중에 죽어도(`die`) 그 배포는 `failed` 로 남습니다.
+- 🔴 **실패 배포 위에서는 QA 가 안 돕니다** — `run.sh` 가 멈춥니다(`QA_ALLOW_FAILED_DEPLOY=1` 로 넘김). 관제 「실행」도 막힙니다.
+- web 은 소스 HEAD 가 **컨테이너 기동 뒤에** 바뀌었으면 옛 빌드로 봅니다(실제 SHA 없음). `up`·`restart` 는 그때 web 만 다시 만듭니다.
+- `lab` 을 안 지나고 바뀐 것은 QA 시작 때 읽어서 `observe` 배포로 남깁니다. `set`·`unset` 은 파일만 바꾸므로 배포가 아닙니다 — `restart` 가 새 배포입니다.
+
 ## 관제 화면
 
-`https://lab.realillust.com` (Cloudflare Access 뒤). 환경 띄우기·로그·셸, 그리고 **QA 탭** — 조합을 골라 실행·취소하고 지난 실행의 보고서·캡처·영상·로그를 봅니다. 고치는 법은 [`platform/AGENTS.md`](platform/AGENTS.md). `systemctl restart heymoa-lab-ui` 는 관제가 띄운 QA 실행까지 죽입니다.
+`https://lab.realillust.com` (Cloudflare Access 뒤). 환경 띄우기·로그·셸·**배포 이력**, 그리고 **QA 탭** — 조합 카드에 올리면 흐름도(동선·단계·판정/기록·지난 결과)가 나오고, 실행 전에 대상 배포와 예상 시간을 한 번 더 보여 줍니다. 터미널에서 돌린 QA 도 「도는 중」으로 보입니다. 고치는 법은 [`platform/AGENTS.md`](platform/AGENTS.md). `systemctl restart heymoa-lab-ui` 는 관제가 띄운 QA 실행까지 죽입니다.
 
 ## 하지 말 것
 
@@ -52,9 +70,10 @@ qa/run.sh 1 smoke            # 조합: qa/run.sh --list
 | `compose.yml` 이 root 소유 | 고칠 때 `sudo`. `.git` 이 root 소유로 막히면 `sudo chown -R ec2-user .git` |
 | `proxy sync` 에 `LAB_DOMAIN` 이 필요 | `LAB_DOMAIN=realillust.com ./lab proxy sync` |
 | IMDS hop limit 이 2 | 2026-09-23 확인. 바꾸는 법은 RUNBOOK B-1 (EC2 변경 — 승인 필요) |
+| `up 1 … web=<SHA>` 가 ✗ 를 찍고도 옛 web 이 계속 돌았고 그 위의 QA 결과가 옛 web 것이었음 | 고침 — 배포가 `failed` 로 남고 QA 가 거기서 안 돕니다. 워크트리를 제자리에서 옮기면 web 을 다시 만듭니다(2026-09-23) |
 | `python3 check-docs.py` 가 ✗ 4곳 | `결정사항.md` 의 옛 `lab smoke` 언급. 이력이라 안 고쳤습니다 |
 
 ## 부작용 없이 확인하는 것
 
-`bash -n lab` · `./lab ls` · `./lab show N` · `./lab doctor N` · `./lab knobs N` · `./lab safety N` ·
+`bash -n lab` · `./lab ls` · `./lab show N` · `./lab deploys N` · `./lab db runs` · `./lab doctor N` · `./lab knobs N` · `./lab safety N` ·
 `python3 check-docs.py` · `qa/run.sh --list` · `qa/run.sh N <조합> --list`

@@ -283,6 +283,19 @@ $EDITOR safety.sh
 2026-09-15 전 구간 확인: 데이터 0 · `flyway=48` `alembic=1` 보존 ·
 `smoke` 통과 · **다음 기동 마이그레이션 exit 0**.
 
+### 그 QA 는 어느 SHA 위에서 돌았나 · `lab up` 이 「요청과 도는 것이 다릅니다」로 끝났다
+
+```bash
+./lab deploys 1                 # 배포 이력 — dep_ID · 도는 SHA(컨테이너에서 읽은 것) · 실패 사유 · ← 지금
+./lab db show <RUN ID>          # 그 실행의 배포·데이터 세대·단계·전사 대조·채팅 담당자
+cat qa/runs/<RUN ID>/deploy.json
+```
+
+`env-00N` 은 이름일 뿐이고 **배포 `dep_…` 와 데이터 세대 `data_…` 가 실체**입니다(루트 AGENTS 「식별자」).
+`up`·`restart` 가 요청한 SHA 와 도는 SHA 가 다르면 배포를 `failed` 로 남기고 비0 으로 끝나며,
+그 환경에서는 `qa/run.sh` 가 안 돕니다. 다시 띄우면 풀립니다. 사유는 `./lab deploys N` 의 ✗ 줄 —
+`web 요청 … ≠ 실제 없음 (소스 HEAD … 가 컨테이너 기동 뒤에 바뀜)` 이면 워크트리만 옮겨지고 web 이 옛 빌드인 것입니다.
+
 ### 노브 조합을 저장해 두고 재사용
 
 ```bash
