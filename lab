@@ -227,7 +227,11 @@ resolve_sha() {   # $1 = 서비스, $2 = ref
   #    더 요구할 이유가 없습니다 -- 호스트에 gh 가 없어서 첫 기동이 여기서 막혔습니다
   #    (2026-09-16). PR 번호만 gh 가 필요합니다.
   if [ "$is_pr" = 0 ] && [ -d "$HERE/../$repo/.git" ]; then
-    git -C "$HERE/../$repo" fetch --quiet origin 2>/dev/null || true
+    # 🔴 **fetch 실패를 삼키면 `dev` 가 얼어 있던 옛 커밋으로 풀립니다.** 자격 증명이 없는
+    #    저장소에서 `dev` 가 일주일 전 SHA(APP-640)로 떠서 엉뚱한 서버를 검증할 뻔했습니다
+    #    (2026-09-23). 틀린 SHA 보다 멈추는 편이 낫습니다.
+    git -C "$HERE/../$repo" fetch --quiet origin 2>/dev/null \
+      || die "$repo 를 fetch 하지 못했습니다 -- origin/$ref 가 낡았을 수 있습니다. SHA 40자를 직접 주세요."
     sha="$(git -C "$HERE/../$repo" rev-parse --verify --quiet "origin/$ref^{commit}" 2>/dev/null \
         || git -C "$HERE/../$repo" rev-parse --verify --quiet "$ref^{commit}" 2>/dev/null || true)"
   fi
