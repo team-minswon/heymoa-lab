@@ -325,7 +325,8 @@ web_worktree() {   # $1 = sha, $2 = 슬롯
     git -C "$HERE/../heymoa-web" fetch --quiet origin || true
     git -C "$HERE/../heymoa-web" worktree add --detach "$wt" "$1" >/dev/null \
       || die "web 워크트리를 못 만들었습니다 ($1)."
-  else
+  elif [ "$(git -C "$wt" rev-parse HEAD 2>/dev/null)" != "$1" ]; then
+    # 같은 SHA 면 안 건드립니다 -- HEAD 파일 시각이 곧 「소스가 바뀐 시각」입니다(web_fresh).
     git -C "$wt" checkout --detach "$1" >/dev/null 2>&1 || die "web 워크트리를 $1 로 못 옮겼습니다."
   fi
   warn "web 워크트리는 node_modules 를 따로 깝니다 (첫 기동이 느립니다)."
@@ -347,6 +348,44 @@ knob_value() {   # $1 = slot, $2 = KEY
   fi
   eval "v=\${$2:-}"
   printf '%s' "$v"
+}
+
+# ── 관제 DB ─────────────────────────────────────────────────────────────────
+# 배포마다 `dep_<ULID>` 를 남기고, 요청한 SHA 와 **도는 것에서 읽은** SHA 를 견줍니다
+# (platform/labdb.mjs). node 가 없는 곳(노트북 등)에서는 기록만 빠지고 lab 은 돕니다 -- 2 로 돌아갑니다.
+labdb() {
+  command -v node >/dev/null 2>&1 || return 2
+  node --no-warnings "$HERE/platform/labdb.mjs" "$@"
+}
+DEP_ID=""
+# 🔴 **실패도 남깁니다.** die 로 나가도 EXIT 덫이 여기를 부릅니다 -- 2026-09-23 `up 1 … web=8951cce` 가
+#    ✗ 를 찍고 끝났는데 옛 web 이 그대로 돌았고, 그 위의 QA 는 옛 web 결과였습니다.
+#    이제 그 배포가 failed 로 남고, 도는 SHA 가 같이 적히고, QA 는 failed 배포 위에서 안 돕니다.
+dep_close() {   # $1 = exit → labdb 의 코드 (3 = 요청≠실제)
+  [ -n "$DEP_ID" ] || return 0
+  local id="$DEP_ID"; DEP_ID=""
+  labdb deploy-finish "$id" "$1"
+}
+dep_start() {   # $1 = slot, $2 = up|restart, 나머지 = svc=SHA
+  DEP_ID="$(labdb deploy-start "$@")" || { DEP_ID=""; warn "관제 DB 에 배포를 못 남깁니다 (labdb)"; }
+  [ -z "$DEP_ID" ] || say "${c_dim}배포 $DEP_ID${c_0}"
+}
+dep_finish_or_die() {   # up·restart 의 마지막 줄
+  local rc=0
+  dep_close 0 || rc=$?
+  case "$rc" in
+    0|2) ;;
+    3) die "요청한 SHA 와 도는 것이 다릅니다 -- 이 배포를 failed 로 남겼습니다 (./lab deploys $1)" ;;
+    *) warn "관제 DB 에 배포 결과를 못 남겼습니다 (labdb exit $rc)" ;;
+  esac
+}
+# 🔴 **워크트리를 제자리에서 옮기면 compose 는 web 을 다시 안 만듭니다** -- 마운트 경로가 같으니까요.
+#    옛 빌드가 새 SHA 이름으로 돕니다(2026-09-23 env-001: 10:17 기동 · 12:13 checkout · 그대로).
+#    소스 HEAD 가 컨테이너 기동보다 새것이면 web 만 다시 만듭니다(= 다시 굽습니다).
+web_fresh() {   # $1 = slot
+  labdb web-stale "$1" || return 0
+  say "${c_dim}web 소스가 컨테이너보다 새것입니다 -- web 을 다시 만듭니다${c_0}"
+  dc "$1" up -d --no-deps --force-recreate web
 }
 
 # ── up ──────────────────────────────────────────────────────────────────────
@@ -448,6 +487,12 @@ cmd_up() {
     warn "아직 기동 중인 것이 있습니다: $booting"
     say "     ${c_dim}한 번에 하나씩 띄우세요 — 2 vCPU 에서 같이 뜨면 서로 굶습니다 (RUNBOOK A).${c_0}"
   fi
+
+  local req=()
+  [ -z "$sha_server" ] || req+=("server=$sha_server")
+  [ -z "$sha_ai" ]     || req+=("ai=$sha_ai")
+  if [ -n "$sha_web" ]; then req+=("web=$sha_web"); elif [ "$ref_web" = local ]; then req+=("web=local"); fi
+  dep_start "$slot" up ${req[@]+"${req[@]}"}
 
   ensure_env "$slot" "$from"
   [ -z "${SERVER_CONTEXT:-}" ] || cmd_set "$slot" "SERVER_CONTEXT=$SERVER_CONTEXT" >/dev/null
@@ -584,6 +629,7 @@ cmd_up() {
   cmd_set "$slot" "LAB_PROFILES=$profs" >/dev/null
   # shellcheck disable=SC2086
   dc "$slot" up -d $build --remove-orphans
+  if [ "$web" = 1 ]; then web_fresh "$slot"; fi
 
   # 앞단이 떠 있으면 새 환경을 곧바로 붙여 둡니다 -- 안 그러면 502 입니다.
   if [ -n "$(proxy_cid)" ]; then
@@ -609,6 +655,7 @@ cmd_up() {
   say ""
   say "${c_dim}로그  ./lab logs $slot server -f${c_0}"
   say "${c_dim}진단  ./lab doctor $slot${c_0}"
+  dep_finish_or_die "$slot"
 }
 
 # ── 앞단 붙였다 떼기 ────────────────────────────────────────────────────────
@@ -821,11 +868,14 @@ cmd_restart() {
   #    시킨 대로 쳐도 **그 컨테이너는 안 건드렸습니다**(2026-09-16 실측: `lab knobs` 가
   #    잡았습니다). 서비스를 안 대면 compose 에게 맡깁니다 -- **설정이 바뀐 것만**
   #    저절로 다시 만듭니다. 이름을 대면 그것만 강제로 다시 만듭니다.
+  dep_start "$n" restart
   if [ $# -eq 0 ]; then
     dc "$n" up -d
   else
     dc "$n" up -d --no-deps --force-recreate "$@"
   fi
+  case " $(knob_value "$n" LAB_PROFILES) " in *" web "*) web_fresh "$n" ;; esac
+  dep_finish_or_die "$n"
 }
 cmd_logs()    { local n="${1:?환경 번호}"; shift; dc "$n" logs --tail 200 "$@" ; }
 cmd_sh()      { local n="${1:?환경 번호}"; local s="${2:-server}"; dc "$n" exec "$s" sh ; }
@@ -843,6 +893,7 @@ cmd_down() {
   #    그대로 남았습니다 -- 화면은 「볼륨까지 지웁니다」라고 말해 놓고요
   #    (2026-09-16 맥에서 실측: web-1 과 web_node_modules·web_next 가 남았습니다).
   dc "$n" down -v --remove-orphans || true
+  labdb slot-down "$n" || true
   rm -rf "$(slot_dir "$n")"
   say "${c_g}✓${c_0} 내렸습니다."
 }
@@ -1106,6 +1157,7 @@ cmd_reset() {
 
   # Valkey 도 같이 비웁니다 -- 안 비우면 옛 세션 키가 남아 새 회의가 「이미 진행 중」이 됩니다.
   dc "$n" exec -T valkey valkey-cli FLUSHALL >/dev/null && say "  ${c_g}✓${c_0} valkey"
+  labdb data-reset "$n" || true
 
   say "${c_dim}서버는 안 건드렸습니다. 스케줄러가 돌던 것이 있으면 다음 tick 에 빈 것을 봅니다.${c_0}"
 }
@@ -1326,6 +1378,8 @@ heymoa-lab — heymoa 한 벌을 띄웠다 내립니다. 여러 벌이 동시에
   ./lab restart N [서비스] 안 내리고 다시 (안 대면 설정이 바뀐 것만, 대면 그것만 강제로)
   ./lab reset N           데이터만 비웁니다 — 안 내리고 시나리오를 다시 돌릴 때
   ./lab audit [N줄]       누가 언제 무엇을 (기본 50줄)
+  ./lab deploys [N]       배포 이력 — dep_ID · 도는 SHA(요청이 아니라 컨테이너에서 읽은 것) · 실패 사유
+  ./lab db runs|show <id> 관제 DB (platform/labdb.mjs help). up·restart 는 요청≠실제면 비0 으로 끝납니다
   ./lab config            배포할 때 넣어야 하는 설정 목록 (--write 로 갱신)
   ./lab isolate           두 환경이 정말 갈라지나 (띄우지 않고 봅니다)
   ./lab safety N          안전장치가 **아직 닫혀 있나** — 돌고 있는 컨테이너에 직접 묻습니다
@@ -1383,7 +1437,7 @@ case "${1:-help}" in
     #    제일 남아야 하는 것이 빠집니다(첫 판이 그랬습니다, 2026-09-15).
     #    EXIT 덫은 `die` 든 정상 종료든 **똑같이** 걸립니다.
     _act="$1"; shift; _args=("$@")
-    trap 'audit_write "$_act" "$?" ${_args[@]+"${_args[@]}"}' EXIT
+    trap '_c=$?; dep_close "$_c" || true; audit_write "$_act" "$_c" ${_args[@]+"${_args[@]}"}' EXIT
     "cmd_${_act}" "$@"
     exit $?
     ;;
@@ -1398,6 +1452,9 @@ case "${1:-help}" in
   sh|shell) shift; cmd_sh "$@" ;;
   doctor)  shift; cmd_doctor "$@" ;;
   audit)   shift; cmd_audit "$@" ;;
+  # 배포·데이터 세대·QA 실행 기록 (platform/labdb.mjs). 읽기만: deploys [N] · runs · show <id>
+  deploys) shift; labdb deploys "$@" ;;
+  db)      shift; labdb "$@" ;;
   # 컨테이너가 아니라 **소스**에 묻습니다 -- 띄우지 않고도 답합니다.
   config)  shift; exec python3 "$HERE/config.py" "$@" ;;
   # 띄우지 않고 봅니다 -- 두 슬롯을 렌더해서 **밖을 가리키면서 같은 값**을 찾습니다.
