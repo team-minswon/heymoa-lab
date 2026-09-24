@@ -125,6 +125,11 @@ async function auditTail(n) {
   if (rows.length < n) {
     rows = parse(await readFile(AUDIT + ".1", "utf8").catch(() => "")).concat(rows);
   }
+  // 옛 줄 정리: 할 일 없던 qa-prune, 관제 줄과 겹친 `lab` 의 `…@cli` 줄(같은 명령·인자, 3초 안).
+  const same = (a, b) => a.action === b.action && JSON.stringify(a.args) === JSON.stringify(b.args)
+    && Math.abs(Date.parse(a.at) - Date.parse(b.at)) < 3000;
+  rows = rows.filter((r, i) => !(r.action === "qa-prune" && r.exit === 0 && r.summary === "지울 것 없음")
+    && !(/@cli$/.test(r.actor ?? "") && [rows[i - 1], rows[i + 1]].some((o) => o && !/@cli$/.test(o.actor ?? "") && same(r, o))));
   return rows.slice(-n).reverse();
 }
 // ── 누가 들어왔나 ──────────────────────────────────────────────────────────
@@ -162,6 +167,8 @@ const jobs = new Map();   // id -> { args, lines[], done, code, listeners:Set }
 //    환경을 안 가리는 작업(`ls` 등)은 여기 안 옵니다 -- 슬롯이 없으면 안 잠급니다.
 const busySlot = new Map();   // slot -> jobId
 
+const LAB_SELF_AUDIT = new Set(["up", "down", "restart", "reset", "set", "unset", "knobs", "proxy"]);
+
 function runLab(args, meta = {}) {
   const id = randomUUID().slice(0, 8);
   const job = { id, args, at: Date.now(), lines: [], done: false, code: null, listeners: new Set(), ...meta };
@@ -194,7 +201,9 @@ function runLab(args, meta = {}) {
     if (meta.slot !== undefined && busySlot.get(String(meta.slot)) === id) busySlot.delete(String(meta.slot));
     job.code = code;
     for (const send of job.listeners) send("done", { code });
-    await audit({ actor: meta.actor ?? "local", action: args[0], args: args.slice(1), exit: code, ...extra });
+    // `lab` 이 스스로 남기는 명령(LAB_ACTOR 로 실행자까지)은 여기서 또 쓰지 않습니다 — 활동에 두 줄씩 찍혔습니다.
+    if (meta.cmd || !LAB_SELF_AUDIT.has(args[0]))
+      await audit({ actor: meta.actor ?? "local", action: args[0], args: args.slice(1), exit: code, ...extra });
   });
 
   // 오래된 job 을 흘려보냅니다. 창을 닫아도 기록은 audit.jsonl 에 남습니다.
@@ -786,7 +795,8 @@ function autoPrune() {
   child.stderr.on("data", (c) => (out += c));
   child.on("close", (code) => {
     reclaim.at = 0;
-    audit({ actor: "관제", action: "qa-prune", args: [], exit: code, summary: out.trim().split("\n").at(-1)?.slice(0, 200) });
+    const summary = out.trim().split("\n").at(-1)?.slice(0, 200);
+    if (code !== 0 || summary !== "지울 것 없음") audit({ actor: "관제", action: "qa-prune", args: [], exit: code, summary });
   });
 }
 setTimeout(autoPrune, 10 * 60_000).unref?.();
