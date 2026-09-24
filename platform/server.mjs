@@ -981,9 +981,7 @@ async function qaRoute(req, res, p, actor) {
 
 /** 슬롯의 배포 이력(최신순). 설정 스냅샷의 비밀은 이미 해시입니다(labdb). */
 function deploys(slot, limit) {
-  // 지금 떠 있는 기간만. 내려간 기간의 것은 QA 가 가리켜 남은 행이라 목록에 안 냅니다.
-  return db.prepare(`SELECT d.* FROM deployments d JOIN slots s ON s.slot = d.slot
-    WHERE d.slot = ? AND d.started_at >= s.up_since ORDER BY d.started_at DESC LIMIT ?`).all(slot, limit).map(depRow);
+  return db.prepare("SELECT * FROM deployments WHERE slot = ? ORDER BY started_at DESC LIMIT ?").all(slot, limit).map(depRow);
 }
 
 /** 식별자 하나로 그것과 그 위에서 돈 실행을. 실행 상세의 배포·데이터 링크가 여기로 옵니다. */

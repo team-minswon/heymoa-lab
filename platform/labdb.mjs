@@ -102,7 +102,7 @@ const MIGRATIONS = [`
   ALTER TABLE qa_runs ADD COLUMN pruned_at TEXT;
   CREATE INDEX qa_runs_status ON qa_runs(status, queued_at);
 `, `
-  -- 지금 떠 있는 기간의 첫 배포 시각. 내리면 NULL. 배포 이력은 이 뒤만 보입니다.
+  -- 2026-09-24 에 넣었다가 쓰지 않기로 한 열. 이미 만든 DB 와 번호를 맞추려고 둡니다.
   ALTER TABLE slots ADD COLUMN up_since TEXT;
 `];
 
@@ -252,18 +252,7 @@ function ensureDataGen(db, slot, reason = "volume") {
 function makeCurrent(db, slot, id) {
   const prev = slotRow(db, slot).deployment_id;
   if (prev && prev !== id) db.prepare("UPDATE deployments SET ended_at = ? WHERE id = ? AND ended_at IS NULL").run(now(), prev);
-  db.prepare(`UPDATE slots SET deployment_id = ?, updated_at = ?,
-    up_since = COALESCE(up_since, (SELECT started_at FROM deployments WHERE id = ?)) WHERE slot = ?`).run(id, now(), id, slot);
-}
-
-/** 내린 슬롯의 배포·데이터 세대를 지웁니다. QA 실행이 가리키는 것(과 남은 배포가 가리키는 세대)만 남깁니다. */
-function pruneSlot(db, slot, before) {
-  const deps = db.prepare(`DELETE FROM deployments WHERE slot = ? AND started_at < ?
-    AND id NOT IN (SELECT deployment_id FROM qa_runs WHERE deployment_id IS NOT NULL)`).run(slot, before).changes;
-  const gens = db.prepare(`DELETE FROM data_generations WHERE slot = ? AND started_at < ?
-    AND id NOT IN (SELECT data_gen_id FROM qa_runs WHERE data_gen_id IS NOT NULL)
-    AND id NOT IN (SELECT data_gen_id FROM deployments WHERE data_gen_id IS NOT NULL)`).run(slot, before).changes;
-  return { deps, gens };
+  db.prepare("UPDATE slots SET deployment_id = ?, updated_at = ? WHERE slot = ?").run(id, now(), slot);
 }
 
 /** `why` 는 실패가 아니라 설명입니다(관측한 이유 등). 실패는 exit 와 요청≠실제만. */
@@ -504,8 +493,7 @@ const HELP = `labdb — 관제 DB (${DB_PATH})
 쓰기 (lab · qa/run.sh 가 부릅니다)
   deploy-start <slot> <up|restart> [server=SHA|local] [ai=…] [web=…]   → dep_ID 를 찍습니다
   deploy-finish <dep_ID> <exit>     도는 것을 읽어 기록. 요청≠실제면 failed 로 남기고 exit 3
-  slot-down <slot>                  지금 배포·데이터 세대를 끝내고 지웁니다(QA 실행이 가리키는 것만 남김)
-  slot-prune                        옛 행을 같은 규칙으로 한 번에 정리
+  slot-down <slot>                  지금 배포·데이터 세대를 끝냅니다
   data-reset <slot>                 데이터 세대를 새로 (lab reset)
   web-stale <slot>                  web 소스가 컨테이너보다 새것이면 exit 0, 아니면 1
   qa-start <RUN> <slot> <dir> [--combo C] [--pid P] [--queue q_ID] [spec…]
@@ -557,19 +545,7 @@ function main(argv) {
       const slot = slotArg(a[0]), s = slotRow(db, slot), t = now();
       if (s.deployment_id) db.prepare("UPDATE deployments SET ended_at = ? WHERE id = ? AND ended_at IS NULL").run(t, s.deployment_id);
       if (s.data_gen_id) db.prepare("UPDATE data_generations SET ended_at = ? WHERE id = ? AND ended_at IS NULL").run(t, s.data_gen_id);
-      db.prepare("UPDATE slots SET deployment_id = NULL, data_gen_id = NULL, up_since = NULL, updated_at = ? WHERE slot = ?").run(t, slot);
-      pruneSlot(db, slot, t);
-      return 0;
-    }
-    case "slot-prune": {
-      // 떠 있는 슬롯은 지금 기간 앞의 것만, 내려간 슬롯은 전부.
-      for (let slot = 1; slot <= 9; slot++) {
-        const s = slotRow(db, slot);
-        const cur = s.deployment_id && db.prepare("SELECT started_at FROM deployments WHERE id = ?").get(s.deployment_id)?.started_at;
-        if (cur && !s.up_since) db.prepare("UPDATE slots SET up_since = ? WHERE slot = ?").run(cur, slot);
-        const r = pruneSlot(db, slot, cur ? (s.up_since ?? cur) : now());
-        if (r.deps || r.gens) console.log(`${envName(slot)} 배포 ${r.deps} · 데이터 세대 ${r.gens} 지움`);
-      }
+      db.prepare("UPDATE slots SET deployment_id = NULL, data_gen_id = NULL, updated_at = ? WHERE slot = ?").run(t, slot);
       return 0;
     }
     case "data-reset": {

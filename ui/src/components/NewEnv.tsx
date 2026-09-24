@@ -121,7 +121,8 @@ export function NewEnv({ slot, plan, domain, host, busy, blocked, onUp }: {
         <Section 제목="버전">
           <div className="flex flex-col gap-3">
             {SVCS.map((svc) => {
-              const list = refs[svc]?.branches ?? [];
+              // server·ai 는 박스가 fetch 를 못 해 브랜치 이름이 안 풀립니다. ECR SHA 만 냅니다.
+              const list = svc === "web" ? refs[svc]?.branches ?? [] : [];
               const cur = find(svc, plan.refs[svc]);
               return (
                 <div key={svc} className="grid grid-cols-[44px_minmax(0,1fr)] items-center gap-3">
