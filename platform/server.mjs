@@ -79,6 +79,29 @@ function composeServices() {
   }
 }
 const SERVICES = composeServices();
+
+/** compose 의 `${KEY:-기본}` — 배포 설정에서 「기본과 다른 것」을 가리는 데 씁니다. 파일이 바뀌면 다시 읽습니다. */
+let composeDefaultsCache = { mtime: 0, map: {} };
+function composeDefaults() {
+  try {
+    const mtime = statSync(join(ROOT, "compose.yml")).mtimeMs;
+    if (mtime !== composeDefaultsCache.mtime) {
+      const text = readFileSync(join(ROOT, "compose.yml"), "utf8");
+      composeDefaultsCache = { mtime, map: Object.fromEntries([...text.matchAll(/\$\{([A-Z][A-Z0-9_]*):?-([^}]*)\}/g)].map((m) => [m[1], m[2]])) };
+    }
+  } catch { /* 못 읽으면 지난 것 */ }
+  return composeDefaultsCache.map;
+}
+/** `lab up` 이 슬롯마다 계산해 넣는 키. 사람이 고른 값이 아닙니다. */
+const LAB_COMPUTED = /^(LAB_ENV|PORT_\w+|LAB_ORIGIN|LAB_COOKIE_DOMAIN|AUTH_\w+_COOKIE_NAME|\w+_IMAGE|LAB_REF_\w+|LAB_FAKE|LAB_PROFILES|\w+_CONTEXT|WEB_SOURCE)$/;
+/** 기본과 다른 설정 키 — lab 이 계산한 키가 아니고, compose 기본이 없거나 그와 값이 다른 것. 서비스별 --env 는 전부. */
+function customKeys(config) {
+  if (!config) return [];
+  const def = composeDefaults();
+  const env = Object.entries(config.env ?? {}).filter(([k, v]) => !LAB_COMPUTED.test(k) && (!(k in def) || v !== def[k])).map(([k]) => k);
+  const svc = Object.entries(config.svcEnv ?? {}).flatMap(([s, kv]) => Object.keys(kv ?? {}).map((k) => `${s}:${k}`));
+  return [...env, ...svc];
+}
 const isService = (v) => SERVICES.has(v);
 
 /** `lab set` 이 못 바꾸는 것들. lab 쪽에도 같은 방어가 있지만 여기서 먼저 거절합니다. */
@@ -873,7 +896,11 @@ async function sendRunFile(req, res, id, rel) {
 }
 
 const parseJson = (v) => { try { return v ? JSON.parse(v) : null; } catch { return null; } };
-const depRow = (d) => d && ({ ...d, images: parseJson(d.images), config: parseJson(d.config) });
+const depRow = (d) => {
+  if (!d) return d;
+  const config = parseJson(d.config);
+  return { ...d, images: parseJson(d.images), config: config && { ...config, custom: customKeys(config) } };
+};
 
 /** 로컬에서 지운 파일은 S3 에서. **S3 목록에 있는 키만** 냅니다(경로를 이어 붙이지 않습니다).
  *  글자(보고서·로그)는 관제를 거쳐 흘리고 — 화면이 fetch 로 읽어서 S3 CORS 를 안 탑니다 —
@@ -897,12 +924,13 @@ async function sendS3File(res, id, rel) {
 }
 
 const qaSteps = (id) => db.prepare("SELECT test, idx, title, status, ms, error FROM qa_steps WHERE run_id = ? ORDER BY test, idx").all(id);
-/** 같은 조합에서 이 실행 전의 마지막 통과. 비교(SHA·단계 소요·새 실패)의 기준입니다. */
-function qaBaseline(r) {
-  if (!r.combo) return null;
-  const b = db.prepare(`SELECT r.id, r.started_at, r.ended_at, r.deployment_id, d.act_server, d.act_ai, d.act_web
-      FROM qa_runs r LEFT JOIN deployments d ON d.id = r.deployment_id
-      WHERE r.combo = ? AND r.status = 'pass' AND r.started_at < ? ORDER BY r.started_at DESC LIMIT 1`).get(r.combo, r.started_at);
+/** 비교(SHA·단계 소요·새 실패)의 기준. `base` 를 주면 그 실행(A/B), 아니면 같은 조합에서 이 실행 전의 마지막 통과. */
+function qaBaseline(r, base) {
+  const cols = `SELECT r.id, r.started_at, r.ended_at, r.deployment_id, d.act_server, d.act_ai, d.act_web
+      FROM qa_runs r LEFT JOIN deployments d ON d.id = r.deployment_id`;
+  if (!base && !r.combo) return null;
+  const b = base ? db.prepare(`${cols} WHERE r.id = ?`).get(base)
+    : db.prepare(`${cols} WHERE r.combo = ? AND r.status = 'pass' AND r.started_at < ? ORDER BY r.started_at DESC LIMIT 1`).get(r.combo, r.started_at);
   // 없으면 null — undefined 면 JSON 에서 키가 빠져 명세(QaRunDetail.baseline 필수)와 어긋납니다.
   return !b ? null : { id: b.id, at: b.started_at, deploymentId: b.deployment_id,
     wallMs: b.ended_at ? Date.parse(b.ended_at) - Date.parse(b.started_at) : null,
@@ -968,6 +996,9 @@ async function qaRoute(req, res, p, actor) {
   if ((m = /^\/api\/qa\/run\/(\d{8}T\d{6}Z)$/.exec(p))) {
     const r = db.prepare(`${RUN_SELECT} WHERE r.id = :id`).get({ dead: deadRuns(), id: m[1] });
     if (!r) return json(res, 404, { error: "관제 DB 에 없는 실행입니다" }), true;
+    const base = new URL(req.url, "http://lab").searchParams.get("base");
+    if (base && (!/^\d{8}T\d{6}Z$/.test(base) || !db.prepare("SELECT 1 FROM qa_runs WHERE id = ?").get(base)))
+      return json(res, 404, { error: "기준 실행이 관제 DB 에 없습니다" }), true;
     const files = await runFiles(m[1]);
     json(res, 200, {
       ...toRun(r),
@@ -976,7 +1007,7 @@ async function qaRoute(req, res, p, actor) {
         .map((k) => ({ ...k, summary: parseJson(k.summary) })),
       files, s3: `${QA_S3}/${m[1]}/`,
       steps: qaSteps(m[1]),
-      baseline: qaBaseline(r),
+      baseline: qaBaseline(r, base),
     });
     return true;
   }

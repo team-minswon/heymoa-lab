@@ -205,9 +205,10 @@ paths:
   /api/qa/run/{id}:
     get:
       operationId: getQaRun
-      summary: 실행 하나 — 파일·판정·단계·배포·직전 통과
+      summary: 실행 하나 — 파일·판정·단계·배포·기준(직전 통과 또는 base)
       parameters:
         - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/RunId" } }
+        - { name: base, in: query, required: false, description: 비교 기준 실행(A/B). 없으면 같은 조합의 직전 통과, schema: { $ref: "#/components/schemas/RunId" } }
       responses:
         "200": { description: 실행, content: { application/json: { schema: { $ref: "#/components/schemas/QaRunDetail" } } } }
         "404": { $ref: "#/components/responses/Error" }
@@ -425,7 +426,7 @@ components:
           anyOf:
             - type: "null"
             - type: object
-              required: [env, svcEnv, compose, profiles, fakes]
+              required: [env, svcEnv, compose, profiles, fakes, custom]
               properties:
                 env: { type: object, additionalProperties: { type: string } }
                 svcEnv: { type: object, additionalProperties: { type: object, additionalProperties: { type: string } } }
@@ -433,6 +434,10 @@ components:
                 profiles: { type: string }
                 fakes: { type: array, items: { type: string } }
                 secrets: { type: object, additionalProperties: { type: string }, description: 값이 아니라 해시 }
+                custom:
+                  type: array
+                  items: { type: string }
+                  description: "기본과 다른 키 — lab 이 계산한 키가 아니고, compose `${KEY:-기본}` 이 없거나 그와 값이 다른 것. 서비스별 환경변수는 `svc:KEY`"
         config_hash: { type: [string, "null"] }
         data_gen_id: { anyOf: [{ $ref: "#/components/schemas/DataGenId" }, { type: "null" }] }
         lab_sha: { type: [string, "null"] }

@@ -354,6 +354,8 @@ export type DeploymentConfig = {
   fakes: string[];
   /** 값이 아니라 해시 */
   secrets?: DeploymentConfigSecrets;
+  /** 기본과 다른 키 — compose `${KEY:-기본}` 과 값이 다르거나, 기본이 없고 lab 이 계산한 키가 아닌 것. 서비스별 환경변수는 `svc:KEY` */
+  custom: string[];
 } | null;
 
 export interface Deployment {
@@ -841,6 +843,13 @@ export type PostQaCancelBody = {
 export type PostQaCancel202 = {
   cancelled: QueueId;
 } | JobStarted;
+
+export type GetQaRunParams = {
+/**
+ * 비교 기준 실행(A/B). 없으면 같은 조합의 직전 통과
+ */
+base?: RunId;
+};
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
@@ -2786,20 +2795,29 @@ export const usePostQaCancel = <TError = ErrorType<ErrorResponse>,
       return useMutation(getPostQaCancelMutationOptions(queryClient ?? backupQueryClient, options), queryClient);
     }
 
-export const getGetQaRunUrl = (id: RunId,) => {
+export const getGetQaRunUrl = (id: RunId,
+    params?: GetQaRunParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/qa/run/${id}`
+  return stringifiedParams.length > 0 ? `/api/qa/run/${id}?${stringifiedParams}` : `/api/qa/run/${id}`
 }
 
 /**
- * @summary 실행 하나 — 파일·판정·단계·배포·직전 통과
+ * @summary 실행 하나 — 파일·판정·단계·배포·기준(직전 통과 또는 base)
  */
-export const getQaRun = async (id: RunId, options?: Parameters<typeof fetcher>[1]): Promise<QaRunDetail> => {
+export const getQaRun = async (id: RunId,
+    params?: GetQaRunParams, options?: Parameters<typeof fetcher>[1]): Promise<QaRunDetail> => {
 
-  return fetcher<QaRunDetail>(getGetQaRunUrl(id),
+  return fetcher<QaRunDetail>(getGetQaRunUrl(id,params),
   {
     ...options,
     method: 'GET'
@@ -2812,23 +2830,25 @@ export const getQaRun = async (id: RunId, options?: Parameters<typeof fetcher>[1
 
 
 
-export const getGetQaRunQueryKey = (id: RunId,) => {
+export const getGetQaRunQueryKey = (id: RunId,
+    params?: GetQaRunParams,) => {
     return [
-    `/api/qa/run/${id}`
+    `/api/qa/run/${id}`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getGetQaRunQueryOptions = <TData = Awaited<ReturnType<typeof getQaRun>>, TError = ErrorType<ErrorResponse>>(id: RunId, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaRun>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+export const getGetQaRunQueryOptions = <TData = Awaited<ReturnType<typeof getQaRun>>, TError = ErrorType<ErrorResponse>>(id: RunId,
+    params?: GetQaRunParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaRun>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetQaRunQueryKey(id);
+  const queryKey =  queryOptions?.queryKey ?? getGetQaRunQueryKey(id,params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getQaRun>>> = ({ signal }) => getQaRun(id, { signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getQaRun>>> = ({ signal }) => getQaRun(id,params, { signal, ...requestOptions });
 
 
 
@@ -2842,7 +2862,8 @@ export type GetQaRunQueryError = ErrorType<ErrorResponse>
 
 
 export function useGetQaRun<TData = Awaited<ReturnType<typeof getQaRun>>, TError = ErrorType<ErrorResponse>>(
- id: RunId, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaRun>>, TError, TData>> & Pick<
+ id: RunId,
+    params: undefined |  GetQaRunParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaRun>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getQaRun>>,
           TError,
@@ -2852,7 +2873,8 @@ export function useGetQaRun<TData = Awaited<ReturnType<typeof getQaRun>>, TError
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetQaRun<TData = Awaited<ReturnType<typeof getQaRun>>, TError = ErrorType<ErrorResponse>>(
- id: RunId, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaRun>>, TError, TData>> & Pick<
+ id: RunId,
+    params?: GetQaRunParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaRun>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getQaRun>>,
           TError,
@@ -2862,19 +2884,21 @@ export function useGetQaRun<TData = Awaited<ReturnType<typeof getQaRun>>, TError
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetQaRun<TData = Awaited<ReturnType<typeof getQaRun>>, TError = ErrorType<ErrorResponse>>(
- id: RunId, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaRun>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ id: RunId,
+    params?: GetQaRunParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaRun>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary 실행 하나 — 파일·판정·단계·배포·직전 통과
+ * @summary 실행 하나 — 파일·판정·단계·배포·기준(직전 통과 또는 base)
  */
 
 export function useGetQaRun<TData = Awaited<ReturnType<typeof getQaRun>>, TError = ErrorType<ErrorResponse>>(
- id: RunId, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaRun>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ id: RunId,
+    params?: GetQaRunParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaRun>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetQaRunQueryOptions(id,options)
+  const queryOptions = getGetQaRunQueryOptions(id,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
@@ -2886,16 +2910,17 @@ export function useGetQaRun<TData = Awaited<ReturnType<typeof getQaRun>>, TError
 
 
 
-export const getGetQaRunSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getQaRun>>, TError = ErrorType<ErrorResponse>>(id: RunId, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaRun>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+export const getGetQaRunSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getQaRun>>, TError = ErrorType<ErrorResponse>>(id: RunId,
+    params?: GetQaRunParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaRun>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetQaRunQueryKey(id);
+  const queryKey =  queryOptions?.queryKey ?? getGetQaRunQueryKey(id,params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getQaRun>>> = ({ signal }) => getQaRun(id, { signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getQaRun>>> = ({ signal }) => getQaRun(id,params, { signal, ...requestOptions });
 
 
 
@@ -2909,27 +2934,31 @@ export type GetQaRunSuspenseQueryError = ErrorType<ErrorResponse>
 
 
 export function useGetQaRunSuspense<TData = Awaited<ReturnType<typeof getQaRun>>, TError = ErrorType<ErrorResponse>>(
- id: RunId, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaRun>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ id: RunId,
+    params: undefined |  GetQaRunParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaRun>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetQaRunSuspense<TData = Awaited<ReturnType<typeof getQaRun>>, TError = ErrorType<ErrorResponse>>(
- id: RunId, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaRun>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ id: RunId,
+    params?: GetQaRunParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaRun>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetQaRunSuspense<TData = Awaited<ReturnType<typeof getQaRun>>, TError = ErrorType<ErrorResponse>>(
- id: RunId, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaRun>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ id: RunId,
+    params?: GetQaRunParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaRun>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary 실행 하나 — 파일·판정·단계·배포·직전 통과
+ * @summary 실행 하나 — 파일·판정·단계·배포·기준(직전 통과 또는 base)
  */
 
 export function useGetQaRunSuspense<TData = Awaited<ReturnType<typeof getQaRun>>, TError = ErrorType<ErrorResponse>>(
- id: RunId, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaRun>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ id: RunId,
+    params?: GetQaRunParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaRun>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
  , queryClient?: QueryClient
  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetQaRunSuspenseQueryOptions(id,options)
+  const queryOptions = getGetQaRunSuspenseQueryOptions(id,params,options)
 
   const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

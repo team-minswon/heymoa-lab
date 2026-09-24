@@ -35,6 +35,7 @@ const fill = {
 const extra = [
   ["/api/ident/{id}", state.slots?.[0]?.dataGen && `/api/ident/${state.slots[0].dataGen}`],
   ["/api/qa", "/api/qa?state=fail&page=1&limit=3"],
+  ["/api/qa/run/{id}", qa.runs?.[1] && `/api/qa/run/${qa.runs[0].id}?base=${qa.runs[1].id}`],
 ];
 // 스트림·파일은 JSON 이 아니라 뺍니다.
 const skip = new Set(["/api/env/{slot}/logs", "/api/job/{jobId}/stream", "/api/qa/file/{id}/{path}"]);
@@ -66,6 +67,14 @@ for (const [p, url, want] of cases) {
     if (!okType) console.log(`     content-type ${r.type}`);
     for (const e of (validate.errors ?? []).slice(0, 8)) console.log(`     ${e.instancePath || "/"} ${e.message} ${JSON.stringify(e.params)}`);
   }
+}
+// 모양만으로는 못 보는 것: base 를 주면 기준이 그 실행이어야 합니다.
+if (qa.runs?.[1]) {
+  n++;
+  const r = await get(`/api/qa/run/${qa.runs[0].id}?base=${qa.runs[1].id}`);
+  const ok = r.body?.baseline?.id === qa.runs[1].id;
+  console.log(`${ok ? "ok  " : "FAIL"} base=${qa.runs[1].id} → baseline.id ${r.body?.baseline?.id ?? "null"}`);
+  if (!ok) bad++;
 }
 const ops = Object.values(spec.paths).reduce((k, o) => k + Object.keys(o).length, 0);
 console.log(`\n명세 경로 ${Object.keys(spec.paths).length} · 동작 ${ops} · 응답 확인 ${n} · 실패 ${bad}`);
