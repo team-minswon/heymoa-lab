@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Check, Minus, X } from "lucide-react";
-import type { ComboEntry, FlowTest, QaHistory, Sha3 } from "@/lib/api";
+import type { ComboEntry, Deployment, FlowTest, QaHistory, Sha3 } from "@/lib/api";
 import { identColor } from "@/lib/palette";
 import { cn } from "@/lib/utils";
 
@@ -26,6 +26,58 @@ export function Shas({ sha, className }: { sha: Sha3; className?: string }) {
       ))}
     </span>
   );
+}
+
+type Config = NonNullable<Deployment["config"]>;
+/** 표에서 뺄 것: 포트·슬롯 이름(자리), 이미지·ref(SHA 칸에 있음), LAB_FAKE(바깥 칸에 있음). */
+const HIDE = /^(PORT_\w+|LAB_ENV|LAB_REF_\w+|\w+_IMAGE|LAB_FAKE)$/;
+const cfgRows = (c: Config): [string, string][] => [
+  ...Object.entries(c.env).filter(([k]) => !HIDE.test(k)),
+  ...Object.entries(c.svcEnv).flatMap(([s, kv]) => Object.entries(kv).map(([k, v]) => [`${s}:${k}`, v] as [string, string])),
+];
+
+/** 배포의 설정 스냅샷을 키=값으로. 기본과 다른 것(`config.custom`)이 위에 진하게. 비밀은 이름만. */
+export function ConfigTable({ config, className }: { config: Deployment["config"]; className?: string }) {
+  if (!config) return <span className="text-[12px] text-faint">—</span>;
+  const custom = new Set(config.custom);
+  const rows = cfgRows(config).sort(([a], [b]) => Number(custom.has(b)) - Number(custom.has(a)));
+  const secrets = Object.keys(config.secrets ?? {});
+  return (
+    <dl className={cn("num grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-[11.5px]", className)}>
+      {rows.map(([k, v]) => (
+        <React.Fragment key={k}>
+          <dt className={cn("truncate", custom.has(k) ? "font-medium text-ink" : "text-faint")} title={k}>{k}</dt>
+          <dd className={cn("truncate", custom.has(k) ? "text-ink" : "text-dim")} title={v}>{v || "—"}</dd>
+        </React.Fragment>
+      ))}
+      {secrets.length > 0 && <>
+        <dt className="text-faint">비밀</dt>
+        <dd className="truncate text-dim" title={secrets.join("\n")}>{secrets.length}개</dd>
+      </>}
+    </dl>
+  );
+}
+
+/** 두 배포 사이에 바뀐 것 — SHA · 바깥 · 설정 · 비밀 · compose. 한쪽만 해시인 값(가림 규칙이 바뀐 옛 기록)은 뺍니다. */
+export function deployDiff(cur: Deployment, prev: Deployment): string[] {
+  const out: string[] = [];
+  for (const k of ["server", "ai", "web"] as const) {
+    const a = prev[`act_${k}`], b = cur[`act_${k}`];
+    if (a && b && a !== b) out.push(`${k} ${sha7(a)}→${sha7(b)}`);
+  }
+  const pc = prev.config, cc = cur.config;
+  if (!pc || !cc) return out;
+  if (pc.fakes.join() !== cc.fakes.join()) out.push(`가짜 ${pc.fakes.join(",") || "없음"}→${cc.fakes.join(",") || "없음"}`);
+  const a = new Map(cfgRows(pc)), b = new Map(cfgRows(cc));
+  for (const k of new Set([...a.keys(), ...b.keys()])) {
+    const x = a.get(k), y = b.get(k);
+    if (x === y || (x?.startsWith("sha256:") !== y?.startsWith("sha256:") && x !== undefined && y !== undefined)) continue;
+    out.push(y === undefined ? `${k} 뺌` : x === undefined ? `${k}=${y}` : `${k} ${x}→${y}`);
+  }
+  for (const k of new Set([...Object.keys(pc.secrets ?? {}), ...Object.keys(cc.secrets ?? {})]))
+    if (pc.secrets?.[k] !== cc.secrets?.[k]) out.push(`${k} 바뀜`);
+  if (pc.compose && cc.compose && pc.compose !== cc.compose) out.push("compose.yml 바뀜");
+  return out;
 }
 
 /** 끝난 실행 최근 N건 — 왼쪽이 오래된 것. 결과가 두 번 이상 뒤집히면 「흔들림」. */

@@ -11,9 +11,10 @@ import { identColor, slotColor } from "@/lib/palette";
 import type { Env, Svc } from "@/lib/lab";
 import { LABEL, done, envState, envUptime, failed, fmtUptime, memPair, parked } from "@/lib/lab";
 import { cn } from "@/lib/utils";
-import { useGetDeploys } from "@/api/gen";
-import { Shas, when } from "@/components/Flow";
+import { useGetDeploys, useGetIdent } from "@/api/gen";
+import { ConfigTable, deployDiff, when } from "@/components/Flow";
 import { Id } from "@/components/Id";
+import { Result } from "@/components/Qa";
 
 const TONE = { run: "ok", busy: "warn", fail: "bad", idle: "idle" } as const;
 
@@ -77,7 +78,7 @@ function Custom({ svc, kv }: { svc: string; kv: Record<string, string> }) {
 }
 
 export function EnvView({
-  env, working, pick, jobLabel, onPick, lines, onAct, onIdent,
+  env, working, pick, jobLabel, onPick, lines, onAct, onIdent, onOpenRun,
 }: {
   env: Env; working: boolean;
   pick: string;                       // "" = 전체
@@ -86,6 +87,7 @@ export function EnvView({
   lines: Line[];
   onAct: (a: string) => void;
   onIdent?: (id: string) => void;
+  onOpenRun?: (id: string) => void;
 }) {
   const st = working ? "busy" : envState(env);
   const used = env.services.reduce((a, s) => a + (memPair(s.mem)?.used ?? 0), 0);
@@ -155,33 +157,6 @@ export function EnvView({
           );
         })}
 
-        <span className="flex items-baseline gap-2">
-          <span className="tag">배포</span>
-          <span className="text-[12.5px]">
-            <Id id={env.deployment?.id} className="text-ink" onOpen={env.deployment && onIdent ? () => onIdent(env.deployment!.id) : undefined} />
-            {env.deployment?.status === "failed" && <span className="ml-1.5 text-bad">실패</span>}
-          </span>
-        </span>
-        <span className="flex items-baseline gap-2">
-          <span className="tag">데이터</span>
-          <Id id={env.dataGen} className="text-[12.5px] text-body" onOpen={env.dataGen && onIdent ? () => onIdent(env.dataGen!) : undefined} />
-        </span>
-
-        {/* 🔴 돈이 나가는 칸 — 기본이 진짜 업체 호출입니다. */}
-        <span className="flex items-baseline gap-2">
-          <span className="tag">바깥</span>
-          <span className="text-[12.5px]">
-            {fakeList(env).length === 0
-              ? <span className="text-ink">진짜</span>
-              : (<>
-                <span className="text-warn">가짜 </span>
-                <span className="text-dim">
-                  {fakeList(env).map((f) => FAKE[f as keyof typeof FAKE] ?? f).join(" · ")}
-                </span>
-              </>)}
-          </span>
-        </span>
-
         <span className="flex-1" />
         <span className="flex items-center gap-2.5">
           <span className="tag">램</span>
@@ -204,11 +179,6 @@ export function EnvView({
               className="num cursor-pointer border-b border-line-soft px-4 py-2 text-left text-[12.5px] text-bad hover:bg-secondary/45">
               {bad.map((s) => s.name).join(" · ")} 멈춤
             </button>
-          )}
-          {env.deployment?.status === "failed" && (
-            <div role="alert" className="border-b border-line-soft px-4 py-2 text-[12px] text-bad">
-              배포 실패 · {env.deployment.note}
-            </div>
           )}
 
           <button onClick={() => onPick("")}
@@ -249,7 +219,7 @@ export function EnvView({
               </button>
             );
           })}
-          <DeployTimeline slot={env.slot} current={env.deployment?.id ?? null} onIdent={onIdent} />
+          <CurrentDeploy env={env} onIdent={onIdent} onOpenRun={onOpenRun} />
         </aside>
 
         <div className="grid h-[70vh] md:h-auto md:min-h-0">
@@ -264,51 +234,81 @@ export function EnvView({
   );
 }
 
-/** 이 슬롯의 배포 이력. 한 줄이 `lab up`·`restart` 한 번이고, SHA 는 **컨테이너에서 읽은 것**입니다.
- *  실패한 배포도 남습니다 — 그 위에서 돈 QA 를 가려내는 것이 이 목록의 목적입니다. */
-function DeployTimeline({ slot, current, onIdent }: { slot: number; current: string | null; onIdent?: (id: string) => void }) {
-  const { data: rows, refetch } = useGetDeploys({ slot }, { query: { refetchInterval: 15000 } });
-  React.useEffect(() => { refetch(); }, [current, refetch]);
+/** 지금 배포 하나 — 누가·언제, 데이터 세대, 바깥, 설정 표, 직전 대비, 이 배포 위의 QA.
+ *  옛 배포는 배포 상세(식별자 링크)와 QA 실행 상세에서 엽니다. */
+function CurrentDeploy({ env, onIdent, onOpenRun }: {
+  env: Env; onIdent?: (id: string) => void; onOpenRun?: (id: string) => void;
+}) {
+  const d0 = env.deployment;
+  const poll = { refetchInterval: 15000 };
+  const { data: x } = useGetIdent(d0?.id ?? "", { query: { enabled: !!d0, ...poll } });
+  const { data: rows } = useGetDeploys({ slot: env.slot, limit: 2 }, { query: poll });
+  if (!d0) return null;
+  const d = x?.kind === "deployment" ? x.deployment : null;
+  const prev = rows?.[0]?.id === d0.id ? rows[1] : undefined;
+  const diff = d && prev ? deployDiff(d, prev) : [];
+  const runs = x?.runs.slice(0, 3) ?? [];
+  const fakes = fakeList(env);
+  const open = onIdent ? (id: string) => () => onIdent(id) : () => undefined;
   return (
-    <section aria-label="배포 이력" className="shrink-0 px-4 py-3">
-      <h2 className="tag mb-2">배포 이력</h2>
-      {!rows ? null : !rows.length ? (
-        <p className="text-[12px] text-faint">없음</p>
-      ) : (
-        <ol className="relative flex flex-col gap-2.5 before:absolute before:top-1.5 before:bottom-1.5 before:left-[3.5px] before:w-px before:bg-line">
-          {rows.map((d) => (
-            <li key={d.id} className="relative flex gap-2.5">
-              <Dot tone={d.status === "failed" ? "bad" : d.status === "starting" ? "warn" : d.ended_at ? "idle" : "ok"} className="mt-[5px]" />
-              <div className="min-w-0 flex-1">
-                <div className="num flex items-baseline gap-1.5 text-[12px]">
-                  <Id id={d.id} className={d.ended_at ? "text-dim" : "text-ink"} onOpen={onIdent ? () => onIdent(d.id) : undefined} />
-                  <span className="text-faint">{d.action}</span>
-                  {!d.ended_at && <span className="whitespace-nowrap text-[11px] font-medium text-ink">지금</span>}
-                  {d.status === "failed" && <span className="text-[11px] text-bad">실패</span>}
-                  <span className="ml-auto text-[11px] text-faint">{when(d.started_at)}</span>
-                </div>
-                <Shas sha={{ server: d.act_server, ai: d.act_ai, web: d.act_web }} className="text-[11px]" />
-                <div className="flex min-w-0 items-baseline gap-1.5 text-[11px] text-faint"><span className="truncate">{d.actor ?? "—"}</span>{d.data_gen_id && <Id id={d.data_gen_id} />}</div>
-                {d.note && <div className={cn("text-[11px] leading-snug", d.status === "failed" ? "text-[color:var(--el-error-strong)]" : "text-faint")}>{d.note}</div>}
-                {d.config && (
-                  <details className="mt-0.5 text-[11px]">
-                    <summary className="cursor-pointer text-dim hover:text-body">설정 <span className="num text-faint">{d.config_hash}</span></summary>
-                    <dl className="num mt-1 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-2 text-[10.5px]">
-                      <dt className="text-faint">compose</dt><dd className="truncate text-dim">{d.config.compose ?? "—"}</dd>
-                      <dt className="text-faint">프로필</dt><dd className="truncate text-dim">{d.config.profiles || "—"}</dd>
-                      <dt className="text-faint">가짜</dt><dd className="truncate text-dim">{d.config.fakes.join(",") || "—"}</dd>
-                      {Object.entries(d.config.env).filter(([k]) => !/^PORT_|^LAB_ENV$/.test(k)).map(([k, v]) => (
-                        <React.Fragment key={k}><dt className="truncate text-faint" title={k}>{k}</dt>
-                          <dd className="truncate text-dim" title={v}>{v || "—"}</dd></React.Fragment>
-                      ))}
-                    </dl>
-                  </details>
-                )}
-              </div>
-            </li>
+    <section aria-label="지금 배포" className="flex shrink-0 flex-col gap-2 px-4 py-3">
+      <h2 className="tag">지금 배포</h2>
+      <dl className="grid grid-cols-[44px_minmax(0,1fr)] gap-x-2 gap-y-1 text-[12px]">
+        <dt className="tag self-center">배포</dt>
+        <dd className="num flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+          <Id id={d0.id} className="text-ink" onOpen={onIdent && open(d0.id)} />
+          <span className={d0.status === "failed" ? "text-bad" : "text-faint"}>{d0.status === "failed" ? "실패" : d0.action}</span>
+          <span className="text-faint">{when(d0.started_at)}</span>
+        </dd>
+        <dt className="tag self-center">누가</dt>
+        <dd className="num truncate text-body" title={d0.actor ?? ""}>{d0.actor ?? "—"}</dd>
+        <dt className="tag self-center">데이터</dt>
+        <dd><Id id={env.dataGen} className="text-body" onOpen={env.dataGen && onIdent ? open(env.dataGen) : undefined} /></dd>
+        {/* 🔴 돈이 나가는 칸 — 기본이 진짜 업체 호출입니다. */}
+        <dt className="tag self-center">바깥</dt>
+        <dd>{fakes.length === 0 ? <span className="text-ink">진짜</span>
+          : <><span className="text-warn">가짜 </span><span className="text-dim">{fakes.map((f) => FAKE[f as keyof typeof FAKE] ?? f).join(" · ")}</span></>}</dd>
+      </dl>
+      {d0.status === "failed" && d0.note && (
+        <p role="alert" className="text-[12px] leading-snug text-bad">{d0.note}</p>
+      )}
+      {diff.length > 0 && prev && (
+        <p className="num text-[11.5px] leading-snug text-body">
+          <span className="text-faint">직전 <Id id={prev.id} className="text-faint" onOpen={onIdent && open(prev.id)} /> 대비 </span>
+          {diff.join(" · ")}
+        </p>
+      )}
+      {d && <ConfigTable config={d.config} />}
+      {runs.length > 0 && (
+        <div className="flex flex-col gap-1 pt-1">
+          <h3 className="tag">이 배포의 QA</h3>
+          {runs.map((r) => (
+            <button key={r.id} type="button" onClick={() => onOpenRun?.(r.id)}
+              className="flex min-w-0 cursor-pointer flex-col items-start rounded-[4px] py-0.5 text-left hover:bg-secondary/50">
+              <span className="num text-[11.5px] text-dim">{when(r.at)} · {r.id}</span>
+              <Result r={r} />
+            </button>
           ))}
-        </ol>
+        </div>
       )}
     </section>
+  );
+}
+
+/** 목록에 아직 없는(띄우는 중) 또는 컨테이너 없이 실패한 환경 — 작업 출력만. */
+export function EnvPending({ slot, code, label, lines }: { slot: number; code: number | null; label: string | null; lines: Line[] }) {
+  return (
+    <div className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)]">
+      <header className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-2 md:px-5">
+        <span className="size-2 rounded-full" style={{ background: slotColor(slot) }} />
+        <h1 className="num text-[17px] font-semibold text-ink">env-00{slot}</h1>
+        <span className={cn("text-[12.5px] font-medium", code === null ? "text-warn" : "text-bad")}>
+          {code === null ? "띄우는 중" : `실패 · exit ${code}`}
+        </span>
+      </header>
+      <div className="grid min-h-[60vh] md:min-h-0">
+        <LogPane title={label ?? `env-00${slot}`} lines={lines} live={false} />
+      </div>
+    </div>
   );
 }

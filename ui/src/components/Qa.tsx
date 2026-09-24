@@ -3,15 +3,15 @@ import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { LogPane, type Line } from "@/components/LogPane";
-import { ComboCards, FlowDiagram, History, Shas, when } from "@/components/Flow";
-import { Id, idShort } from "@/components/Id";
+import { ComboCards, ConfigTable, FlowDiagram, History, Shas, when } from "@/components/Flow";
+import { Id } from "@/components/Id";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   getGetQaCatalogQueryKey, useGetIdentSuspense, useGetQaCatalog, useGetQaCatalogSuspense, useGetQaFile,
   useGetQaRunSuspense, useGetQaSuspense,
 } from "@/api/gen";
 import {
-  encPath, qaFile, type ComboEntry, type Deployment, type Qa, type QaQuery, type QaRun, type QaRunDetail,
+  encPath, qaFile, type ComboEntry, type Deployment, type Qa, type QaHistory, type QaQuery, type QaRun, type QaRunDetail,
 } from "@/lib/api";
 import { identColor } from "@/lib/palette";
 import type { Env } from "@/lib/lab";
@@ -29,7 +29,7 @@ const STATE: Record<QaRun["state"], { t: string; c: string }> = {
 };
 const verdict = (v: string | null) => v === "pass" ? "✓" : v === "fail" ? "✗" : null;
 
-function Result({ r }: { r: QaRun }) {
+export function Result({ r }: { r: QaRun }) {
   const s = STATE[r.state];
   const tr = r.transcript && r.transcript !== "skip" ? r.transcript : null;
   return (
@@ -345,7 +345,10 @@ const delta = (d: number) => `기준 대비 ${d > 0 ? "+" : d < 0 ? "−" : "±"
 const slugHas = (path: string, test: string) => path.replace(/-/g, " ").includes(test.slice(0, 12).replace(/-/g, " "));
 
 /** 실패가 첫 화면. 실패한 단계 · 기대/실제(에러) · 실패 캡처, 그다음 판정, 그다음 단계 표(직전 통과 대비). */
-function Summary({ run, onOpen }: { run: QaRunDetail; onOpen: (id: string) => void }) {
+const AUTO = "__auto";
+function Summary({ run, onOpen, history, base: baseParam, onBase }: {
+  run: QaRunDetail; onOpen: (id: string) => void; history: QaHistory[]; base?: string; onBase: (id: string | undefined) => void;
+}) {
   const base = run.baseline;
   const baseStep = new Map((base?.steps ?? []).map((s) => [`${s.test}\u0000${s.idx}`, s]));
   const failed = run.steps.filter((s) => s.idx >= 0 && s.status !== "passed" && s.status !== "skipped");
@@ -421,13 +424,24 @@ function Summary({ run, onOpen }: { run: QaRunDetail; onOpen: (id: string) => vo
       <section aria-label="단계" className="flex flex-col">
         <div className="flex flex-wrap items-baseline gap-x-3 pb-1.5 text-[12.5px]">
           <h2 className="text-[13px] font-semibold text-ink">단계</h2>
+          <Select value={baseParam ?? AUTO} onValueChange={(v) => onBase(v === AUTO ? undefined : String(v))}>
+            <SelectTrigger className="h-7 text-[12px]" aria-label="기준">
+              <SelectValue>{(v: string) => v === AUTO ? "기준 직전 통과" : "기준 지정"}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={AUTO}>직전 통과</SelectItem>
+              {history.filter((h) => h.id !== run.id).map((h) => (
+                <SelectItem key={h.id} value={h.id}><span className="num">{h.id}</span><span className={cn("ml-2 text-[12px]", h.state === "pass" ? "text-dim" : "text-bad")}>{STATE[h.state as QaRun["state"]]?.t ?? h.state}</span></SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           {base ? (
             <span className="text-dim">
-              기준 <button type="button" onClick={() => onOpen(base.id)} className="num cursor-pointer text-body underline decoration-line underline-offset-2 hover:text-ink">{idShort(base.id)}</button>
+              <Id id={base.id} className="text-body" onOpen={() => onOpen(base.id)} />
               <span className="num"> · 전체 {dur(base.wallMs)} → {dur(run.wallMs)}</span>
               {changed.length ? <span className="num"> · {changed.map((k) => `${k} ${base.sha[k]!.slice(0, 7)}→${run.sha[k]!.slice(0, 7)}`).join(" · ")}</span> : <span> · SHA 같음</span>}
             </span>
-          ) : <span className="text-dim">기준 없음</span>}
+          ) : <span className="text-dim">없음</span>}
         </div>
         {!run.steps.length ? <p className="text-[12.5px] text-dim">기록 없음</p> : (
           <table className="num w-full border-y border-line text-[12.5px]">
@@ -467,15 +481,15 @@ function Summary({ run, onOpen }: { run: QaRunDetail; onOpen: (id: string) => vo
   );
 }
 
-export function QaRunView({ id, tab: tabParam, onTab, onBack, onIdent, onOpen, onRerun }: {
-  id: string; tab?: string; onTab: (tab: string) => void;
+export function QaRunView({ id, tab: tabParam, onTab, base, onBase, onBack, onIdent, onOpen, onRerun }: {
+  id: string; tab?: string; onTab: (tab: string) => void; base?: string; onBase: (id: string | undefined) => void;
   onBack: () => void; onIdent: (id: string) => void; onOpen: (id: string) => void;
   onRerun: (slot: number, combo: string) => void;
 }) {
   // 옛 ?tab=report 는 요약으로 — 보고서의 단계 표·관찰·판정은 요약에 있고 report.md 원문은 파일에 있습니다.
   const tab: Tab = (["summary", "shots", "video", "logs", "files"] as const).find((t) => t === tabParam) ?? "summary";
   // 도는 동안만 다시 묻습니다.
-  const { data: run } = useGetQaRunSuspense(id, { query: {
+  const { data: run } = useGetQaRunSuspense(id, base ? { base } : undefined, { query: {
     refetchInterval: (q) => (q.state.data?.state === "running" || q.state.data?.state === "starting" ? 4000 : false) } });
   const { data: history = [] } = useGetQaCatalog({ query: { enabled: !!run.combo,
     select: (c) => c.combos.find((x) => x.name === run.combo)?.history ?? [] } });
@@ -559,7 +573,7 @@ export function QaRunView({ id, tab: tabParam, onTab, onBack, onIdent, onOpen, o
         </div>
       ) : (
         <div className="thin-scroll min-h-0 overflow-y-auto px-4 py-4 md:px-6">
-          {tab === "summary" && <Summary run={run} onOpen={onOpen} />}
+          {tab === "summary" && <Summary run={run} onOpen={onOpen} history={history} base={base} onBase={onBase} />}
 
           {tab === "shots" && (!shots.length ? <p className="text-[13px] text-dim">없음</p> : (
             <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3">
@@ -644,7 +658,8 @@ export function IdentView({ id, onBack, onOpen, onIdent }: {
                 <dt className="tag self-center">시각</dt>
                 <dd className="num text-body">{when(d.started_at)}{d.finished_at && ` → ${when(d.finished_at)}`}{d.ended_at && <span className="text-faint"> · 끝 {when(d.ended_at)}</span>}</dd>
                 <dt className="tag self-center">lab</dt><dd className="num text-dim">{d.lab_sha?.slice(0, 8) ?? "—"}</dd>
-                <dt className="tag self-center">설정</dt><dd className="num text-dim">{d.config_hash ?? "—"}{d.config?.fakes.length ? ` · 가짜 ${d.config.fakes.join(",")}` : ""}</dd>
+                <dt className="tag self-center">바깥</dt><dd className="num text-body">{d.config?.fakes.length ? `가짜 ${d.config.fakes.join(",")}` : "진짜"}</dd>
+                <dt className="tag">설정</dt><dd><ConfigTable config={d.config} className="max-w-[640px] text-[12px]" /></dd>
                 {d.note && <><dt className="tag self-center">메모</dt><dd className={d.status === "failed" ? "text-bad" : "text-dim"}>{d.note}</dd></>}
               </dl>
             );

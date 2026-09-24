@@ -2,7 +2,7 @@ import type { View } from "@/components/Shell";
 
 /**
  * 화면 ↔ 주소. 라우터를 들이지 않고 path 로 화면을, query 로 탭·필터를 싣습니다.
- *   /env/1 · /new · /activity · /qa?state=fail&combo=smoke&page=2 · /qa/run/<RUN ID>?tab=logs · /ident/<dep_…|data_…>
+ *   /env/1 · /new · /activity · /qa?state=fail&combo=smoke&page=2 · /qa/run/<RUN ID>?tab=logs&base=<RUN ID> · /ident/<dep_…|data_…>
  * 서버(`platform/server.mjs`)가 이 path 들에 index.html 을 돌려줍니다.
  */
 export function parse(loc: Location = location): View | null {
@@ -13,7 +13,7 @@ export function parse(loc: Location = location): View | null {
   if (p === "/new") return { kind: "new" };
   if (p === "/activity") return { kind: "activity" };
   if (p === "/qa") return { kind: "qa" };
-  if ((m = /^\/qa\/run\/([^/]+)$/.exec(p))) return { kind: "qa-run", id: decodeURIComponent(m[1]), tab: q.get("tab") ?? undefined };
+  if ((m = /^\/qa\/run\/([^/]+)$/.exec(p))) return { kind: "qa-run", id: decodeURIComponent(m[1]), tab: q.get("tab") ?? undefined, base: q.get("base") ?? undefined };
   if ((m = /^\/ident\/([^/]+)$/.exec(p))) return { kind: "ident", id: decodeURIComponent(m[1]) };
   return null;
 }
@@ -24,7 +24,12 @@ export function toUrl(v: View): string {
     case "new": return "/new";
     case "activity": return "/activity";
     case "qa": return "/qa";
-    case "qa-run": return `/qa/run/${encodeURIComponent(v.id)}${v.tab && v.tab !== "summary" ? `?tab=${v.tab}` : ""}`;
+    case "qa-run": {
+      const q = new URLSearchParams();
+      if (v.tab && v.tab !== "summary") q.set("tab", v.tab);
+      if (v.base) q.set("base", v.base);
+      return `/qa/run/${encodeURIComponent(v.id)}${q.size ? `?${q}` : ""}`;
+    }
     case "ident": return `/ident/${encodeURIComponent(v.id)}`;
   }
 }

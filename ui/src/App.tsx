@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Shell, type View } from "@/components/Shell";
-import { EnvView } from "@/components/EnvView";
+import { EnvPending, EnvView } from "@/components/EnvView";
 import { NewEnvView } from "@/components/NewEnvView";
 import { Activity } from "@/components/Activity";
 import { IdentView, QaRunView, QaView } from "@/components/Qa";
@@ -56,6 +56,8 @@ export default function App() {
     return () => removeEventListener("popstate", onPop);
   }, []);
   const [job, setJob] = React.useState<number | null>(null);
+  // 실패로 끝난 작업의 환경. 컨테이너 없이 실패하면 목록에 없는데, 그 출력을 보여 줄 자리를 남깁니다.
+  const [failedJob, setFailedJob] = React.useState<{ slot: number; code: number } | null>(null);
   const [lines, setLines] = React.useState<Line[]>([]);
   const [pick, setPick] = React.useState("");   // "" = 환경 전체
   // 작업 출력을 보고 있을 때의 이름. 🔴 **없으면 제목이 거짓말을 합니다** —
@@ -118,6 +120,7 @@ export default function App() {
       const { code } = JSON.parse((e as MessageEvent).data);
       // 실패는 창으로 알립니다. 새 환경이 실패하면 보던 화면이 사라져 출력 칸도 같이 사라집니다.
       if (code !== 0) say(`${label} 실패`, <pre className="whitespace-pre-wrap text-[12px]">{errs.slice(-4).join("\n") || `exit ${code}`}</pre>);
+      if (code !== 0 && slot !== null) setFailedJob({ slot, code });
       append({ text: code === 0 ? "— 완료 —" : `— 실패 (exit ${code}) —`, kind: code === 0 ? "meta" : "err" });
       src.close(); es.current = null; watching.current = null; setJob(null); load();
       // 🔴 **자동으로 로그로 넘어가지 않습니다.** 예전엔 400ms 뒤에 전체 로그가 덮어썼는데,
@@ -137,8 +140,10 @@ export default function App() {
   }
 
   async function fire(v: PostEnvActionMutationVariables, label: string) {
+    // 응답 전부터 이 환경이 작업 중입니다 — 안 그러면 아직 목록에 없는 새 환경을 「사라졌다」며 다른 데로 옮깁니다.
+    setJob(v.slot); setFailedJob(null);
     try { watchJob((await envAction.mutateAsync(v)).jobId, v.slot, label); }
-    catch (e) { const f = failText(e); say(f.title, f.body); }
+    catch (e) { setJob(null); const f = failText(e); say(f.title, f.body); }
   }
 
   const freeSlots = [...Array(state.maxSlot)].map((_, i) => i + 1)
@@ -150,21 +155,25 @@ export default function App() {
     setView(state.slots.length ? { kind: "env", slot: state.slots[0].slot } : { kind: "new" }, true);
   }, [state, loading, view]);
 
-  // 보던 환경이 사라지면(내렸으면) 다른 데로 옮깁니다.
+  // 보던 환경이 사라지면(내렸으면) 다른 데로 옮깁니다. 띄우는 중이거나 방금 실패한 환경은 그 자리에 둡니다.
   React.useEffect(() => {
-    if (view?.kind === "env" && !loading && job !== view.slot && !state.slots.some((e) => e.slot === view.slot)) {
+    if (view?.kind !== "env") { if (failedJob) setFailedJob(null); return; }
+    if (failedJob && failedJob.slot !== view.slot) setFailedJob(null);
+    if (!loading && job !== view.slot && failedJob?.slot !== view.slot && !state.slots.some((e) => e.slot === view.slot)) {
       setView(state.slots.length ? { kind: "env", slot: state.slots[0].slot } : { kind: "new" }, true);
     }
-  }, [state, view, loading, job]);
+  }, [state, view, loading, job, failedJob]);
 
   // 환경을 고르면 그 환경의 전체 로그를 바로 흘립니다 — **빈 칸을 보여 주지 않습니다.**
+  // 주소로 바로 열면 상태를 읽기 전이라 목록이 비어 있습니다. 있는 것을 확인한 뒤에 붙습니다.
   const shownSlot = view?.kind === "env" ? view.slot : null;
+  const shownUp = shownSlot !== null && state.slots.some((e) => e.slot === shownSlot);
   React.useEffect(() => {
-    if (shownSlot === null || job !== null) return;
+    if (shownSlot === null || !shownUp || job !== null) return;
     tailLogs(shownSlot, "");
     return () => { es.current?.close(); es.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shownSlot]);
+  }, [shownSlot, shownUp]);
 
   async function act(slot: number, a: string) {
     const env = state.slots.find((e) => e.slot === slot);
@@ -279,6 +288,7 @@ export default function App() {
         ) : view?.kind === "qa-run" ? (
           <Screen resetKey={`run:${view.id}`} fallback={<Skeleton kind="qa-run" />}>
             <QaRunView key={view.id} id={view.id} tab={view.tab} onTab={(tab) => setView({ ...view, tab })} onBack={goBack}
+              base={view.base} onBase={(base) => setView({ ...view, base })}
               onIdent={openIdent} onOpen={(id) => setView({ kind: "qa-run", id })}
               onRerun={async (slot, combo) => {
                 const entry = (await qc.fetchQuery(getGetQaCatalogQueryOptions())).combos.find((c) => c.name === combo);
@@ -308,7 +318,9 @@ export default function App() {
         ) : cur ? (
           <EnvView env={cur} working={job === cur.slot} pick={pick} jobLabel={jobLabel}
             onPick={(svc) => tailLogs(cur.slot, svc)} lines={lines}
-            onAct={(a) => act(cur.slot, a)} onIdent={openIdent} />
+            onAct={(a) => act(cur.slot, a)} onIdent={openIdent} onOpenRun={(id) => setView({ kind: "qa-run", id })} />
+        ) : view?.kind === "env" && (job === view.slot || failedJob?.slot === view.slot) ? (
+          <EnvPending slot={view.slot} code={job === view.slot ? null : failedJob!.code} label={jobLabel} lines={lines} />
         ) : null}
       </Shell>
 
