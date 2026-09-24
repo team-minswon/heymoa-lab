@@ -144,14 +144,16 @@ const run = (cmd, args, opts = {}) => {
 const actorNow = () => process.env.LAB_ACTOR || process.env.USER || "cli";
 
 /** `KEY=VAL` 줄들. 비밀로 보이는 이름은 값 대신 sha256 앞 12자 — 바뀐 것은 보이고 값은 안 남습니다. */
-const SECRETISH = /KEY|SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL|PRIVATE/;
+// 이름의 한 마디로 봅니다 — `PORT_VALKEY` 의 VALKEY 는 KEY 가 아니고, `…_COOKIE_NAME` 은 이름입니다.
+const SECRETISH = /(^|_)(KEY|SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL|PRIVATE)(_|$)/;
+const secretish = (k) => SECRETISH.test(k) && !/_NAME$/.test(k);
 function envFile(path, { maskAll = false } = {}) {
   if (!existsSync(path)) return null;
   const out = {};
   for (const line of readFileSync(path, "utf8").split("\n")) {
     const m = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line.trim());
     if (!m) continue;
-    out[m[1]] = (maskAll || SECRETISH.test(m[1])) && m[2] ? `sha256:${sha256(m[2]).slice(0, 12)}` : m[2];
+    out[m[1]] = (maskAll || secretish(m[1])) && m[2] ? `sha256:${sha256(m[2]).slice(0, 12)}` : m[2];
   }
   return out;
 }
