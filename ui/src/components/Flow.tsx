@@ -43,11 +43,11 @@ export function ConfigTable({ config, className }: { config: Deployment["config"
   const rows = cfgRows(config).sort(([a], [b]) => Number(custom.has(b)) - Number(custom.has(a)));
   const secrets = Object.keys(config.secrets ?? {});
   return (
-    <dl className={cn("num grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-[11.5px]", className)}>
+    <dl className={cn("num grid grid-cols-[minmax(0,max-content)_minmax(10rem,1fr)] gap-x-4 gap-y-1 text-[11.5px] leading-snug", className)}>
       {rows.map(([k, v]) => (
         <React.Fragment key={k}>
-          <dt className={cn("truncate", custom.has(k) ? "font-medium text-ink" : "text-faint")} title={k}>{k}</dt>
-          <dd className={cn("truncate", custom.has(k) ? "text-ink" : "text-dim")} title={v}>{v || "—"}</dd>
+          <dt className={cn("break-all", custom.has(k) ? "font-medium text-ink" : "text-faint")}>{k}</dt>
+          <dd className={cn("break-all", custom.has(k) ? "text-ink" : "text-dim")}>{v || "—"}</dd>
         </React.Fragment>
       ))}
       {secrets.length > 0 && <>

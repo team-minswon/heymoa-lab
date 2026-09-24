@@ -27,7 +27,7 @@ https://lab.realillust.com/ — 랩의 환경을 띄우고 내리고 로그를 �
 | 조합 → 동선 → 단계 카탈로그 | `server.mjs` 의 `parseSpec()` — `test("…")`·`test.step("…")` 를 정적으로 읽는다. 단계 안에 `expect(`·`expect.poll(`·`throw` 가 있으면 판정(●), `expect.soft` 만 있으면 기록(○). `/api/qa/catalog` |
 | QA 기록·배포 API | `/api/qa`(SQL 로 거르기·쪽) · `/api/qa/run/<ID>` · `/api/deploys?slot=N`. 쓰는 곳은 없다 — 기록은 `labdb.mjs` 로만 |
 | QA 화면 | `ui/src/components/Qa.tsx`(목록·실행·상세), 흐름도·조합 카드 `Flow.tsx`, 보고서 렌더 `Markdown.tsx` |
-| 지금 배포(환경 화면) | `EnvView.tsx` 의 `CurrentDeploy`. 설정 표·직전 대비는 `Flow.tsx` 의 `ConfigTable`·`deployDiff`, 「기본과 다른 키」는 `server.mjs` 의 `customKeys()` |
+| 지금 배포(환경 화면 오른쪽 「배포」 탭, `?tab=deploy`) | `EnvView.tsx` 의 `CurrentDeploy`. 설정 표·직전 대비는 `Flow.tsx` 의 `ConfigTable`·`deployDiff`, 「기본과 다른 키」는 `server.mjs` 의 `customKeys()` |
 | 화면 흐름(무엇을 어디서) | `docs.html` 의 「화면 흐름」 |
 | 왼쪽 레일·바닥 띠 | `ui/src/components/Shell.tsx` |
 | 작업 출력 흘리기 | `ui/src/App.tsx` 의 `watchJob`, 서버 `runLab()` |

@@ -7,7 +7,7 @@ import { ENV_MiB, envState, type Env } from "@/lib/lab";
 import type { Host } from "@/lib/box";
 import { cn } from "@/lib/utils";
 
-export type View = { kind: "env"; slot: number } | { kind: "new" } | { kind: "activity" }
+export type View = { kind: "env"; slot: number; tab?: "deploy" } | { kind: "new" } | { kind: "activity" }
   | { kind: "qa" } | { kind: "qa-run"; id: string; tab?: string; base?: string } | { kind: "ident"; id: string };
 
 const TONE = { run: "ok", busy: "warn", fail: "bad", idle: "idle" } as const;

@@ -78,9 +78,11 @@ function Custom({ svc, kv }: { svc: string; kv: Record<string, string> }) {
 }
 
 export function EnvView({
-  env, working, pick, jobLabel, onPick, lines, onAct, onIdent, onOpenRun,
+  env, working, pick, jobLabel, onPick, lines, onAct, onIdent, onOpenRun, tab, onTab,
 }: {
   env: Env; working: boolean;
+  tab?: "deploy";                     // 오른쪽 칸 — 없으면 로그
+  onTab: (tab: "deploy" | undefined) => void;
   pick: string;                       // "" = 전체
   jobLabel: string | null;            // 작업 출력을 보고 있으면 그 이름
   onPick: (service: string) => void;
@@ -181,7 +183,7 @@ export function EnvView({
             </button>
           )}
 
-          <button onClick={() => onPick("")}
+          <button onClick={() => { onPick(""); onTab(undefined); }}
             className={cn("relative flex h-9 shrink-0 items-center border-b border-line-soft px-4 text-left text-[13px] transition-colors",
               pick === "" ? "bg-secondary text-ink" : "text-dim hover:bg-secondary/55")}>
             {pick === "" && <span className="absolute top-0 bottom-0 left-0 w-[2px]" style={{ background: "var(--lab-ink)" }} />}
@@ -192,7 +194,7 @@ export function EnvView({
             const m = memPair(s.mem);
             const on = pick === s.name;
             return (
-              <button key={s.name} onClick={() => onPick(s.name)}
+              <button key={s.name} onClick={() => { onPick(s.name); onTab(undefined); }}
                 className={cn("relative grid shrink-0 grid-cols-[10px_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1 border-b border-line-soft px-4 py-2 text-left transition-colors",
                   on ? "bg-secondary" : "hover:bg-secondary/45")}>
                 {/* 고른 줄만 강조색 막대. 색 규칙 그대로 -- 강조색은 「고른 것」 전용입니다. */}
@@ -219,15 +221,28 @@ export function EnvView({
               </button>
             );
           })}
-          <CurrentDeploy env={env} onIdent={onIdent} onOpenRun={onOpenRun} />
         </aside>
 
-        <div className="grid h-[70vh] md:h-auto md:min-h-0">
-        <LogPane
-          title={jobLabel ?? (pick ? `${env.name} · ${pick}` : `${env.name} · 전체`)}
-          lines={lines}
-          // 작업 출력은 **실시간이 아닙니다** — 끝난 결과입니다. 배지를 달면 거짓말입니다.
-          live={!jobLabel && !working && st !== "idle"} />
+        <div className="grid h-[70vh] grid-rows-[auto_minmax(0,1fr)] md:h-auto md:min-h-0">
+          <div className="flex items-center gap-1 border-b border-line px-3 py-1.5">
+            {([[undefined, "로그"], ["deploy", "배포"]] as const).map(([k, t]) => (
+              <button key={t} onClick={() => onTab(k)}
+                className={cn("shrink-0 cursor-pointer rounded-[5px] px-2.5 py-1 text-[12.5px] transition-colors",
+                  tab === k ? "bg-secondary text-ink" : "text-dim hover:text-body")}>
+                {t}
+                {k && env.deployment?.status === "failed" && <span className="ml-1.5 text-bad">실패</span>}
+              </button>
+            ))}
+          </div>
+          {/* 로그는 숨기기만 합니다 — 찾기·따라가기 상태를 잃지 않게. */}
+          <div className={cn("grid min-h-0", tab && "hidden")}>
+            <LogPane
+              title={jobLabel ?? (pick ? `${env.name} · ${pick}` : `${env.name} · 전체`)}
+              lines={lines}
+              // 작업 출력은 **실시간이 아닙니다** — 끝난 결과입니다. 배지를 달면 거짓말입니다.
+              live={!jobLabel && !working && st !== "idle"} />
+          </div>
+          {tab === "deploy" && <CurrentDeploy env={env} onIdent={onIdent} onOpenRun={onOpenRun} />}
         </div>
       </div>
     </div>
@@ -243,7 +258,7 @@ function CurrentDeploy({ env, onIdent, onOpenRun }: {
   const poll = { refetchInterval: 15000 };
   const { data: x } = useGetIdent(d0?.id ?? "", { query: { enabled: !!d0, ...poll } });
   const { data: rows } = useGetDeploys({ slot: env.slot, limit: 2 }, { query: poll });
-  if (!d0) return null;
+  if (!d0) return <p className="px-4 py-3 text-[12.5px] text-faint">—</p>;
   const d = x?.kind === "deployment" ? x.deployment : null;
   const prev = rows?.[0]?.id === d0.id ? rows[1] : undefined;
   const diff = d && prev ? deployDiff(d, prev) : [];
@@ -251,9 +266,8 @@ function CurrentDeploy({ env, onIdent, onOpenRun }: {
   const fakes = fakeList(env);
   const open = onIdent ? (id: string) => () => onIdent(id) : () => undefined;
   return (
-    <section aria-label="지금 배포" className="flex shrink-0 flex-col gap-2 px-4 py-3">
-      <h2 className="tag">지금 배포</h2>
-      <dl className="grid grid-cols-[44px_minmax(0,1fr)] gap-x-2 gap-y-1 text-[12px]">
+    <section aria-label="지금 배포" className="thin-scroll flex min-h-0 flex-col gap-3 overflow-y-auto px-4 py-3 md:px-5">
+      <dl className="grid grid-cols-[44px_minmax(0,1fr)] gap-x-2 gap-y-1 text-[12.5px]">
         <dt className="tag self-center">배포</dt>
         <dd className="num flex min-w-0 flex-wrap items-baseline gap-x-1.5">
           <Id id={d0.id} className="text-ink" onOpen={onIdent && open(d0.id)} />
@@ -261,7 +275,7 @@ function CurrentDeploy({ env, onIdent, onOpenRun }: {
           <span className="text-faint">{when(d0.started_at)}</span>
         </dd>
         <dt className="tag self-center">누가</dt>
-        <dd className="num truncate text-body" title={d0.actor ?? ""}>{d0.actor ?? "—"}</dd>
+        <dd className="num break-all text-body">{d0.actor ?? "—"}</dd>
         <dt className="tag self-center">데이터</dt>
         <dd><Id id={env.dataGen} className="text-body" onOpen={env.dataGen && onIdent ? open(env.dataGen) : undefined} /></dd>
         {/* 🔴 돈이 나가는 칸 — 기본이 진짜 업체 호출입니다. */}
@@ -273,12 +287,12 @@ function CurrentDeploy({ env, onIdent, onOpenRun }: {
         <p role="alert" className="text-[12px] leading-snug text-bad">{d0.note}</p>
       )}
       {diff.length > 0 && prev && (
-        <p className="num text-[11.5px] leading-snug text-body">
+        <p className="num break-all text-[12px] leading-snug text-body">
           <span className="text-faint">직전 <Id id={prev.id} className="text-faint" onOpen={onIdent && open(prev.id)} /> 대비 </span>
           {diff.join(" · ")}
         </p>
       )}
-      {d && <ConfigTable config={d.config} />}
+      {d && <ConfigTable config={d.config} className="text-[12px]" />}
       {runs.length > 0 && (
         <div className="flex flex-col gap-1 pt-1">
           <h3 className="tag">이 배포의 QA</h3>

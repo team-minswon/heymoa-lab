@@ -317,6 +317,7 @@ export default function App() {
           </div>
         ) : cur ? (
           <EnvView env={cur} working={job === cur.slot} pick={pick} jobLabel={jobLabel}
+            tab={view?.kind === "env" ? view.tab : undefined} onTab={(tab) => setView({ kind: "env", slot: cur.slot, tab })}
             onPick={(svc) => tailLogs(cur.slot, svc)} lines={lines}
             onAct={(a) => act(cur.slot, a)} onIdent={openIdent} onOpenRun={(id) => setView({ kind: "qa-run", id })} />
         ) : view?.kind === "env" && (job === view.slot || failedJob?.slot === view.slot) ? (

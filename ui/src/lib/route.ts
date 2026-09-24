@@ -2,14 +2,14 @@ import type { View } from "@/components/Shell";
 
 /**
  * 화면 ↔ 주소. 라우터를 들이지 않고 path 로 화면을, query 로 탭·필터를 싣습니다.
- *   /env/1 · /new · /activity · /qa?state=fail&combo=smoke&page=2 · /qa/run/<RUN ID>?tab=logs&base=<RUN ID> · /ident/<dep_…|data_…>
+ *   /env/1?tab=deploy · /new · /activity · /qa?state=fail&combo=smoke&page=2 · /qa/run/<RUN ID>?tab=logs&base=<RUN ID> · /ident/<dep_…|data_…>
  * 서버(`platform/server.mjs`)가 이 path 들에 index.html 을 돌려줍니다.
  */
 export function parse(loc: Location = location): View | null {
   const p = loc.pathname.replace(/\/+$/, "");
   const q = new URLSearchParams(loc.search);
   let m;
-  if ((m = /^\/env\/([1-9])$/.exec(p))) return { kind: "env", slot: Number(m[1]) };
+  if ((m = /^\/env\/([1-9])$/.exec(p))) return { kind: "env", slot: Number(m[1]), tab: q.get("tab") === "deploy" ? "deploy" : undefined };
   if (p === "/new") return { kind: "new" };
   if (p === "/activity") return { kind: "activity" };
   if (p === "/qa") return { kind: "qa" };
@@ -20,7 +20,7 @@ export function parse(loc: Location = location): View | null {
 
 export function toUrl(v: View): string {
   switch (v.kind) {
-    case "env": return `/env/${v.slot}`;
+    case "env": return `/env/${v.slot}${v.tab ? `?tab=${v.tab}` : ""}`;
     case "new": return "/new";
     case "activity": return "/activity";
     case "qa": return "/qa";

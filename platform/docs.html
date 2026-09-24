@@ -89,8 +89,8 @@ td code { overflow-wrap: anywhere }
   <div class="scroll"><table>
     <tr><th>하려는 것</th><th>누르는 순서</th><th>주소</th></tr>
     <tr><td class="n">내 변경 올려 보기</td><td>새 환경 → 버전(ECR SHA · web 브랜치) → 띄우기 → 그 자리에서 출력 → 주소 링크</td><td><code>/new</code> → <code>/env/N</code></td></tr>
-    <tr><td class="n">띄우기 실패 원인</td><td>실패하면 <code>/env/N</code> 에 출력이 남고 마지막 오류 줄이 창으로. 배포가 <code>failed</code> 면 「지금 배포」에 사유</td><td><code>/env/N</code></td></tr>
-    <tr><td class="n">지금 무엇이 도나</td><td>환경 → 「지금 배포」: 배포·누가·언제·데이터 세대·바깥·설정 표(기본과 다른 키 진하게)·직전 대비 바뀐 것·이 배포의 QA</td><td><code>/env/N</code></td></tr>
+    <tr><td class="n">띄우기 실패 원인</td><td>실패하면 <code>/env/N</code> 에 출력이 남고 마지막 오류 줄이 창으로. 배포가 <code>failed</code> 면 「배포」 탭에 사유</td><td><code>/env/N?tab=deploy</code></td></tr>
+    <tr><td class="n">지금 무엇이 도나</td><td>환경 → 오른쪽 「배포」 탭: 배포·누가·언제·데이터 세대·바깥·설정 표(기본과 다른 키 진하게)·직전 대비 바뀐 것·이 배포의 QA</td><td><code>/env/N?tab=deploy</code></td></tr>
     <tr><td class="n">옛 배포 · 그때 설정</td><td>식별자 ↗ → 배포 상세. QA 실행 상세의 배포 ↗ 도 같은 곳</td><td><code>/ident/dep_…</code></td></tr>
     <tr><td class="n">로그</td><td>환경 → 서비스</td><td><code>/env/N</code></td></tr>
     <tr><td class="n">QA 돌리기</td><td>QA → 환경 · 조합 → 실행 → 확인(과금) → 도는 중의 「열기」</td><td><code>/qa</code> → <code>/qa/run/ID</code></td></tr>
