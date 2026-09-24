@@ -43,8 +43,8 @@ async function endMeeting(p: Page, file: string) {
   writeFileSync(`${RUN}/${file}-get.json`, JSON.stringify({ status: g.status(), body: await g.json().catch(() => null) }, null, 2));
 }
 
-test("S1 — A 가 녹음하는 중에 B 가 회의를 종료한다", async ({ a, b }) => {
-  const path = await newMeeting(a, "S1 강제종료");
+test("A 가 녹음하는 중에 B 가 회의를 종료한다", async ({ a, b }) => {
+  const path = await newMeeting(a, "상대 종료");
   await b.goto(`${path}?view=full`);
   await status(b, "시작 전");
 
@@ -53,8 +53,8 @@ test("S1 — A 가 녹음하는 중에 B 가 회의를 종료한다", async ({ a
     await status(a, "기록 중");
     await status(b, "기록 중");
     await a.waitForTimeout(30_000);
-    await snap(a, "S1-A-녹음중");
-    await snap(b, "S1-B-보는중");
+    await snap(a, "상대종료-A-녹음중");
+    await snap(b, "상대종료-B-보는중");
   });
 
   await test.step("B 종료 — A 의 ACTIVE 세션이 서버에서 끊긴다", async () => {
@@ -63,11 +63,11 @@ test("S1 — A 가 녹음하는 중에 B 가 회의를 종료한다", async ({ a
     const uiEnd = await bEnd.isVisible().catch(() => false);
     note("s1-b-end-button-visible", { visible: uiEnd });
     expect.soft(uiEnd, "B 화면에 회의 종료 버튼이 없습니다 — 화면이 비시작자를 막습니다").toBe(true);
-    if (uiEnd) await endMeeting(b, "S1-end");
+    if (uiEnd) await endMeeting(b, "상대종료-end");
     else {
       const id = path.split("/").pop();
       const r = await b.request.post(`/v1/notes/${id}/meeting-end`);
-      writeFileSync(`${RUN}/S1-end-post.json`, JSON.stringify({ via: "api", status: r.status(), body: await r.json().catch(() => null) }, null, 2));
+      writeFileSync(`${RUN}/상대종료-end-post.json`, JSON.stringify({ via: "api", status: r.status(), body: await r.json().catch(() => null) }, null, 2));
       expect(r.status(), "B 의 종료 API").toBeLessThan(300);
       await b.reload();
     }
@@ -76,13 +76,13 @@ test("S1 — A 가 녹음하는 중에 B 가 회의를 종료한다", async ({ a
     await status(a, "종료됨");
     await expect(dock(a).getByRole("button", { name: "중지" })).toBeHidden({ timeout: 20_000 });
     await a.waitForTimeout(20_000); // 뒤늦은 오디오 정산을 기다립니다 — DB 판정은 check.sh
-    await snap(a, "S1-A-종료후");
-    await snap(b, "S1-B-종료후");
+    await snap(a, "상대종료-A-종료후");
+    await snap(b, "상대종료-B-종료후");
   });
 });
 
-test("S4 — A·B 교대: 거부 → A 중지 → B 재개 → B 중지 → A 종료", async ({ a, b }) => {
-  const path = await newMeeting(a, "S4 교대");
+test("A·B 교대: 거부 → A 중지 → B 재개 → B 중지 → A 종료", async ({ a, b }) => {
+  const path = await newMeeting(a, "교대");
   await b.goto(`${path}?view=full`);
 
   await test.step("A 시작 · B 는 녹음 중에 시작할 수 없다", async () => {
@@ -92,7 +92,7 @@ test("S4 — A·B 교대: 거부 → A 중지 → B 재개 → B 중지 → A �
     // B 화면에 시작·재개 버튼이 없거나, 눌러도 거부되어야 합니다.
     const bStart = dock(b).getByRole("button", { name: /^(회의 시작|재개)$/ });
     note("s4-b-controls-while-a-records", { visible: await bStart.isVisible().catch(() => false), dock: await dock(b).innerText().catch(() => "") });
-    await snap(b, "S4-B-A녹음중");
+    await snap(b, "교대-B-A녹음중");
     await a.waitForTimeout(20_000);
   });
 
@@ -100,7 +100,7 @@ test("S4 — A·B 교대: 거부 → A 중지 → B 재개 → B 중지 → A �
     await dock(a).getByRole("button", { name: "중지" }).click();
     await status(a, "중지됨");
     await status(b, "중지됨");
-    await snap(b, "S4-B-중지됨");
+    await snap(b, "교대-B-중지됨");
   });
 
   await test.step("B 재개 → A 화면 기록 중", async () => {
@@ -113,17 +113,17 @@ test("S4 — A·B 교대: 거부 → A 중지 → B 재개 → B 중지 → A �
     await status(b, "기록 중");
     await status(a, "기록 중");
     await b.waitForTimeout(20_000);
-    await snap(a, "S4-A-B녹음중");
+    await snap(a, "교대-A-B녹음중");
   });
 
   await test.step("B 중지 → A 종료", async () => {
     await dock(b).getByRole("button", { name: "중지" }).click();
     await status(b, "중지됨");
     await status(a, "중지됨");
-    await endMeeting(a, "S4-end");
+    await endMeeting(a, "교대-end");
     await status(a, "종료됨");
     await status(b, "종료됨");
-    await snap(a, "S4-A-종료");
-    await snap(b, "S4-B-종료");
+    await snap(a, "교대-A-종료");
+    await snap(b, "교대-B-종료");
   });
 });

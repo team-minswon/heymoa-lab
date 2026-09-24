@@ -199,7 +199,7 @@ export default function App() {
     const d = env?.deployment;
     const waits = qaRunning.length + (qa?.queue.length ?? 0) > 0;
     const go = await confirm<boolean>({
-      title: `${waits ? "대기열" : "실행"} · env-00${slot} · ${entry.name}`,
+      title: `${waits ? "대기열" : "실행"} · env-00${slot} · ${entry.label}`,
       wide: "xl",
       body: (<>Soniox · pyannote · LLM 실제 호출 · <b className="text-ink">과금</b>
         {entry.estimateMs ? <> · 예상 <b className="num text-ink">{fmtDur(entry.estimateMs)}</b></> : null}</>),

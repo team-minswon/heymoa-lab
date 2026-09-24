@@ -4,13 +4,11 @@ import { cn } from "@/lib/utils";
 
 /**
  * 짧은 표기 = 종류 접두 + 6~8자. 전체는 hover(title), 누르면 전체를 복사합니다.
- *   실행 20260923T124813Z → run_09231248 (월일시분 — 폴더 이름이 시각이라 접두만 붙입니다)
+ *   실행 20260923T124813Z → 그대로 (주소·폴더·S3·보고서 제목이 다 이 이름입니다)
  *   dep_/data_/q_/act_<ULID> → 접두 + 뒤 6자 (ULID 앞 10자는 시각이라 하루 안에서 거의 같습니다)
  */
 export function idShort(id: string | null | undefined): string {
   if (!id) return "—";
-  const run = /^\d{4}(\d{4})T(\d{4})\d{2}Z$/.exec(id);
-  if (run) return `run_${run[1]}${run[2]}`;
   const u = /^([a-z]+)_([0-9A-Z]{26})$/.exec(id);
   if (u) return `${u[1]}_${u[2].slice(-6)}`;
   return id;

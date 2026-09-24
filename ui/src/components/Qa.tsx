@@ -3,7 +3,6 @@ import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { LogPane, type Line } from "@/components/LogPane";
-import { Markdown } from "@/components/Markdown";
 import { ComboCards, FlowDiagram, History, Shas, when } from "@/components/Flow";
 import { Id, idShort } from "@/components/Id";
 import { useQueryClient } from "@tanstack/react-query";
@@ -37,10 +36,13 @@ function Result({ r }: { r: QaRun }) {
     <span className="num flex min-w-0 flex-wrap items-baseline gap-x-2.5 text-[12px]">
       <span className={cn("font-sans text-[12.5px] font-medium", s.c)}>{s.t}</span>
       {r.passed !== null && (
-        <span className="text-dim">{r.passed}{!!r.failed && <span className="text-bad">/{r.failed}</span>}{!!r.flaky && <span className="text-warn">~{r.flaky}</span>}</span>
+        <span className="text-dim">동선 {r.passed + (r.failed ?? 0) + (r.flaky ?? 0)}
+          {!!r.failed && <span className="text-bad"> · {r.failed}개 깨짐</span>}
+          {!!r.flaky && <span className="text-warn"> · 재시도 통과 {r.flaky}</span>}</span>
       )}
       {tr && <span className={tr === "pass" ? "text-dim" : "text-bad"}>전사{verdict(tr)}</span>}
       {r.chat && <span className={r.chat === "pass" ? "text-dim" : "text-bad"}>채팅{verdict(r.chat)}</span>}
+      {r.observations && <span className="text-warn">관찰 {r.observations}</span>}
     </span>
   );
 }
@@ -90,14 +92,21 @@ function Pager({ page, pages, onPage }: { page: number; pages: number; onPage: (
   );
 }
 
-const comboOf = (r: QaRun) => r.combo ?? (r.specs.map((s) => s.replace(/^tests\/|\.spec\.ts$/g, "")).join(" + ") || "—");
+/** 조합의 화면 이름(qa/run.sh COMBOS 넷째 칸). 값(smoke 등)은 인자·주소·DB 에만 씁니다. */
+function useComboLabel() {
+  const { data: labels } = useGetQaCatalog({ query: { select: (c) => new Map(c.combos.map((x) => [x.name, x.label])) } });
+  return (r: { combo: string | null; specs: string[] }) => r.combo ? labels?.get(r.combo) ?? r.combo
+    : r.specs.map((s) => s.replace(/^tests\/|\.spec\.ts$/g, "")).join(" + ") || "—";
+}
 const EnvName = ({ slot, className }: { slot: number; className?: string }) =>
   <span className={cn("num", className)} style={{ color: identColor(`env-00${slot}`) }}>{envName(slot)}</span>;
 
-const COLS = "grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[84px_minmax(0,.9fr)_minmax(0,1.2fr)_minmax(0,1fr)_40px]";
+// 실행 열은 RUN ID 16자, SHA 열은 s·a·w 7자씩이 안 잘리는 폭입니다.
+const COLS = "grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[84px_136px_212px_minmax(0,1fr)_40px]";
 
 /** 기록 한 줄. 줄 전체가 열기이고, 식별자는 따로 누르면 복사입니다. */
 function RunRow({ r, onOpen }: { r: QaRun; onOpen: (id: string) => void }) {
+  const comboOf = useComboLabel();
   return (
     <div role="link" tabIndex={0} onClick={() => onOpen(r.id)} onKeyDown={(e) => { if (e.key === "Enter") onOpen(r.id); }}
       aria-label={`${r.id} ${STATE[r.state].t}`}
@@ -109,21 +118,24 @@ function RunRow({ r, onOpen }: { r: QaRun; onOpen: (id: string) => void }) {
       <span className="flex min-w-0 flex-col">
         <span className="flex min-w-0 items-baseline gap-2 text-[12.5px]">
           <Id id={r.id} className="text-body" />
-          <span className="num truncate text-dim" title={r.specs.join(" ")}>{comboOf(r)}</span>
+          <span className="truncate text-dim md:hidden" title={r.combo ?? r.specs.join(" ")}>{comboOf(r)}</span>
         </span>
         <span className="truncate text-[11.5px] text-faint">
-          <EnvName slot={r.slot} className="mr-1.5 md:hidden" />{r.actor ?? "—"}{r.source === "cli" && " · 터미널"}
+          <EnvName slot={r.slot} className="mr-1.5 md:hidden" />
+          <span className="mr-1.5 hidden text-dim md:inline" title={r.combo ?? r.specs.join(" ")}>{comboOf(r)}</span>
+          {r.actor ?? "—"}{r.source === "cli" && " · 터미널"}
         </span>
       </span>
       <span className="hidden min-w-0 flex-col md:flex">
         <Shas sha={r.sha} />
         {r.depStatus === "failed" && <span className="text-[11.5px] text-bad">실패 배포</span>}
       </span>
-      <span className="col-start-2 row-start-1 flex flex-col items-end gap-0.5 md:col-start-auto md:row-start-auto md:items-start">
-        <Result r={r} />
-        <span className="num text-[11px] text-faint md:hidden">{dur(r.wallMs ?? r.ms)}</span>
-      </span>
+      <span className="num col-start-2 row-start-1 self-start text-[11.5px] text-faint md:hidden">{dur(r.wallMs ?? r.ms)}</span>
+      <span className="col-span-full md:col-span-1"><Result r={r} /></span>
       <span className="num hidden text-right text-[12px] text-faint md:block">{dur(r.wallMs ?? r.ms)}</span>
+      {r.state === "fail" && r.failedStep && (
+        <span className="col-span-full truncate text-[11.5px] text-bad md:col-span-4 md:col-start-2" title={r.failedStep}>› {r.failedStep}</span>
+      )}
     </div>
   );
 }
@@ -160,6 +172,7 @@ function EnvDeploy({ env }: { env?: Env }) {
 
 /** 도는 것과 대기열. 관제가 띄운 것·대기 중인 것은 여기서 취소합니다. */
 function Active({ qa, onCancel, onOpen }: { qa: Qa; onCancel: (id: string, queued: boolean) => void; onOpen: (id: string) => void }) {
+  const comboOf = useComboLabel();
   if (!qa.running.length && !qa.queue.length) return null;
   return (
     <section aria-label="도는 중 · 대기" className="flex flex-col">
@@ -172,7 +185,7 @@ function Active({ qa, onCancel, onOpen }: { qa: Qa; onCancel: (id: string, queue
           <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-1.5 text-[12.5px]">
             <span className="w-12 text-warn">{r.state === "starting" ? "seed" : "도는 중"}</span>
             <EnvName slot={r.slot} />
-            <span className="num text-body">{r.combo}</span>
+            <span className="text-body">{comboOf({ combo: r.combo, specs: [] })}</span>
             <Id id={r.runId ?? r.id} className="text-dim" />
             <span className="num text-faint">{r.actor}{r.source === "cli" && " · 터미널"} · {dur(Date.now() - r.at)}</span>
             <span className="flex-1" />
@@ -186,7 +199,7 @@ function Active({ qa, onCancel, onOpen }: { qa: Qa; onCancel: (id: string, queue
           <li key={q.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-1.5 text-[12.5px]">
             <span className="num w-12 text-dim">대기 {q.position}</span>
             <EnvName slot={q.slot} />
-            <span className="num text-body">{q.combo}</span>
+            <span className="text-body">{comboOf({ combo: q.combo, specs: [] })}</span>
             <Id id={q.id} className="text-dim" />
             <span className="num text-faint">{q.actor ?? "—"} · {when(q.queued_at)}</span>
             <span className="flex-1" />
@@ -288,7 +301,7 @@ export function QaView({
               <Filter value={filter.state} onChange={pick("state")} label="결과"
                 items={[["pass", "통과"], ["fail", "실패"], ["cut", "끊김"], ["cancelled", "취소"]]} />
               <Filter value={filter.combo} onChange={pick("combo")} label="조합"
-                items={catalog.map((c) => [c.name, c.name])} />
+                items={catalog.map((c) => [c.name, c.label])} />
               <Filter value={filter.actor} onChange={pick("actor")} label="실행자"
                 items={list.actors.map((a) => [a, a])} />
             </div>
@@ -317,7 +330,7 @@ export function QaView({
   );
 }
 
-type Tab = "summary" | "report" | "shots" | "video" | "logs" | "files";
+type Tab = "summary" | "shots" | "video" | "logs" | "files";
 const LOGS = ["logs/server.log", "logs/ai.log", "logs/web.log", "stdout.log", "db.txt", "events.jsonl"];
 
 function Field({ k, children }: { k: string; children: React.ReactNode }) {
@@ -326,7 +339,8 @@ function Field({ k, children }: { k: string; children: React.ReactNode }) {
 
 const SVC = ["server", "ai", "web"] as const;
 const STEP: Record<string, string> = { passed: "통과", failed: "실패", timedOut: "시간 초과", skipped: "건너뜀", interrupted: "중단" };
-const secs = (ms: number | null) => ms == null ? "—" : ms < 10_000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms / 1000)}s`;
+const secs = (ms: number | null) => ms == null ? "—" : ms < 10_000 ? `${(ms / 1000).toFixed(1)}초` : `${Math.round(ms / 1000)}초`;
+const delta = (d: number) => `기준 대비 ${d > 0 ? "+" : d < 0 ? "−" : "±"}${Math.abs(d / 1000).toFixed(1)}초`;
 /** Playwright 가 테스트 폴더 이름을 만드는 방식에 가깝게 — 실패 캡처(`pw/<폴더>/test-failed-*.png`)를 테스트에 붙일 때만 씁니다. */
 const slugHas = (path: string, test: string) => path.replace(/-/g, " ").includes(test.slice(0, 12).replace(/-/g, " "));
 
@@ -341,11 +355,20 @@ function Summary({ run, onOpen }: { run: QaRunDetail; onOpen: (id: string) => vo
   type Loose = { verdict: string; summary: Record<string, any> | null };
   const tr = run.checks.find((c) => c.name.startsWith("transcript") && c.verdict !== "skip") as Loose | undefined;
   const chat = run.checks.find((c) => c.name === "chat-assignee") as Loose | undefined;
+  const obs: { kind: string; text: string }[] = (run.checks.find((c) => c.name === "observations") as Loose | undefined)?.summary?.items ?? [];
   const tests = [...new Set(run.steps.map((s) => s.test))];
   const changed = base ? SVC.filter((k) => base.sha[k] && run.sha[k] && base.sha[k] !== run.sha[k]) : [];
 
   return (
     <div className="flex max-w-[1100px] flex-col gap-6">
+      {obs.length > 0 && (
+        <section aria-label="관찰" className="flex flex-col gap-1">
+          <h2 className="text-[13px] font-semibold text-warn">관찰 <span className="num font-normal">{obs.length}</span></h2>
+          <ul className="flex flex-col gap-0.5 text-[12.5px] text-body">
+            {obs.map((o) => <li key={o.text} className="break-words">{o.text}</li>)}
+          </ul>
+        </section>
+      )}
       {(failed.length > 0 || failedTests.length > 0) && (
         <section aria-label="실패" className="flex flex-col gap-3">
           {failed.map((s) => (
@@ -401,7 +424,7 @@ function Summary({ run, onOpen }: { run: QaRunDetail; onOpen: (id: string) => vo
           {base ? (
             <span className="text-dim">
               기준 <button type="button" onClick={() => onOpen(base.id)} className="num cursor-pointer text-body underline decoration-line underline-offset-2 hover:text-ink">{idShort(base.id)}</button>
-              <span className="num"> · {secs(base.wallMs)} → {secs(run.wallMs)}</span>
+              <span className="num"> · 전체 {dur(base.wallMs)} → {dur(run.wallMs)}</span>
               {changed.length ? <span className="num"> · {changed.map((k) => `${k} ${base.sha[k]!.slice(0, 7)}→${run.sha[k]!.slice(0, 7)}`).join(" · ")}</span> : <span> · SHA 같음</span>}
             </span>
           ) : <span className="text-dim">기준 없음</span>}
@@ -417,7 +440,7 @@ function Summary({ run, onOpen }: { run: QaRunDetail; onOpen: (id: string) => vo
                       <td className="py-1.5 pr-2 font-sans font-medium text-ink" colSpan={2}>{t}</td>
                       <td className={cn("py-1.5 pr-2 text-right", head?.status === "passed" ? "text-ok" : "text-bad")}>{head ? STEP[head.status] ?? head.status : ""}</td>
                       <td className="py-1.5 pr-2 text-right text-dim">{secs(head?.ms ?? null)}</td>
-                      <td className="w-16 py-1.5 text-right" />
+                      <td className="py-1.5" />
                     </tr>
                     {run.steps.filter((s) => s.test === t && s.idx >= 0).map((s) => {
                       const b = baseStep.get(`${s.test}\u0000${s.idx}`);
@@ -427,9 +450,9 @@ function Summary({ run, onOpen }: { run: QaRunDetail; onOpen: (id: string) => vo
                         <tr key={s.idx} className="border-b border-line-soft last:border-b-0">
                           <td className="w-8 py-1 pl-3 text-dim">{s.idx + 1}</td>
                           <td className="py-1 pr-2 font-sans text-body">{s.title}</td>
-                          <td className={cn("py-1 pr-2 text-right", s.status === "passed" ? "text-dim" : s.status === "skipped" ? "text-dim" : "text-bad")}>{s.status === "passed" ? "" : STEP[s.status] ?? s.status}</td>
-                          <td className="py-1 pr-2 text-right text-body">{secs(s.ms)}</td>
-                          <td className={cn("w-16 py-1 text-right", slow ? "text-warn" : "text-dim")}>{d == null ? "" : `${d > 0 ? "+" : ""}${(d / 1000).toFixed(1)}`}</td>
+                          <td className={cn("py-1 pr-2 text-right whitespace-nowrap", s.status === "passed" || s.status === "skipped" ? "text-faint" : "text-bad")}>{STEP[s.status] ?? s.status}</td>
+                          <td className="py-1 pr-2 text-right whitespace-nowrap text-body">{secs(s.ms)}</td>
+                          <td className={cn("py-1 text-right whitespace-nowrap", slow ? "text-warn" : "hidden text-faint sm:table-cell")}>{d == null ? "" : delta(d)}</td>
                         </tr>
                       );
                     })}
@@ -449,14 +472,13 @@ export function QaRunView({ id, tab: tabParam, onTab, onBack, onIdent, onOpen, o
   onBack: () => void; onIdent: (id: string) => void; onOpen: (id: string) => void;
   onRerun: (slot: number, combo: string) => void;
 }) {
-  const tab: Tab = (["summary", "report", "shots", "video", "logs", "files"] as const).find((t) => t === tabParam) ?? "summary";
+  // 옛 ?tab=report 는 요약으로 — 보고서의 단계 표·관찰·판정은 요약에 있고 report.md 원문은 파일에 있습니다.
+  const tab: Tab = (["summary", "shots", "video", "logs", "files"] as const).find((t) => t === tabParam) ?? "summary";
   // 도는 동안만 다시 묻습니다.
   const { data: run } = useGetQaRunSuspense(id, { query: {
     refetchInterval: (q) => (q.state.data?.state === "running" || q.state.data?.state === "starting" ? 4000 : false) } });
   const { data: history = [] } = useGetQaCatalog({ query: { enabled: !!run.combo,
     select: (c) => c.combos.find((x) => x.name === run.combo)?.history ?? [] } });
-  const { data: report = null } = useGetQaFile(id, "report.md", { query: { enabled: tab === "report", retry: false,
-    select: (t) => (typeof t === "string" ? t : null) } });
   const logs = LOGS.filter((l) => run.files.some((f) => f.path === l));
   const [logPick, setLogPick] = React.useState<string | null>(null);
   const logPath = logPick ?? (tab === "logs" ? logs[0] ?? null : null);
@@ -477,9 +499,10 @@ export function QaRunView({ id, tab: tabParam, onTab, onBack, onIdent, onOpen, o
     return test.replace(/-/g, " ") + (who ? ` · ${who}` : "");
   };
   const TABS: [Tab, string][] = [
-    ["summary", "요약"], ["report", "보고서"], ["shots", `캡처 ${shots.length}`], ["video", `영상 ${videos.length}`],
+    ["summary", "요약"], ["shots", `캡처 ${shots.length}`], ["video", `영상 ${videos.length}`],
     ["logs", "로그"], ["files", `파일 ${run.files.length}`],
   ];
+  const comboOf = useComboLabel();
   const dep = run.deployment;
   const live = run.state === "running" || run.state === "starting";
 
@@ -537,8 +560,6 @@ export function QaRunView({ id, tab: tabParam, onTab, onBack, onIdent, onOpen, o
       ) : (
         <div className="thin-scroll min-h-0 overflow-y-auto px-4 py-4 md:px-6">
           {tab === "summary" && <Summary run={run} onOpen={onOpen} />}
-          {tab === "report" && (report ? <div className="max-w-[1000px]"><Markdown text={report} /></div>
-            : <p className="text-[13px] text-dim">report.md 없음</p>)}
 
           {tab === "shots" && (!shots.length ? <p className="text-[13px] text-dim">없음</p> : (
             <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3">

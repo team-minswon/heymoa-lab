@@ -142,15 +142,12 @@ export function FlowDiagram({ entry, compact }: { entry: ComboEntry; compact?: b
   for (const s of entry.last?.steps ?? [])
     last.set(s.idx === -1 ? `${s.test}\u0000${s.title}\u0000-1` : `${s.test}\u0000${s.title}`, { status: s.status, ms: s.ms });
   const check = (name: string) => entry.last?.checks.find((c) => c.name === name || c.name.startsWith(`${name}:`));
-  const steps = entry.tests.reduce((n, t) => n + t.steps.length, 0);
-  const two = entry.tests.some((t) => t.accounts.length > 1);
-
   return (
-    <div role="group" aria-label={`조합 ${entry.name} 의 흐름`} className="flex flex-col gap-2">
+    <div role="group" aria-label={`조합 ${entry.label} 의 흐름`} className="flex flex-col gap-2">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-        <span className="num text-[14px] font-semibold text-ink">{entry.name}</span>
-        <span className="num text-[12px] text-dim">
-          동선 {entry.tests.length} · 단계 {steps} · {two ? "A·B" : "A"} · {entry.estimateMs ? `약 ${fmtDur(entry.estimateMs)}` : "—"}
+        <span className="text-[14px] font-semibold text-ink" title={entry.name}>{entry.label}</span>
+        <span className="text-[12px] text-dim">
+          {entry.desc}{entry.estimateMs ? <span className="num"> · 약 {fmtDur(entry.estimateMs)}</span> : null}
         </span>
         {entry.last && <span className="num inline-flex items-center gap-1 text-[12px] text-faint"><Mark status={entry.last.status} />
           {when(entry.last.at)} · {fmtDur(entry.last.wallMs)}</span>}
@@ -201,8 +198,6 @@ export function ComboCards({ combos, value, onChange }: {
     <div role="radiogroup" aria-label="조합" className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-1.5">
       {combos.map((c) => {
         const on = c.name === value;
-        const steps = c.tests.reduce((n, t) => n + t.steps.length, 0);
-        const two = c.tests.some((t) => t.accounts.length > 1);
         return (
           <label key={c.name}
             className={cn("flex cursor-pointer flex-col gap-0.5 rounded-[6px] border px-2.5 py-1.5 transition-colors",
@@ -211,11 +206,9 @@ export function ComboCards({ combos, value, onChange }: {
             <input type="radio" name="qa-combo" value={c.name} checked={on} className="sr-only"
               onChange={() => onChange(c.name)} />
             <span className="flex items-baseline gap-2">
-              <span className={cn("num text-[13.5px] font-semibold", on ? "text-ink" : "text-body")}>{c.name}</span>
+              <span className={cn("text-[13.5px] font-semibold", on ? "text-ink" : "text-body")} title={c.name}>{c.label}</span>
             </span>
-            <span className="num text-[11.5px] text-dim">
-              동선 {c.tests.length} · 단계 {steps}{two ? " · A·B" : ""}
-            </span>
+            <span className="text-[11.5px] text-dim">{c.desc}</span>
             <History items={c.history} />
             {c.needsSet && <span className="num text-[11.5px] text-warn">세트 {c.needsSet}</span>}
           </label>

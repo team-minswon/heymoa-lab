@@ -14,10 +14,12 @@ qa/run.sh 1 all                  # 조합 이름. 스펙 경로를 직접 줘도
 
 | 조합 | 스펙 | 무엇 |
 |---|---|---|
-| `smoke` | `flow.spec.ts` | 대표 동선 1·2 |
-| `two-accounts` | `special.spec.ts` | 두 계정 S1·S4 |
-| `all` | 둘 다 | 위 둘 |
-| `explore` | `explore.spec.ts` | 라벨 찾기 (`QA_PATH`) |
+| `smoke` | `flow.spec.ts` | 기본 흐름 — 대표 동선 1·2 |
+| `two-accounts` | `special.spec.ts` | 두 계정 충돌 — 녹음 중 상대 종료 · 번갈아 녹음 |
+| `all` | 둘 다 | 전체 |
+| `explore` | `explore.spec.ts` | 탐색 — 라벨 찾기 (`QA_PATH`) |
+
+관제 화면은 셋째 칸의 한국어 이름을 보여 줍니다(`COMBOS` 넷째 칸). 인자·주소·DB 에는 왼쪽 이름이 그대로 쓰입니다.
 
 정본은 `run.sh` 맨 위 `COMBOS` 입니다 — `qa/run.sh --list`. 조합에 세트 칸을 채우면 그 세트의 줄이
 환경 `.env` 에 그대로 있을 때만 돌고, 아니면 `./lab up N --from <세트>` 로 띄우라고 멈춥니다(환경은 안 바꿉니다).
@@ -49,8 +51,8 @@ aws s3 sync s3://heymoa-lab-audio/qa/runs/<시각>/ ~/Desktop/heymoa/lab-evidenc
    동선 2 는 **같은 실행**의 `note.url` 만 씁니다 — 동선 1 이 노트를 못 만들었으면 바로 실패합니다.
 
 **특수** `tests/special.spec.ts` — 두 계정이 같은 회의를 만집니다.
-- S1 A 녹음 중에 B 가 종료 → A 의 ACTIVE 세션이 서버에서 끊긴다 (`MEETING_ENDED`·`TRUNCATED`·오디오 정산)
-- S4 A·B 교대 — A 녹음 중 B 시작 불가 → A 중지 → B 재개 → B 중지 → A 종료. 상대 화면이 새로고침 없이 따라오는가
+- A 녹음 중에 B 가 종료 → A 의 ACTIVE 세션이 서버에서 끊긴다 (`MEETING_ENDED`·`TRUNCATED`·오디오 정산)
+- A·B 교대 — A 녹음 중 B 시작 불가 → A 중지 → B 재개 → B 중지 → A 종료. 상대 화면이 새로고침 없이 따라오는가
 
 새 특수 시나리오는 `special.spec.ts` 에 `test(...)` 하나를 더합니다. `newMeeting(a, 이름)` 이 프로젝트·노트·B 참여까지 만들어 줍니다.
 라벨을 모를 때: `QA_PATH=/w/0QA000000W001 qa/run.sh 1 tests/explore.spec.ts` → `explore.aria.yml`.

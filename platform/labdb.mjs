@@ -497,6 +497,7 @@ const HELP = `labdb — 관제 DB (${DB_PATH})
                                     running 으로 등록, <dir>/deploy.json. 지금 배포가 failed 면 exit 4
                                     (그래도 돌리려면 QA_ALLOW_FAILED_DEPLOY=1)
   qa-finish <RUN> <exit> <dir>      result.json·transcript.json·events.jsonl 을 읽어 결과를 채웁니다
+  qa-observe <RUN> <dir>            report.py 가 쓴 observations.json 을 판정 observations 로 (없으면 지움)
   qa-enqueue <slot> <조합> [spec…]   대기열에 넣습니다(q_ID). 관제가 앞 실행이 끝나면 띄웁니다
   qa-dequeue <q_ID>                 대기 중인 것을 취소
   qa-prune [--dry-run] [--keep N]  보관 규칙: 통과 실행의 영상·trace·html 을 버리고(조합마다 최신 통과 영상 1건은 남김),
@@ -607,6 +608,15 @@ function main(argv) {
     case "qa-finish": {
       const code = a[1] === "" || a[1] === undefined ? null : Number(a[1]);
       console.log(qaFinish(db, a[0], code, resolve(a[2])));
+      return 0;
+    }
+    case "qa-observe": {
+      let items = null;
+      try { items = JSON.parse(readFileSync(join(resolve(a[1]), "observations.json"), "utf8")); } catch { /* 없으면 관찰 없음 */ }
+      db.prepare("DELETE FROM qa_checks WHERE run_id = ? AND name = 'observations'").run(a[0]);
+      if (items?.length) db.prepare("INSERT INTO qa_checks (run_id, name, verdict, summary) VALUES (?, 'observations', 'note', ?)")
+        .run(a[0], JSON.stringify({ items }));
+      console.log(items?.length ?? 0);
       return 0;
     }
     case "qa-enqueue": {

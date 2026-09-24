@@ -146,7 +146,7 @@ paths:
                   source: { type: string, enum: [list, specs] }
                   combos:
                     type: array
-                    items: { type: object, required: [name, desc], properties: { name: { type: string }, desc: { type: string } } }
+                    items: { type: object, required: [name, label, desc], properties: { name: { type: string }, label: { type: string, description: 화면에 보이는 이름 }, desc: { type: string } } }
   /api/qa/catalog:
     get:
       operationId: getQaCatalog
@@ -478,7 +478,7 @@ components:
     QaRun:
       type: object
       required: [id, at, endedAt, slot, specs, combo, actor, source, state, exit, passed, failed, flaky, skipped, ms, wallMs,
-        deploymentId, dataGenId, depStatus, sha, transcript, chat, note, prunedAt]
+        deploymentId, dataGenId, depStatus, sha, transcript, chat, note, prunedAt, failedStep, observations]
       properties:
         id: { anyOf: [{ $ref: "#/components/schemas/RunId" }, { $ref: "#/components/schemas/QueueId" }] }
         at: { $ref: "#/components/schemas/Time" }
@@ -504,6 +504,8 @@ components:
         chat: { enum: [pass, fail, null] }
         note: { type: [string, "null"] }
         prunedAt: { $ref: "#/components/schemas/NullableTime" }
+        failedStep: { type: [string, "null"], description: "처음 깨진 단계 제목(없으면 깨진 테스트 이름)" }
+        observations: { type: [integer, "null"], minimum: 1, description: "report.py 가 잡은 관찰 수(qa_checks observations). 없으면 null" }
     QaCheck:
       type: object
       required: [name, verdict, summary]
@@ -620,9 +622,10 @@ components:
         detail: { type: string }
     ComboEntry:
       type: object
-      required: [name, desc, specs, needsSet, history, tests, post, estimateMs, samples, last]
+      required: [name, label, desc, specs, needsSet, history, tests, post, estimateMs, samples, last]
       properties:
-        name: { type: string }
+        name: { type: string, description: 실행 인자·주소·DB 값 (smoke·two-accounts·all) }
+        label: { type: string, description: "화면에 보이는 이름 (qa/run.sh COMBOS 넷째 칸). 없으면 name" }
         desc: { type: string }
         specs: { type: array, items: { type: string } }
         needsSet: { type: [string, "null"] }

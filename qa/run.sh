@@ -7,13 +7,14 @@ set -uo pipefail
 cd "$(dirname "$0")"
 
 # 이름|필요한 세트(sets/<이름>.env, 없으면 비움)|스펙|설명
-COMBOS='smoke||tests/flow.spec.ts|대표 동선 1·2 — 녹음부터 분석·요약·할 일·채팅까지
-two-accounts||tests/special.spec.ts|두 계정 S1·S4 — 녹음 중 상대 종료 · 교대
-all||tests/flow.spec.ts tests/special.spec.ts|smoke + two-accounts
-explore||tests/explore.spec.ts|QA_PATH 를 열어 접근성 트리만 뜹니다 (라벨 찾기)'
+# 이름|세트|스펙|화면에 보이는 이름|뜻. 이름은 실행 인자·주소·DB 값이라 바꾸지 않습니다.
+COMBOS='smoke||tests/flow.spec.ts|기본 흐름|녹음 → 분석 → 요약·할 일 → 채팅 (계정 1)
+two-accounts||tests/special.spec.ts|두 계정 충돌|녹음 중 상대가 종료 · 번갈아 녹음 (계정 2)
+all||tests/flow.spec.ts tests/special.spec.ts|전체|둘 다
+explore||tests/explore.spec.ts|탐색|QA_PATH 를 열어 접근성 트리만 뜹니다 (라벨 찾기)'
 
-# 한 줄에 조합 하나(`이름 설명`) — 관제 화면(platform/server.mjs)이 이 모양으로 읽습니다.
-combos() { printf '%s\n' "$COMBOS" | awk -F'|' '{ printf "%-13s %s  [%s]%s\n", $1, $4, $3, ($2 ? " --from " $2 " 환경 필요" : "") }'; }
+# 한 줄에 조합 하나(`이름 보이는이름 — 뜻  [스펙]`) — 관제 화면(platform/server.mjs)이 이 모양으로 읽습니다.
+combos() { printf '%s\n' "$COMBOS" | awk -F'|' '{ printf "%-13s %s — %s  [%s]%s\n", $1, $4, $5, $3, ($2 ? " --from " $2 " 환경 필요" : "") }'; }
 [ "${1:-}" = --list ] && { combos; exit 0; }
 
 N="${1:?환경 번호 (조합 목록: qa/run.sh --list)}"; shift; ENV=$(printf 'env-%03d' "$N")
@@ -92,6 +93,7 @@ sudo chown -R "$(id -u):$(id -g)" "$RUN" 2>/dev/null
 echo "$CODE" > "$RUN/exit"
 labdb qa-finish "$ID" "$CODE" "$RUN" >/dev/null && QA_DONE=1   # checks.json 도 여기서 — 올리기 전에
 python3 report.py "$RUN" "$NOTE" >/dev/null && echo "📄 $RUN/report.md"
+labdb qa-observe "$ID" "$RUN" >/dev/null   # 관찰(report.py 의 observations.json) — 목록 뱃지
 # 보관 규칙(결정사항 「QA 실행 보관」): 영상·trace·html 은 실패·끊김에만. 통과는 그 셋을 안 올리고 여기서 지웁니다 —
 # 영상만은 이 조합의 최신 통과라 올립니다(앞 통과의 로컬 영상은 아래 qa-prune 이 지웁니다).
 if [ "$CODE" = 0 ]; then

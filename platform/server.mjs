@@ -539,14 +539,15 @@ async function qaCombos() {
     .split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"))
     .map((l) => {
       const m = /^(\S+)\s+(.*?)\s+\[([^\]]*)\](.*)$/.exec(l);
-      const [name, desc, specs, rest] = m ? m.slice(1) : [l.split(/\s+/)[0], l.split(/\s+/).slice(1).join(" "), "", ""];
-      return { name, desc, specs: specs.split(/\s+/).filter(Boolean), needsSet: /--from (\S+)/.exec(rest)?.[1] ?? null, args: [name] };
+      const [name, text, specs, rest] = m ? m.slice(1) : [l.split(/\s+/)[0], l.split(/\s+/).slice(1).join(" "), "", ""];
+      const [label, desc] = /^(.+?) — (.*)$/.exec(text)?.slice(1) ?? [name, text];
+      return { name, label, desc, specs: specs.split(/\s+/).filter(Boolean), needsSet: /--from (\S+)/.exec(rest)?.[1] ?? null, args: [name] };
     })
     .filter((c) => /^[\w.\/-]{1,80}$/.test(c.name));
   if (listed.length) return { source: "list", combos: listed };
   const specs = await readdir(join(QA_DIR, "tests")).catch(() => []);
   const combos = specs.filter((f) => f.endsWith(".spec.ts")).sort()
-    .map((f) => ({ name: `tests/${f}`, desc: "", specs: [`tests/${f}`], needsSet: null, args: [`tests/${f}`] }));
+    .map((f) => ({ name: `tests/${f}`, label: `tests/${f}`, desc: "", specs: [`tests/${f}`], needsSet: null, args: [`tests/${f}`] }));
   return { source: "specs", combos };
 }
 
@@ -654,7 +655,7 @@ async function qaCatalog() {
         WHERE combo = ? AND status IN ('pass','fail') ORDER BY started_at DESC LIMIT 12`).all(c.name)
       .map((r) => ({ id: r.id, state: r.status, flaky: r.flaky ?? 0, wallMs: r.ended_at ? Date.parse(r.ended_at) - Date.parse(r.started_at) : null }));
     out.push({
-      name: c.name, desc: c.desc, specs: c.specs, needsSet: c.needsSet, history,
+      name: c.name, label: c.label, desc: c.desc, specs: c.specs, needsSet: c.needsSet, history,
       tests: parsed.flatMap((p) => p.tests), post,
       estimateMs: walls.length ? Math.round(median(walls)) : null, samples: walls.length,
       last: lastRow ? {
@@ -684,7 +685,9 @@ const RUN_SELECT = `
     d.act_server, d.act_ai, d.act_web, d.status AS dep_status,
     (SELECT verdict FROM qa_checks c WHERE c.run_id = r.id AND c.name LIKE 'transcript%'
       ORDER BY CASE verdict WHEN 'fail' THEN 0 WHEN 'pass' THEN 1 ELSE 2 END LIMIT 1) AS transcript,
-    (SELECT verdict FROM qa_checks c WHERE c.run_id = r.id AND c.name = 'chat-assignee') AS chat
+    (SELECT verdict FROM qa_checks c WHERE c.run_id = r.id AND c.name = 'chat-assignee') AS chat,
+    (SELECT json_array_length(summary, '$.items') FROM qa_checks c WHERE c.run_id = r.id AND c.name = 'observations') AS observations,
+    (SELECT title FROM qa_steps s WHERE s.run_id = r.id AND s.status NOT IN ('passed','skipped') ORDER BY s.idx < 0, s.rowid LIMIT 1) AS failed_step
   FROM qa_runs r LEFT JOIN deployments d ON d.id = r.deployment_id`;
 const toRun = (r) => ({
   id: r.id, at: r.started_at, endedAt: r.ended_at, slot: r.slot, specs: JSON.parse(r.specs || "[]"),
@@ -693,6 +696,7 @@ const toRun = (r) => ({
   wallMs: r.ended_at ? Date.parse(r.ended_at) - Date.parse(r.started_at) : null,
   deploymentId: r.deployment_id, dataGenId: r.data_gen_id, depStatus: r.dep_status, note: r.note, prunedAt: r.pruned_at,
   sha: { server: r.act_server, ai: r.act_ai, web: r.act_web }, transcript: r.transcript, chat: r.chat,
+  failedStep: r.failed_step, observations: r.observations || null,
 });
 
 const QA_PAGE = 25, QA_PAGE_MAX = 100, QA_STATES = ["pass", "fail", "running", "starting", "cut", "cancelled"];
@@ -914,7 +918,7 @@ async function qaRoute(req, res, p, actor) {
   }
   if (p === "/api/qa/combos") {
     const { source, combos } = await qaCombos();
-    json(res, 200, { source, combos: combos.map(({ name, desc }) => ({ name, desc })) });
+    json(res, 200, { source, combos: combos.map(({ name, label, desc }) => ({ name, label, desc })) });
     return true;
   }
   if (p === "/api/qa/catalog") {

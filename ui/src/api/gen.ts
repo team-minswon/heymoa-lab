@@ -490,6 +490,17 @@ export interface QaRun {
   /** @nullable */
   note: string | null;
   prunedAt: NullableTime | null;
+  /**
+     * 처음 깨진 단계 제목(없으면 깨진 테스트 이름)
+     * @nullable
+     */
+  failedStep: string | null;
+  /**
+     * report.py 가 잡은 관찰 수(qa_checks observations). 없으면 null
+     * @minimum 1
+     * @nullable
+     */
+  observations: number | null;
 }
 
 export type Ident = {
@@ -716,7 +727,10 @@ export type ComboEntryLast = {
 } | null;
 
 export interface ComboEntry {
+  /** 실행 인자·주소·DB 값 (smoke·two-accounts·all) */
   name: string;
+  /** 화면에 보이는 이름 (qa/run.sh COMBOS 넷째 칸). 없으면 name */
+  label: string;
   desc: string;
   specs: string[];
   /** @nullable */
@@ -798,6 +812,8 @@ export const GetQaCombos200Source = {
 
 export type GetQaCombos200CombosItem = {
   name: string;
+  /** 화면에 보이는 이름 */
+  label: string;
   desc: string;
 };
 

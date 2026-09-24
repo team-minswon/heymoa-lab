@@ -30,9 +30,9 @@ aws s3 sync s3://heymoa-lab-audio/qa/runs/<ID>/ ~/Desktop/heymoa/lab-evidence/qa
 
 | 조합 | 무엇 |
 |---|---|
-| `smoke` | 대표 동선 1·2 (`flow.spec.ts`) |
-| `two-accounts` | 두 계정 S1·S4 (`special.spec.ts`) |
-| `all` | 위 둘 |
+| `smoke` | 기본 흐름 — 대표 동선 1·2 (`flow.spec.ts`) |
+| `two-accounts` | 두 계정 충돌 — 녹음 중 상대 종료 · 번갈아 녹음 (`special.spec.ts`) |
+| `all` | 전체 — 위 둘 |
 | `explore` | `QA_PATH` 를 열어 접근성 트리만 (라벨 찾기) |
 
 세트가 필요한 조합은 환경을 바꾸지 않고, 환경 `.env` 에 세트의 줄이 없으면 `./lab up N --from <세트>` 로 띄우라며 멈춥니다.

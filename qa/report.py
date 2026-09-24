@@ -8,6 +8,7 @@ import json
 import re
 import sys
 from collections import Counter
+from difflib import SequenceMatcher
 from pathlib import Path
 
 run = Path(sys.argv[1])
@@ -36,6 +37,48 @@ if dj.exists():
     w(f"| {d.get('slot')} | `{dep.get('id')}` {dep.get('status')} | `{gen.get('id') or '—'}` | `{sha('server')}` | `{sha('ai')}` | `{sha('web')}` |\n")
     if dep.get("status") == "failed" or dep.get("note"):
         w(f"> 배포 메모: {dep.get('note')}\n")
+# ── 관찰 ── 판정은 통과했어도 이상한 제품 현상. db.txt(check.sh 의 psql 표)에서 결정적으로 잡습니다.
+def tables(text: str) -> dict[str, list[list[str]]]:
+    """`== 제목` 아래 첫 psql 표를 행 목록으로."""
+    out, name, rows = {}, None, None
+    for ln in text.splitlines():
+        if ln.startswith("== "):
+            name, rows = ln[3:].split(" (")[0].strip(), None
+        elif name and rows is None and re.match(r"^-+(\+-+)*$", ln):
+            rows = out.setdefault(name, [])
+        elif rows is not None:
+            if not ln.strip() or re.match(r"^\(\d+ rows?\)$", ln):
+                name, rows = None, None
+            else:
+                rows.append([c.strip() for c in ln.split("|")])
+    return out
+
+obs: list[dict] = []
+if (run / "db.txt").exists():
+    for block in (run / "db.txt").read_text().split("######## ")[1:]:
+        t = tables(block)
+        tasks = t.get("이 프로젝트의 할 일", [])
+        # 화자에 참여자를 붙였는데도 담당이 그 라벨로 남은 할 일
+        labels = {r[0] for r in t.get("화자", []) if len(r) > 1 and r[1]}
+        raw = [r for r in tasks if len(r) > 1 and r[1] in labels]
+        if raw:
+            obs.append({"kind": "speaker-assignee", "text": f"담당이 화자 라벨({'·'.join(sorted({r[1] for r in raw}))})로 남은 할 일 {len(raw)}/{len(tasks)}"})
+        # 본문이 거의 같은 할 일 쌍(content 는 check.sh 가 40자로 자른 것)
+        body = [r[-1] for r in tasks]
+        for i in range(len(body)):
+            for j in range(i):
+                if body[i] and SequenceMatcher(None, body[i], body[j]).ratio() >= 0.9:
+                    obs.append({"kind": "dup-task", "text": f"같은 할 일이 두 번 — {body[i]}"})
+                    break
+obs = list({o["text"]: o for o in obs}.values())   # 노트 여럿이 같은 프로젝트면 같은 표가 되풀이됩니다
+of = run / "observations.json"
+if obs:
+    of.write_text(json.dumps(obs, ensure_ascii=False, indent=1))
+    w(f"## 관찰 {len(obs)}\n")
+    w("\n".join(f"- {o['text']}" for o in obs) + "\n")
+elif of.exists():
+    of.unlink()
+
 res = run / "result.json"
 if res.exists():
     data = json.loads(res.read_text())
