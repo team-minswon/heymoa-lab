@@ -48,6 +48,8 @@ td code { overflow-wrap: anywhere }
   <a href="#quick">표준 흐름</a>
   <a href="#cmds">명령</a>
   <a href="#map">정본</a>
+  <div class="grp">관제</div>
+  <a href="#flows">화면 흐름</a>
   <div class="grp">QA</div>
   <a href="#fresh">새 env 원칙</a>
   <a href="#queue">대기열 · 잠금</a>
@@ -79,6 +81,24 @@ td code { overflow-wrap: anywhere }
     <tr><td class="n">업체</td><td>기본 진짜(요금 발생). 가짜는 <code>--fake pyannote,soniox,llm</code> 중 지목한 것만</td></tr>
     <tr><td class="n">주소</td><td><code>--origin public</code> → <code>https://env-00N.realillust.com</code> · <code>--origin local</code> → localhost 포트</td></tr>
     <tr><td class="n">web</td><td>기본으로 뜸. 끄기 <code>--no-web</code></td></tr>
+  </table></div>
+</section>
+
+<section id="flows">
+  <h2>화면 흐름</h2>
+  <div class="scroll"><table>
+    <tr><th>하려는 것</th><th>누르는 순서</th><th>주소</th></tr>
+    <tr><td class="n">내 변경 올려 보기</td><td>새 환경 → 버전(ECR SHA · web 브랜치) → 띄우기 → 그 자리에서 출력 → 주소 링크</td><td><code>/new</code> → <code>/env/N</code></td></tr>
+    <tr><td class="n">띄우기 실패 원인</td><td>실패하면 <code>/env/N</code> 에 출력이 남고 마지막 오류 줄이 창으로. 배포가 <code>failed</code> 면 「지금 배포」에 사유</td><td><code>/env/N</code></td></tr>
+    <tr><td class="n">지금 무엇이 도나</td><td>환경 → 「지금 배포」: 배포·누가·언제·데이터 세대·바깥·설정 표(기본과 다른 키 진하게)·직전 대비 바뀐 것·이 배포의 QA</td><td><code>/env/N</code></td></tr>
+    <tr><td class="n">옛 배포 · 그때 설정</td><td>식별자 ↗ → 배포 상세. QA 실행 상세의 배포 ↗ 도 같은 곳</td><td><code>/ident/dep_…</code></td></tr>
+    <tr><td class="n">로그</td><td>환경 → 서비스</td><td><code>/env/N</code></td></tr>
+    <tr><td class="n">QA 돌리기</td><td>QA → 환경 · 조합 → 실행 → 확인(과금) → 도는 중의 「열기」</td><td><code>/qa</code> → <code>/qa/run/ID</code></td></tr>
+    <tr><td class="n">실패 원인</td><td>실행 상세 요약: 깨진 단계 · 에러 · 실패 캡처 → 캡처 · 영상 · 로그 탭</td><td><code>/qa/run/ID?tab=…</code></td></tr>
+    <tr><td class="n">두 버전 비교</td><td>두 배포에서 같은 조합을 돌린 뒤, 한쪽 실행 상세 → 요약의 「기준」에서 다른 쪽 실행. SHA 차이 · 단계별 소요 · 새 실패</td><td><code>/qa/run/ID?base=ID</code></td></tr>
+    <tr><td class="n">누가 무엇을</td><td>활동 — 관제에서 누른 것과 터미널 <code>lab</code> 이 한 줄씩</td><td><code>/activity</code></td></tr>
+    <tr><td class="n">데이터 비우기</td><td>화면에 없음 — <code>./lab reset N</code>. QA 는 실행마다 <code>qa/seed.sh</code> 를 먼저 부름</td><td>—</td></tr>
+    <tr><td class="n">env 에 로그인</td><td>사람은 Google. QA 계정 박지훈(A · ADMIN) · 이서연(B · MEMBER)은 비밀번호 없는 토큰 전용(<code>qa/state/env-00N-{a,b}.json</code>, 12시간)</td><td>—</td></tr>
   </table></div>
 </section>
 
@@ -181,10 +201,9 @@ td code { overflow-wrap: anywhere }
   <h2>실행 상세</h2>
   <div class="scroll"><table>
     <tr><th>탭</th><th>내용</th></tr>
-    <tr><td class="n">요약</td><td>실패 단계 · 에러 · 실패 캡처 → 전사·채팅 판정 한 줄씩 → 단계 표(직전 통과 대비 소요, 「새 실패」)</td></tr>
-    <tr><td class="n">보고서</td><td><code>report.md</code></td></tr>
+    <tr><td class="n">요약</td><td>관찰 · 실패 단계 · 에러 · 실패 캡처 → 전사·채팅 판정 한 줄씩 → 단계 표(기준 대비 소요, 「새 실패」). 기준은 직전 통과, 「기준」에서 다른 실행을 고르면 <code>?base=</code></td></tr>
     <tr><td class="n">캡처 · 영상</td><td><code>steps/</code> · <code>pw/*/video-{A,B}</code></td></tr>
-    <tr><td class="n">로그 · 파일</td><td>컨테이너 로그 · 실행 폴더 전체</td></tr>
+    <tr><td class="n">로그 · 파일</td><td>컨테이너 로그 · 실행 폴더 전체(<code>report.md</code> 원문 포함)</td></tr>
   </table></div>
   <div class="scroll"><table>
     <tr><th>요소</th><th>동작</th></tr>

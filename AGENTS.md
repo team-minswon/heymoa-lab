@@ -45,7 +45,7 @@ qa/run.sh 1 smoke            # 조합: qa/run.sh --list
 
 ## 관제 화면
 
-`https://lab.realillust.com` (Cloudflare Access 뒤). 환경 띄우기·로그·셸·**배포 이력**, 그리고 **QA 탭** — 조합 카드에 올리면 흐름도(동선·단계·판정/기록·지난 결과)가 나오고, 실행 전에 대상 배포와 예상 시간을 한 번 더 보여 줍니다. 터미널에서 돌린 QA 도 「도는 중」으로 보입니다. 고치는 법은 [`platform/AGENTS.md`](platform/AGENTS.md). `systemctl restart heymoa-lab-ui` 는 관제가 띄운 QA 실행까지 죽입니다.
+`https://lab.realillust.com` (Cloudflare Access 뒤). 환경 띄우기·로그·**지금 배포**(설정 표·직전 대비·이 배포의 QA — 옛 배포는 식별자 ↗), 그리고 **QA 탭** — 조합 카드에 올리면 흐름도(동선·단계·판정/기록·지난 결과)가 나오고, 실행 전에 대상 배포와 예상 시간을 한 번 더 보여 줍니다. 실행 상세 요약의 「기준」으로 두 실행을 견줍니다(`?base=`). 흐름별 위치는 `/docs` 「화면 흐름」. 터미널에서 돌린 QA 도 「도는 중」으로 보입니다. 고치는 법은 [`platform/AGENTS.md`](platform/AGENTS.md). `systemctl restart heymoa-lab-ui` 는 관제가 띄운 QA 실행까지 죽입니다.
 
 ## 하지 말 것
 
