@@ -239,19 +239,18 @@ export function QaView({
   const [filter, setFilter] = React.useState<QaQuery>(() => {
     const q = new URLSearchParams(location.search);
     return { state: (q.get("state") as QaQuery["state"]) ?? undefined, combo: q.get("combo") ?? undefined, actor: q.get("actor") ?? undefined,
-      period: q.get("period") === "all" ? "all" : undefined };
+    };
   });
   const [page, setPage] = React.useState(() => Math.max(1, Number(new URLSearchParams(location.search).get("page")) || 1));
   React.useEffect(() => {
     if (location.pathname === "/qa") replaceQuery({ ...filter, page: page > 1 ? String(page) : undefined, env: slot.replace(/^env-0*/, "") || undefined });
   }, [filter, page, slot]);
   // 필터·쪽을 바꾸는 동안에는 지금 목록을 둡니다(transition — 뼈대로 바꾸지 않습니다).
-  // 기록도 이 환경의 지금 기간이 기본입니다. 지난 기간은 「지난 기간 포함」(?period=all)으로 엽니다.
-  const { data: list } = useGetQaSuspense({ ...filter, page, ...(env && { slot: env.slot, period: filter.period ?? "current" }) },
-    { query: { refetchInterval: 4000 } });
+  // 기록은 전부 보입니다. 기간으로 나누는 것은 위 조합 카드의 성공·실패 수뿐입니다.
+  const { data: list } = useGetQaSuspense({ ...filter, page }, { query: { refetchInterval: 4000 } });
   React.useEffect(() => { if (list.page !== page) setPage(list.page); }, [list.page, page]);
   const pick = (k: keyof QaQuery) => (v: unknown) => React.startTransition(() => {
-    setFilter((f) => ({ ...f, [k]: v === ALL || (k === "period" && v === "current") ? undefined : String(v) }));
+    setFilter((f) => ({ ...f, [k]: v === ALL ? undefined : String(v) }));
     setPage(1);
   });
   const goPage = (n: number) => React.startTransition(() => setPage(n));
@@ -304,15 +303,6 @@ export function QaView({
               <h2 className="text-[13px] font-semibold text-ink">기록</h2>
               <span className="num text-[12px] text-faint">{list.matched}{list.matched !== list.total && ` / ${list.total}`}</span>
               <span className="flex-1" />
-              {env && (
-                <Select value={filter.period ?? "current"} onValueChange={pick("period")}>
-                  <SelectTrigger className="h-7 text-[12px]" aria-label="기간"><SelectValue>{(v: string) => v === "all" ? "지난 기간 포함" : "지금 기간"}</SelectValue></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="current">지금 기간</SelectItem>
-                    <SelectItem value="all">지난 기간 포함</SelectItem>
-                  </SelectContent>
-                </Select>
-              )}
               <Filter value={filter.state} onChange={pick("state")} label="결과"
                 items={[["pass", "통과"], ["fail", "실패"], ["cut", "끊김"], ["cancelled", "취소"]]} />
               <Filter value={filter.combo} onChange={pick("combo")} label="조합"
