@@ -35,6 +35,7 @@ qa/run.sh 1 smoke            # 조합: qa/run.sh --list
 | 배포 | `dep_<ULID>` | `lab up`·`lab restart` 한 번마다. 요청 SHA 와 **컨테이너에서 읽은** SHA(이미지 태그·digest, web 은 마운트한 소스의 HEAD), 설정 스냅샷(`.env` 전체 — 이름에 KEY·SECRET·TOKEN·PASSWORD 가 든 값은 sha256 앞 12자), 실행자, 시각 |
 | 데이터 세대 | `data_<ULID>` | postgres 볼륨이 새로 생길 때(볼륨 CreatedAt 으로 가름)와 `lab reset`. SHA 만 바꿔 다시 올리면 배포는 새것, 데이터 세대는 그대로 |
 | 실행 | `qa/runs/<RUN ID>` | `qa/run.sh` 한 번. 시작할 때의 배포·데이터 세대에 묶입니다 |
+| 기간 | 그 기간 첫 배포의 `dep_<ULID>` (`deployments.period`) | `lab up` 부터 `lab down` 까지. `restart`·다시 `up` 은 같은 기간, 내렸다 올리면 새 기간. 관제 화면의 기록은 지금 기간만 보입니다 |
 
 - **정본**: 관제 DB `platform/data/lab.db`(SQLite, git 밖). 쓰는 길은 `platform/labdb.mjs` 하나 — `lab`·`qa/run.sh` 가 부릅니다. 관제는 읽기만.
 - **보기**: `./lab deploys [N]` · `./lab db runs` · `./lab db show <dep_…|data_…|RUN ID>` · `node platform/labdb.mjs help`

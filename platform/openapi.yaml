@@ -127,6 +127,8 @@ paths:
         - { name: state, in: query, schema: { $ref: "#/components/schemas/QaState" } }
         - { name: combo, in: query, schema: { type: string } }
         - { name: actor, in: query, schema: { type: string } }
+        - { name: slot, in: query, description: 이 환경의 실행만, schema: { $ref: "#/components/schemas/Slot" } }
+        - { name: period, in: query, description: "current = 지금 기간(환경이 떠 있는 동안)의 실행만 · all = 지난 기간 포함", schema: { enum: [current, all], default: all } }
       responses:
         "200": { description: QA, content: { application/json: { schema: { $ref: "#/components/schemas/Qa" } } } }
         "400": { $ref: "#/components/responses/Error" }
@@ -151,6 +153,8 @@ paths:
     get:
       operationId: getQaCatalog
       summary: 조합 → 동선 → 단계(스펙을 정적으로 읽음)와 조합별 이력·예상 시간
+      parameters:
+        - { name: slot, in: query, description: "주면 history·last 가 이 환경의 지금 기간만(내려가 있으면 빈 것). estimateMs 는 늘 전체", schema: { $ref: "#/components/schemas/Slot" } }
       responses:
         "200": { description: 카탈로그, content: { application/json: { schema: { $ref: "#/components/schemas/Catalog" } } } }
   /api/qa/run:
@@ -297,9 +301,10 @@ components:
           anyOf:
             - type: "null"
             - type: object
-              required: [id, action, status, actor, act_server, act_ai, act_web, note, started_at]
+              required: [id, action, status, actor, act_server, act_ai, act_web, note, started_at, period]
               properties:
                 id: { $ref: "#/components/schemas/DeploymentId" }
+                period: { $ref: "#/components/schemas/Period" }
                 action: { type: string }
                 status: { $ref: "#/components/schemas/DeployStatus" }
                 actor: { type: [string, "null"] }
@@ -408,9 +413,10 @@ components:
     Deployment:
       type: object
       required: [id, slot, action, status, actor, req_server, req_ai, req_web, act_server, act_ai, act_web, images, config,
-        config_hash, data_gen_id, lab_sha, exit_code, note, started_at, finished_at, ended_at]
+        config_hash, data_gen_id, lab_sha, exit_code, note, started_at, finished_at, ended_at, period]
       properties:
         id: { $ref: "#/components/schemas/DeploymentId" }
+        period: { $ref: "#/components/schemas/Period" }
         slot: { $ref: "#/components/schemas/Slot" }
         action: { enum: [up, restart, observe] }
         status: { $ref: "#/components/schemas/DeployStatus" }
@@ -446,6 +452,9 @@ components:
         started_at: { $ref: "#/components/schemas/Time" }
         finished_at: { $ref: "#/components/schemas/NullableTime" }
         ended_at: { $ref: "#/components/schemas/NullableTime" }
+    Period:
+      $ref: "#/components/schemas/DeploymentId"
+      description: "기간 — 슬롯을 up 한 때부터 down 할 때까지. 그 기간 첫 배포의 id. restart·다시 up 은 같은 기간"
     DataGen:
       type: object
       required: [id, slot, volume, volume_created_at, reason, started_at, ended_at]
@@ -460,18 +469,20 @@ components:
     Ident:
       oneOf:
         - type: object
-          required: [kind, id, slot, deployment, dataGen, runs]
+          required: [kind, id, slot, deployment, dataGen, runs, livePeriod]
           properties:
             kind: { const: deployment }
+            livePeriod: { anyOf: [{ $ref: "#/components/schemas/Period" }, { type: "null" }], description: 슬롯의 지금 기간. 내려가 있으면 null }
             id: { $ref: "#/components/schemas/DeploymentId" }
             slot: { $ref: "#/components/schemas/Slot" }
             deployment: { $ref: "#/components/schemas/Deployment" }
             dataGen: { anyOf: [{ $ref: "#/components/schemas/DataGen" }, { type: "null" }] }
             runs: { type: array, items: { $ref: "#/components/schemas/QaRun" } }
         - type: object
-          required: [kind, id, slot, dataGen, deployments, runs]
+          required: [kind, id, slot, dataGen, deployments, runs, livePeriod]
           properties:
             kind: { const: data }
+            livePeriod: { anyOf: [{ $ref: "#/components/schemas/Period" }, { type: "null" }], description: 슬롯의 지금 기간. 내려가 있으면 null }
             id: { $ref: "#/components/schemas/DataGenId" }
             slot: { $ref: "#/components/schemas/Slot" }
             dataGen: { $ref: "#/components/schemas/DataGen" }
@@ -483,7 +494,7 @@ components:
     QaRun:
       type: object
       required: [id, at, endedAt, slot, specs, combo, actor, source, state, exit, passed, failed, flaky, skipped, ms, wallMs,
-        deploymentId, dataGenId, depStatus, sha, transcript, chat, note, prunedAt, failedStep, observations]
+        deploymentId, dataGenId, depStatus, sha, transcript, chat, note, prunedAt, failedStep, observations, period, currentPeriod]
       properties:
         id: { anyOf: [{ $ref: "#/components/schemas/RunId" }, { $ref: "#/components/schemas/QueueId" }] }
         at: { $ref: "#/components/schemas/Time" }
@@ -511,6 +522,8 @@ components:
         prunedAt: { $ref: "#/components/schemas/NullableTime" }
         failedStep: { type: [string, "null"], description: "처음 깨진 단계 제목(없으면 깨진 테스트 이름)" }
         observations: { type: [integer, "null"], minimum: 1, description: "report.py 가 잡은 관찰 수(qa_checks observations). 없으면 null" }
+        period: { anyOf: [{ $ref: "#/components/schemas/Period" }, { type: "null" }], description: "배포로 묶인 기간. 배포 기록 전 실행은 null(이전 기간)" }
+        currentPeriod: { type: boolean, description: 그 환경의 지금 기간이면 true. 내려갔거나 다시 띄웠으면 false }
     QaCheck:
       type: object
       required: [name, verdict, summary]
@@ -591,13 +604,16 @@ components:
         pages: { type: integer }
         limit: { type: integer }
         matched: { type: integer, description: 거른 뒤 }
-        total: { type: integer, description: 거르기 전 }
+        total: { type: integer, description: "결과·조합·실행자로 거르기 전(slot·period 범위 안)" }
         actors: { type: array, items: { type: string } }
     QaHistory:
       type: object
-      required: [id, state, flaky, wallMs]
+      required: [id, state, flaky, wallMs, slot, deploymentId, period]
       properties:
         id: { $ref: "#/components/schemas/RunId" }
+        slot: { $ref: "#/components/schemas/Slot" }
+        deploymentId: { anyOf: [{ $ref: "#/components/schemas/DeploymentId" }, { type: "null" }] }
+        period: { anyOf: [{ $ref: "#/components/schemas/Period" }, { type: "null" }] }
         state: { enum: [pass, fail] }
         flaky: { type: integer }
         wallMs: { type: [integer, "null"] }
@@ -634,7 +650,7 @@ components:
         desc: { type: string }
         specs: { type: array, items: { type: string } }
         needsSet: { type: [string, "null"] }
-        history: { type: array, items: { $ref: "#/components/schemas/QaHistory" }, description: 끝난 실행 최근 12건(최신 먼저) }
+        history: { type: array, items: { $ref: "#/components/schemas/QaHistory" }, description: "끝난 실행 최근 12건(최신 먼저). slot 을 주면 그 환경의 지금 기간만" }
         tests: { type: array, items: { $ref: "#/components/schemas/FlowTest" } }
         post: { type: array, items: { $ref: "#/components/schemas/PostCheck" } }
         estimateMs: { type: [integer, "null"], description: 최근 끝난 실행(최대 5)의 시작~끝 중앙값 }

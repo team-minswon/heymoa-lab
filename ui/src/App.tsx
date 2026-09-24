@@ -291,7 +291,7 @@ export default function App() {
               base={view.base} onBase={(base) => setView({ ...view, base })}
               onIdent={openIdent} onOpen={(id) => setView({ kind: "qa-run", id })}
               onRerun={async (slot, combo) => {
-                const entry = (await qc.fetchQuery(getGetQaCatalogQueryOptions())).combos.find((c) => c.name === combo);
+                const entry = (await qc.fetchQuery(getGetQaCatalogQueryOptions({ slot }))).combos.find((c) => c.name === combo);
                 if (!entry) return say("조합 없음", combo);
                 if (!state.slots.some((e) => e.slot === slot)) return say("환경 없음", `env-00${slot}`);
                 runQa(slot, entry);

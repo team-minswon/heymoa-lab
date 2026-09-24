@@ -36,6 +36,8 @@ const extra = [
   ["/api/ident/{id}", state.slots?.[0]?.dataGen && `/api/ident/${state.slots[0].dataGen}`],
   ["/api/qa", "/api/qa?state=fail&page=1&limit=3"],
   ["/api/qa/run/{id}", qa.runs?.[1] && `/api/qa/run/${qa.runs[0].id}?base=${qa.runs[1].id}`],
+  ["/api/qa", slot && `/api/qa?slot=${slot}&period=current`],
+  ["/api/qa/catalog", slot && `/api/qa/catalog?slot=${slot}`],
 ];
 // 스트림·파일은 JSON 이 아니라 뺍니다.
 const skip = new Set(["/api/env/{slot}/logs", "/api/job/{jobId}/stream", "/api/qa/file/{id}/{path}"]);
@@ -75,6 +77,17 @@ if (qa.runs?.[1]) {
   const ok = r.body?.baseline?.id === qa.runs[1].id;
   console.log(`${ok ? "ok  " : "FAIL"} base=${qa.runs[1].id} → baseline.id ${r.body?.baseline?.id ?? "null"}`);
   if (!ok) bad++;
+}
+// 기간: 지금 기간만 달라고 하면 지난 기간 실행이 섞이면 안 됩니다. 카드 이력도 같습니다.
+if (slot) {
+  n++;
+  const cur = (await get(`/api/qa?slot=${slot}&period=current&limit=100`)).body;
+  const period = state.slots[0].deployment?.period;
+  const cat = (await get(`/api/qa/catalog?slot=${slot}`)).body;
+  const stray = [...cur.runs.filter((r) => !r.currentPeriod || r.slot !== slot || r.period !== period),
+    ...cat.combos.flatMap((c) => c.history).filter((h) => h.period !== period)];
+  console.log(`${stray.length ? "FAIL" : "ok  "} env-00${slot} 지금 기간 ${period} — 실행 ${cur.runs.length} · 카드 ${cat.combos.reduce((k, c) => k + c.history.length, 0)}${stray.length ? ` · 섞인 것 ${stray.map((r) => r.id).join(",")}` : ""}`);
+  if (stray.length) bad++;
 }
 const ops = Object.values(spec.paths).reduce((k, o) => k + Object.keys(o).length, 0);
 console.log(`\n명세 경로 ${Object.keys(spec.paths).length} · 동작 ${ops} · 응답 확인 ${n} · 실패 ${bad}`);

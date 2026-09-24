@@ -170,6 +170,7 @@ export type EnvCustom = {[key: string]: {[key: string]: string}};
 
 export type EnvDeployment = {
   id: DeploymentId;
+  period: DeploymentId;
   action: string;
   status: DeployStatus;
   /** @nullable */
@@ -354,12 +355,13 @@ export type DeploymentConfig = {
   fakes: string[];
   /** 값이 아니라 해시 */
   secrets?: DeploymentConfigSecrets;
-  /** 기본과 다른 키 — compose `${KEY:-기본}` 과 값이 다르거나, 기본이 없고 lab 이 계산한 키가 아닌 것. 서비스별 환경변수는 `svc:KEY` */
+  /** 기본과 다른 키 — lab 이 계산한 키가 아니고, compose `${KEY:-기본}` 이 없거나 그와 값이 다른 것. 서비스별 환경변수는 `svc:KEY` */
   custom: string[];
 } | null;
 
 export interface Deployment {
   id: DeploymentId;
+  period: DeploymentId;
   slot: Slot;
   action: DeploymentAction;
   status: DeployStatus;
@@ -390,6 +392,11 @@ export interface Deployment {
   finished_at: NullableTime | null;
   ended_at: NullableTime | null;
 }
+
+/**
+ * 기간 — 슬롯을 up 한 때부터 down 할 때까지. 그 기간 첫 배포의 id. restart·다시 up 은 같은 기간
+ */
+export type Period = DeploymentId;
 
 export interface DataGen {
   id: DataGenId;
@@ -503,10 +510,16 @@ export interface QaRun {
      * @nullable
      */
   observations: number | null;
+  /** 배포로 묶인 기간. 배포 기록 전 실행은 null(이전 기간) */
+  period: DeploymentId | null;
+  /** 그 환경의 지금 기간이면 true. 내려갔거나 다시 띄웠으면 false */
+  currentPeriod: boolean;
 }
 
 export type Ident = {
   kind: 'deployment';
+  /** 슬롯의 지금 기간. 내려가 있으면 null */
+  livePeriod: DeploymentId | null;
   id: DeploymentId;
   slot: Slot;
   deployment: Deployment;
@@ -514,6 +527,8 @@ export type Ident = {
   runs: QaRun[];
 } | {
   kind: 'data';
+  /** 슬롯의 지금 기간. 내려가 있으면 null */
+  livePeriod: DeploymentId | null;
   id: DataGenId;
   slot: Slot;
   dataGen: DataGen;
@@ -639,7 +654,7 @@ export interface Qa {
   limit: number;
   /** 거른 뒤 */
   matched: number;
-  /** 거르기 전 */
+  /** 결과·조합·실행자로 거르기 전(slot·period 범위 안) */
   total: number;
   actors: string[];
 }
@@ -654,6 +669,9 @@ export const QaHistoryState = {
 
 export interface QaHistory {
   id: RunId;
+  slot: Slot;
+  deploymentId: DeploymentId | null;
+  period: DeploymentId | null;
   state: QaHistoryState;
   flaky: number;
   /** @nullable */
@@ -737,7 +755,7 @@ export interface ComboEntry {
   specs: string[];
   /** @nullable */
   needsSet: string | null;
-  /** 끝난 실행 최근 12건(최신 먼저) */
+  /** 끝난 실행 최근 12건(최신 먼저). slot 을 주면 그 환경의 지금 기간만 */
   history: QaHistory[];
   tests: FlowTest[];
   post: PostCheck[];
@@ -802,7 +820,23 @@ limit?: number;
 state?: QaState;
 combo?: string;
 actor?: string;
+/**
+ * 이 환경의 실행만
+ */
+slot?: Slot;
+/**
+ * current = 지금 기간(환경이 떠 있는 동안)의 실행만 · all = 지난 기간 포함
+ */
+period?: GetQaPeriod;
 };
+
+export type GetQaPeriod = typeof GetQaPeriod[keyof typeof GetQaPeriod];
+
+
+export const GetQaPeriod = {
+  current: 'current',
+  all: 'all',
+} as const;
 
 export type GetQaCombos200Source = typeof GetQaCombos200Source[keyof typeof GetQaCombos200Source];
 
@@ -822,6 +856,13 @@ export type GetQaCombos200CombosItem = {
 export type GetQaCombos200 = {
   source: GetQaCombos200Source;
   combos: GetQaCombos200CombosItem[];
+};
+
+export type GetQaCatalogParams = {
+/**
+ * 주면 history·last 가 이 환경의 지금 기간만(내려가 있으면 빈 것). estimateMs 는 늘 전체
+ */
+slot?: Slot;
 };
 
 export type PostQaRunBody = {
@@ -2451,20 +2492,27 @@ export function useGetQaCombosSuspense<TData = Awaited<ReturnType<typeof getQaCo
 
 
 
-export const getGetQaCatalogUrl = () => {
+export const getGetQaCatalogUrl = (params?: GetQaCatalogParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/qa/catalog`
+  return stringifiedParams.length > 0 ? `/api/qa/catalog?${stringifiedParams}` : `/api/qa/catalog`
 }
 
 /**
  * @summary 조합 → 동선 → 단계(스펙을 정적으로 읽음)와 조합별 이력·예상 시간
  */
-export const getQaCatalog = async ( options?: Parameters<typeof fetcher>[1]): Promise<Catalog> => {
+export const getQaCatalog = async (params?: GetQaCatalogParams, options?: Parameters<typeof fetcher>[1]): Promise<Catalog> => {
 
-  return fetcher<Catalog>(getGetQaCatalogUrl(),
+  return fetcher<Catalog>(getGetQaCatalogUrl(params),
   {
     ...options,
     method: 'GET'
@@ -2477,23 +2525,23 @@ export const getQaCatalog = async ( options?: Parameters<typeof fetcher>[1]): Pr
 
 
 
-export const getGetQaCatalogQueryKey = () => {
+export const getGetQaCatalogQueryKey = (params?: GetQaCatalogParams,) => {
     return [
-    `/api/qa/catalog`
+    `/api/qa/catalog`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getGetQaCatalogQueryOptions = <TData = Awaited<ReturnType<typeof getQaCatalog>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaCatalog>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+export const getGetQaCatalogQueryOptions = <TData = Awaited<ReturnType<typeof getQaCatalog>>, TError = ErrorType<unknown>>(params?: GetQaCatalogParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaCatalog>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetQaCatalogQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getGetQaCatalogQueryKey(params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getQaCatalog>>> = ({ signal }) => getQaCatalog({ signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getQaCatalog>>> = ({ signal }) => getQaCatalog(params, { signal, ...requestOptions });
 
 
 
@@ -2507,7 +2555,7 @@ export type GetQaCatalogQueryError = ErrorType<unknown>
 
 
 export function useGetQaCatalog<TData = Awaited<ReturnType<typeof getQaCatalog>>, TError = ErrorType<unknown>>(
-  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaCatalog>>, TError, TData>> & Pick<
+ params: undefined |  GetQaCatalogParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaCatalog>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getQaCatalog>>,
           TError,
@@ -2517,7 +2565,7 @@ export function useGetQaCatalog<TData = Awaited<ReturnType<typeof getQaCatalog>>
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetQaCatalog<TData = Awaited<ReturnType<typeof getQaCatalog>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaCatalog>>, TError, TData>> & Pick<
+ params?: GetQaCatalogParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaCatalog>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getQaCatalog>>,
           TError,
@@ -2527,7 +2575,7 @@ export function useGetQaCatalog<TData = Awaited<ReturnType<typeof getQaCatalog>>
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetQaCatalog<TData = Awaited<ReturnType<typeof getQaCatalog>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaCatalog>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ params?: GetQaCatalogParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaCatalog>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -2535,11 +2583,11 @@ export function useGetQaCatalog<TData = Awaited<ReturnType<typeof getQaCatalog>>
  */
 
 export function useGetQaCatalog<TData = Awaited<ReturnType<typeof getQaCatalog>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaCatalog>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ params?: GetQaCatalogParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaCatalog>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetQaCatalogQueryOptions(options)
+  const queryOptions = getGetQaCatalogQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
@@ -2551,16 +2599,16 @@ export function useGetQaCatalog<TData = Awaited<ReturnType<typeof getQaCatalog>>
 
 
 
-export const getGetQaCatalogSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getQaCatalog>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaCatalog>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+export const getGetQaCatalogSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getQaCatalog>>, TError = ErrorType<unknown>>(params?: GetQaCatalogParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaCatalog>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetQaCatalogQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getGetQaCatalogQueryKey(params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getQaCatalog>>> = ({ signal }) => getQaCatalog({ signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getQaCatalog>>> = ({ signal }) => getQaCatalog(params, { signal, ...requestOptions });
 
 
 
@@ -2574,15 +2622,15 @@ export type GetQaCatalogSuspenseQueryError = ErrorType<unknown>
 
 
 export function useGetQaCatalogSuspense<TData = Awaited<ReturnType<typeof getQaCatalog>>, TError = ErrorType<unknown>>(
-  options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaCatalog>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ params: undefined |  GetQaCatalogParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaCatalog>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetQaCatalogSuspense<TData = Awaited<ReturnType<typeof getQaCatalog>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaCatalog>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ params?: GetQaCatalogParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaCatalog>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetQaCatalogSuspense<TData = Awaited<ReturnType<typeof getQaCatalog>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaCatalog>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ params?: GetQaCatalogParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaCatalog>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -2590,11 +2638,11 @@ export function useGetQaCatalogSuspense<TData = Awaited<ReturnType<typeof getQaC
  */
 
 export function useGetQaCatalogSuspense<TData = Awaited<ReturnType<typeof getQaCatalog>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaCatalog>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ params?: GetQaCatalogParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaCatalog>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
  , queryClient?: QueryClient
  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetQaCatalogSuspenseQueryOptions(options)
+  const queryOptions = getGetQaCatalogSuspenseQueryOptions(params,options)
 
   const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

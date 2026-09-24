@@ -39,5 +39,6 @@ https://lab.realillust.com/ — 랩의 환경을 띄우고 내리고 로그를 �
 - 한 환경에 작업 하나(`busySlot`). QA 는 **대기열**입니다 — `POST /api/qa/run` 은 `qa_runs` 에 `queued`(`q_<ULID>`)로 넣고, `pumpQueue` 가 동시 `LAB_QA_MAX`(기본 1)개·환경마다 하나까지 띄웁니다. 대기열은 DB 라 관제를 재시작해도 남습니다. 빼기·취소는 `POST /api/qa/cancel {id}`. 실패 배포 위에는 넣기 전에 409.
 - 식별자 표기는 `ui/src/components/Id.tsx` 하나 — 접두 + 6~8자, hover 전체, 누르면 복사. `GET /api/ident/<dep_|data_>` 가 그 배포·세대와 그 위의 실행을 냅니다. 활동 기록 줄은 `act_<ULID>`.
 - 보관(L-147): `labdb qa-prune` 을 하루 한 번. 바닥 띠의 「회수」는 S3 확인 전 추정. 로컬에 없는 파일은 `/api/qa/file` 이 S3 에서 냅니다.
+- **기간**(`deployments.period`, 그 기간 첫 배포의 id): 화면의 기록(카드·기록 목록·직전 대비)은 고른 환경의 지금 기간만. 범위 표는 `docs.html` 「화면 흐름」. 확인: `node --test platform/period.test.mjs`(임시 DB).
 - 「도는 중」은 DB 의 running + **pid 가 아직 `run.sh` 인가**(`/proc/<pid>/cmdline`). 죽었으면 읽을 때 `cut` 으로 낸다(DB 는 안 고친다).
 - `qa/runs/` 파일은 `realpath` 뒤 앞머리 검사로만 낸다. html 은 글자로 낸다.

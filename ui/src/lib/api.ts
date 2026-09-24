@@ -7,7 +7,7 @@ export type {
 } from "@/api/gen";
 export type Branch = RefsBranchesItem;
 export type Past = RefsPastItem;
-export type QaQuery = Pick<GetQaParams, "state" | "combo" | "actor">;
+export type QaQuery = Pick<GetQaParams, "state" | "combo" | "actor" | "period">;
 
 /** 경로에 한글·공백·`→` 가 들어 있어 조각마다 인코딩합니다. */
 export const encPath = (path: string) => path.split("/").map(encodeURIComponent).join("/");

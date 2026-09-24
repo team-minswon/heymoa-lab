@@ -8,6 +8,7 @@
  *   배포      dep_<ULID>  — `lab up`·`restart` 한 번. 요청 SHA 와 **도는 것에서 읽은** SHA 를 같이 남깁니다.
  *   데이터    data_<ULID> — postgres 볼륨이 새로 생기거나 `lab reset` 으로 비울 때 바뀝니다.
  *   실행      qa/runs/<RUN ID> — 시작할 때 running 으로 들어가고 끝나면 pass·fail·cut.
+ *   기간      슬롯을 up 한 때부터 down 할 때까지. 그 기간 첫 배포의 dep_ID(deployments.period). 실행은 배포로 기간에 묶입니다.
  *
  * usage: node platform/labdb.mjs <명령> …   (명령 목록: help)
  */
@@ -104,6 +105,17 @@ const MIGRATIONS = [`
 `, `
   -- 2026-09-24 에 넣었다가 쓰지 않기로 한 열. 이미 만든 DB 와 번호를 맞추려고 둡니다.
   ALTER TABLE slots ADD COLUMN up_since TEXT;
+`, `
+  -- 기간: 슬롯을 up 한 때부터 down 할 때까지 = 그 기간 첫 배포의 id. restart·observe·다시 up 은 앞 배포의 기간을 잇습니다.
+  -- 옛 행은 시각으로 가릅니다 — 앞 배포가 이 배포 시작 전에 끝났으면(slot-down) 새 기간.
+  -- restart 는 새 배포가 끝날 때 앞 것을 닫으므로(makeCurrent) 앞 것의 끝이 새것의 시작보다 늦습니다.
+  ALTER TABLE deployments ADD COLUMN period TEXT;
+  WITH o AS (SELECT id, slot, started_at, lag(id) OVER w AS prev, lag(ended_at) OVER w AS prev_end
+             FROM deployments WINDOW w AS (PARTITION BY slot ORDER BY started_at)),
+       s AS (SELECT id, slot, started_at FROM o WHERE prev IS NULL OR prev_end <= started_at)
+  UPDATE deployments SET period = (SELECT s.id FROM s WHERE s.slot = deployments.slot AND s.started_at <= deployments.started_at
+    ORDER BY s.started_at DESC LIMIT 1);
+  CREATE INDEX deployments_period ON deployments(period);
 `];
 
 export function openDb(path = DB_PATH) {
@@ -284,11 +296,13 @@ function finishDeployment(db, id, exitCode, why) {
 
 function startDeployment(db, slot, action, req = {}) {
   const id = `dep_${ulid()}`;
-  slotRow(db, slot);
+  // 슬롯에 지금 배포가 있으면 그 기간을 잇고, 없으면(내렸거나 처음) 이 배포가 새 기간을 엽니다.
+  const cur = slotRow(db, slot).deployment_id;
+  const period = cur ? db.prepare("SELECT period FROM deployments WHERE id = ?").get(cur)?.period ?? cur : id;
   const labSha = run("git", ["-C", ROOT, "rev-parse", "HEAD"]);
-  db.prepare(`INSERT INTO deployments (id, slot, action, status, actor, req_server, req_ai, req_web, lab_sha, started_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?)`)
-    .run(id, slot, action, "starting", actorNow(), req.server ?? null, req.ai ?? null, req.web ?? null, labSha, now());
+  db.prepare(`INSERT INTO deployments (id, slot, action, status, actor, req_server, req_ai, req_web, lab_sha, started_at, period)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
+    .run(id, slot, action, "starting", actorNow(), req.server ?? null, req.ai ?? null, req.web ?? null, labSha, now(), period);
   return id;
 }
 
@@ -351,6 +365,16 @@ function qaFinish(db, id, exitCode, dir) {
       .map((c) => ({ ...c, summary: c.summary ? JSON.parse(c.summary) : null })), null, 1));
     return status;
   } catch (e) { db.exec("ROLLBACK"); throw e; }
+}
+
+// ── 조합 카드 ────────────────────────────────────────────────────────────────
+/** 슬롯의 지금 기간(`:slot`). 내려가 있으면 NULL. */
+export const PERIOD_OF_SLOT = "SELECT pd.period FROM slots ps JOIN deployments pd ON pd.id = ps.deployment_id WHERE ps.slot = :slot";
+/** 조합의 끝난 실행(최신 먼저). `slot` 을 주면 그 슬롯의 지금 기간만 — 내려가 있으면 빈 목록. */
+export function comboRuns(db, combo, { slot = null, limit = 12 } = {}) {
+  return db.prepare(`SELECT r.*, d.period FROM qa_runs r LEFT JOIN deployments d ON d.id = r.deployment_id
+      WHERE r.combo = :combo AND r.status IN ('pass','fail') AND (:slot IS NULL OR d.period = (${PERIOD_OF_SLOT}))
+      ORDER BY r.started_at DESC LIMIT :limit`).all({ combo, slot, limit });
 }
 
 // ── 대기열 ──────────────────────────────────────────────────────────────────

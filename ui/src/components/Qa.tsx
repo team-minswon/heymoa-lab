@@ -94,7 +94,7 @@ function Pager({ page, pages, onPage }: { page: number; pages: number; onPage: (
 
 /** 조합의 화면 이름(qa/run.sh COMBOS 넷째 칸). 값(smoke 등)은 인자·주소·DB 에만 씁니다. */
 function useComboLabel() {
-  const { data: labels } = useGetQaCatalog({ query: { select: (c) => new Map(c.combos.map((x) => [x.name, x.label])) } });
+  const { data: labels } = useGetQaCatalog(undefined, { query: { select: (c) => new Map(c.combos.map((x) => [x.name, x.label])) } });
   return (r: { combo: string | null; specs: string[] }) => r.combo ? labels?.get(r.combo) ?? r.combo
     : r.specs.map((s) => s.replace(/^tests\/|\.spec\.ts$/g, "")).join(" + ") || "—";
 }
@@ -113,7 +113,7 @@ function RunRow({ r, onOpen }: { r: QaRun; onOpen: (id: string) => void }) {
       className={cn("grid cursor-pointer items-center gap-x-3 gap-y-0.5 px-3 py-1.5 transition-colors hover:bg-secondary/50 focus-visible:bg-secondary/50 focus-visible:outline-none", COLS)}>
       <span className="num hidden flex-col text-[12px] md:flex">
         <span className="whitespace-nowrap text-dim">{when(r.at)}</span>
-        <EnvName slot={r.slot} className="text-[11.5px]" />
+        <span className="whitespace-nowrap text-[11.5px]"><EnvName slot={r.slot} />{!r.currentPeriod && <span className="text-faint"> · 지난</span>}</span>
       </span>
       <span className="flex min-w-0 flex-col">
         <span className="flex min-w-0 items-baseline gap-2 text-[12.5px]">
@@ -121,7 +121,8 @@ function RunRow({ r, onOpen }: { r: QaRun; onOpen: (id: string) => void }) {
           <span className="truncate text-dim md:hidden" title={r.combo ?? r.specs.join(" ")}>{comboOf(r)}</span>
         </span>
         <span className="truncate text-[11.5px] text-faint">
-          <EnvName slot={r.slot} className="mr-1.5 md:hidden" />
+          <EnvName slot={r.slot} className="md:hidden" />{!r.currentPeriod && <span className="md:hidden"> · 지난</span>}
+          <span className="mr-1.5 md:hidden" />
           <span className="mr-1.5 hidden text-dim md:inline" title={r.combo ?? r.specs.join(" ")}>{comboOf(r)}</span>
           {r.actor ?? "—"}{r.source === "cli" && " · 터미널"}
         </span>
@@ -218,40 +219,45 @@ export function QaView({
   onRun: (slot: number, entry: ComboEntry) => void; onCancel: (id: string, queued: boolean) => void; onOpen: (id: string) => void;
 }) {
   const qc = useQueryClient();
-  const [slot, setSlot] = React.useState<string>(() => { const e = new URLSearchParams(location.search).get("env"); return e ? `env-${e.padStart(3, "0")}` : ""; });
+  const [slot, setSlotNow] = React.useState<string>(() => { const e = new URLSearchParams(location.search).get("env"); return e ? `env-${e.padStart(3, "0")}` : ""; });
+  const setSlot = (v: string) => React.startTransition(() => { setSlotNow(v); setPage(1); });
   const running = qa?.running ?? [];
   const busy = running.length + (qa?.queue.length ?? 0) > 0;
   const runSig = running.map((r) => r.id).join();
   // 끝나면 지난 실행 겹침·예상 시간이 바뀝니다.
   React.useEffect(() => { qc.invalidateQueries({ queryKey: getGetQaCatalogQueryKey() }); }, [runSig, qc]);
-  const { data: cat } = useGetQaCatalogSuspense();
+  const env = envs.find((e) => e.name === slot);
+  // 카드의 막대·마지막 결과는 이 환경의 지금 기간만(다시 띄우면 비어서 시작). 예상 시간은 서버가 전체에서 냅니다.
+  const { data: cat } = useGetQaCatalogSuspense(env ? { slot: env.slot } : undefined);
   // 단계 0개(explore 같은 터미널 도우미)는 관제에서 돌릴 게 없습니다.
   const catalog = React.useMemo(() => cat.combos.filter((x) => x.tests.some((t) => t.steps.length)), [cat]);
   const [picked, setCombo] = React.useState<string>("");
   const combo = picked || catalog[0]?.name || "";
-  React.useEffect(() => { if (!slot && envs[0]) setSlot(envs[0].name); }, [envs, slot]);
+  React.useEffect(() => { if (!slot && envs[0]) setSlotNow(envs[0].name); }, [envs, slot]);
 
   // 필터·쪽은 주소 query 에 둡니다(replaceState — 히스토리를 안 쌓습니다). 새로고침·공유하면 같은 목록.
   const [filter, setFilter] = React.useState<QaQuery>(() => {
     const q = new URLSearchParams(location.search);
-    return { state: (q.get("state") as QaQuery["state"]) ?? undefined, combo: q.get("combo") ?? undefined, actor: q.get("actor") ?? undefined };
+    return { state: (q.get("state") as QaQuery["state"]) ?? undefined, combo: q.get("combo") ?? undefined, actor: q.get("actor") ?? undefined,
+      period: q.get("period") === "all" ? "all" : undefined };
   });
   const [page, setPage] = React.useState(() => Math.max(1, Number(new URLSearchParams(location.search).get("page")) || 1));
   React.useEffect(() => {
     if (location.pathname === "/qa") replaceQuery({ ...filter, page: page > 1 ? String(page) : undefined, env: slot.replace(/^env-0*/, "") || undefined });
   }, [filter, page, slot]);
   // 필터·쪽을 바꾸는 동안에는 지금 목록을 둡니다(transition — 뼈대로 바꾸지 않습니다).
-  const { data: list } = useGetQaSuspense({ ...filter, page }, { query: { refetchInterval: 4000 } });
+  // 기록도 이 환경의 지금 기간이 기본입니다. 지난 기간은 「지난 기간 포함」(?period=all)으로 엽니다.
+  const { data: list } = useGetQaSuspense({ ...filter, page, ...(env && { slot: env.slot, period: filter.period ?? "current" }) },
+    { query: { refetchInterval: 4000 } });
   React.useEffect(() => { if (list.page !== page) setPage(list.page); }, [list.page, page]);
   const pick = (k: keyof QaQuery) => (v: unknown) => React.startTransition(() => {
-    setFilter((f) => ({ ...f, [k]: v === ALL ? undefined : String(v) }));
+    setFilter((f) => ({ ...f, [k]: v === ALL || (k === "period" && v === "current") ? undefined : String(v) }));
     setPage(1);
   });
   const goPage = (n: number) => React.startTransition(() => setPage(n));
   const [, tick] = React.useReducer((n: number) => n + 1, 0);
   React.useEffect(() => { const t = setInterval(tick, 1000); return () => clearInterval(t); }, []);
 
-  const env = envs.find((e) => e.name === slot);
   const byName = (n?: string | null) => catalog.find((c) => c.name === n);
   const shown = byName(combo);
   const blocked = env?.deployment?.status === "failed";
@@ -288,7 +294,7 @@ export function QaView({
             {blocked && (
               <p role="alert" className="text-[12.5px] text-bad">배포 실패 · {env?.deployment?.note}</p>
             )}
-            <ComboCards combos={catalog} value={combo} onChange={setCombo} />
+            <ComboCards combos={catalog} value={combo} onChange={setCombo} deployment={env?.deployment?.id} />
           </section>
 
           {qa && <Active qa={qa} onCancel={onCancel} onOpen={onOpen} />}
@@ -298,6 +304,15 @@ export function QaView({
               <h2 className="text-[13px] font-semibold text-ink">기록</h2>
               <span className="num text-[12px] text-faint">{list.matched}{list.matched !== list.total && ` / ${list.total}`}</span>
               <span className="flex-1" />
+              {env && (
+                <Select value={filter.period ?? "current"} onValueChange={pick("period")}>
+                  <SelectTrigger className="h-7 text-[12px]" aria-label="기간"><SelectValue>{(v: string) => v === "all" ? "지난 기간 포함" : "지금 기간"}</SelectValue></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="current">지금 기간</SelectItem>
+                    <SelectItem value="all">지난 기간 포함</SelectItem>
+                  </SelectContent>
+                </Select>
+              )}
               <Filter value={filter.state} onChange={pick("state")} label="결과"
                 items={[["pass", "통과"], ["fail", "실패"], ["cut", "끊김"], ["cancelled", "취소"]]} />
               <Filter value={filter.combo} onChange={pick("combo")} label="조합"
@@ -431,7 +446,8 @@ function Summary({ run, onOpen, history, base: baseParam, onBase }: {
             <SelectContent>
               <SelectItem value={AUTO}>직전 통과</SelectItem>
               {history.filter((h) => h.id !== run.id).map((h) => (
-                <SelectItem key={h.id} value={h.id}><span className="num">{h.id}</span><span className={cn("ml-2 text-[12px]", h.state === "pass" ? "text-dim" : "text-bad")}>{STATE[h.state as QaRun["state"]]?.t ?? h.state}</span></SelectItem>
+                <SelectItem key={h.id} value={h.id}><span className="num">{h.id}</span><span className={cn("ml-2 text-[12px]", h.state === "pass" ? "text-dim" : "text-bad")}>{STATE[h.state as QaRun["state"]]?.t ?? h.state}</span>
+                  <span className="num ml-2 text-[11.5px] text-faint">{h.slot !== run.slot ? `${envName(h.slot)} · ` : ""}{h.period === run.period ? "같은 기간" : "다른 기간"}</span></SelectItem>
               ))}
             </SelectContent>
           </Select>
@@ -491,8 +507,10 @@ export function QaRunView({ id, tab: tabParam, onTab, base, onBase, onBack, onId
   // 도는 동안만 다시 묻습니다.
   const { data: run } = useGetQaRunSuspense(id, base ? { base } : undefined, { query: {
     refetchInterval: (q) => (q.state.data?.state === "running" || q.state.data?.state === "starting" ? 4000 : false) } });
-  const { data: history = [] } = useGetQaCatalog({ query: { enabled: !!run.combo,
+  // 전체(환경·기간 무관) — 기준 고르기는 버전 비교라 기간을 넘습니다. 머리의 막대만 이 실행의 기간으로 거릅니다.
+  const { data: history = [] } = useGetQaCatalog(undefined, { query: { enabled: !!run.combo,
     select: (c) => c.combos.find((x) => x.name === run.combo)?.history ?? [] } });
+  const periodHistory = history.filter((h) => h.period === run.period);
   const logs = LOGS.filter((l) => run.files.some((f) => f.path === l));
   const [logPick, setLogPick] = React.useState<string | null>(null);
   const logPath = logPick ?? (tab === "logs" ? logs[0] ?? null : null);
@@ -527,10 +545,10 @@ export function QaRunView({ id, tab: tabParam, onTab, base, onBase, onBack, onId
         <h1 className="text-[16px] font-semibold text-ink"><Id id={run.id} /></h1>
         <Result r={run} />
         <span className="num text-[12px] text-dim">
-          <EnvName slot={run.slot} /> · {comboOf(run)} · {run.actor ?? "—"} · {dur(run.wallMs ?? run.ms)}
+          <EnvName slot={run.slot} />{!run.currentPeriod && <span className="text-faint" title="이 실행의 환경은 내려갔습니다 — 그때의 앱 주소·데이터는 없습니다"> · 지난 기간 · 내려감</span>} · {comboOf(run)} · {run.actor ?? "—"} · {dur(run.wallMs ?? run.ms)}
         </span>
         <span className="flex-1" />
-        {history.length > 0 && <History items={history} current={run.id} onOpen={onOpen} />}
+        {periodHistory.length > 0 && <History items={periodHistory} current={run.id} deployment={run.deploymentId} onOpen={onOpen} />}
         {run.combo && !live && <Button size="sm" variant="outline" onClick={() => onRerun(run.slot, run.combo!)}>다시 돌리기</Button>}
       </header>
 
@@ -635,6 +653,7 @@ export function IdentView({ id, onBack, onOpen, onIdent }: {
 }) {
   const { data: x } = useGetIdentSuspense(id);
   const g = x.dataGen ?? null;
+  const live = x.kind === "deployment" ? x.deployment.period === x.livePeriod : x.deployments.some((d) => d.period === x.livePeriod);
   return (
     <div className="thin-scroll min-h-0 overflow-y-auto">
       <header className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-2 md:px-5">
@@ -642,6 +661,7 @@ export function IdentView({ id, onBack, onOpen, onIdent }: {
         <span className="tag">{id.startsWith("dep_") ? "배포" : "데이터"}</span>
         <h1 className="text-[16px] font-semibold text-ink"><Id id={id} /></h1>
         <EnvName slot={x.slot} className="text-[12.5px]" />
+        {!live && <span className="text-[12.5px] text-faint">지난 기간 · 내려감</span>}
       </header>
       <div className="flex flex-col gap-6 px-4 py-4 md:px-5">
           {x.kind === "deployment" && (() => {
@@ -653,6 +673,9 @@ export function IdentView({ id, onBack, onOpen, onIdent }: {
                 <dd className={cn("num", d.status === "failed" ? "text-bad" : "text-body")}>{d.status} · {d.action} · exit {d.exit_code ?? "—"}</dd>
                 <dt className="tag self-center">요청</dt><dd><Shas sha={req} className="text-[12px]" /></dd>
                 <dt className="tag self-center">도는 것</dt><dd><Shas sha={{ server: d.act_server, ai: d.act_ai, web: d.act_web }} className="text-[12px]" /></dd>
+                <dt className="tag self-center">기간</dt>
+                <dd className="num flex items-baseline gap-2"><Id id={d.period} className="text-body" onOpen={d.period !== d.id ? () => onIdent(d.period) : undefined} />
+                  <span className={live ? "text-ok" : "text-faint"}>{live ? "지금" : "끝남"}</span></dd>
                 <dt className="tag self-center">데이터</dt><dd><Id id={d.data_gen_id} className="text-body" onOpen={d.data_gen_id ? () => onIdent(d.data_gen_id!) : undefined} /></dd>
                 <dt className="tag self-center">누가</dt><dd className="num text-body">{d.actor ?? "—"}</dd>
                 <dt className="tag self-center">시각</dt>
@@ -669,7 +692,7 @@ export function IdentView({ id, onBack, onOpen, onIdent }: {
               {x.kind === "deployment" && <><dt className="tag self-center">세대</dt><dd><Id id={g.id} className="text-body" onOpen={() => onIdent(g.id)} /></dd></>}
               <dt className="tag self-center">볼륨</dt><dd className="num text-body">{g.volume}</dd>
               <dt className="tag self-center">생성</dt><dd className="num text-body">{g.volume_created_at ? when(g.volume_created_at) : "—"} · {g.reason}</dd>
-              <dt className="tag self-center">기간</dt><dd className="num text-body">{when(g.started_at)}{g.ended_at ? ` – ${when(g.ended_at)}` : " –"}</dd>
+              <dt className="tag self-center">시각</dt><dd className="num text-body">{when(g.started_at)}{g.ended_at ? ` – ${when(g.ended_at)}` : " –"}</dd>
             </dl>
           )}
           {x.kind === "data" && x.deployments.length > 0 && (

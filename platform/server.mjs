@@ -28,7 +28,7 @@ import { dirname, extname, join, resolve, sep, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { request as httpRequest } from "node:http";
-import { KEEP, QA_S3, openDb, ulid, prunePlan, qaAbandon, qaCancelQueued, qaDispatch, qaEnqueue, qaReap } from "./labdb.mjs";
+import { KEEP, PERIOD_OF_SLOT, QA_S3, comboRuns, openDb, ulid, prunePlan, qaAbandon, qaCancelQueued, qaDispatch, qaEnqueue, qaReap } from "./labdb.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
@@ -517,7 +517,7 @@ async function snapshot() {
         }
       : null;
 
-    const dep = db.prepare(`SELECT d.id, d.action, d.status, d.actor, d.act_server, d.act_ai, d.act_web, d.note, d.started_at,
+    const dep = db.prepare(`SELECT d.id, d.action, d.status, d.actor, d.act_server, d.act_ai, d.act_web, d.note, d.started_at, d.period,
         s.data_gen_id FROM slots s LEFT JOIN deployments d ON d.id = s.deployment_id WHERE s.slot = ?`).get(n);
     slots.push({
       slot: n,
@@ -663,7 +663,8 @@ async function transcriptRule() {
 }
 
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : null; };
-async function qaCatalog() {
+/** `slot` 을 주면 이력·마지막 결과가 그 환경의 지금 기간만입니다(다시 띄우면 비어서 시작). 예상 시간은 기록이 아니라 예측이라 전체에서. */
+async function qaCatalog(slot = null) {
   const { source, combos } = await qaCombos();
   const specCache = new Map();
   const spec = async (p) => {
@@ -677,12 +678,11 @@ async function qaCatalog() {
     const post = [];
     if (parsed.some((p) => p.db)) post.push({ name: "db", title: "DB 판정 — check.sh", kind: "record", detail: "노트마다 세션·전사·분석 상태를 report.md 에" });
     if (parsed.some((p) => p.transcript)) post.push({ name: "transcript", title: "전사 대조 — 원고와 실시간 전사", kind: "gate", detail: rule });
-    const lastRow = db.prepare(`SELECT * FROM qa_runs WHERE combo = ? AND status IN ('pass','fail') ORDER BY started_at DESC LIMIT 1`).get(c.name);
-    const walls = db.prepare(`SELECT (julianday(ended_at) - julianday(started_at)) * 86400000 AS w FROM qa_runs
-        WHERE combo = ? AND status IN ('pass','fail') AND ended_at IS NOT NULL ORDER BY started_at DESC LIMIT 5`).all(c.name).map((r) => r.w);
-    const history = db.prepare(`SELECT id, status, started_at, ended_at, flaky FROM qa_runs
-        WHERE combo = ? AND status IN ('pass','fail') ORDER BY started_at DESC LIMIT 12`).all(c.name)
-      .map((r) => ({ id: r.id, state: r.status, flaky: r.flaky ?? 0, wallMs: r.ended_at ? Date.parse(r.ended_at) - Date.parse(r.started_at) : null }));
+    const rows = comboRuns(db, c.name, { slot });
+    const lastRow = rows[0];
+    const walls = comboRuns(db, c.name, { limit: 5 }).filter((r) => r.ended_at).map((r) => Date.parse(r.ended_at) - Date.parse(r.started_at));
+    const history = rows.map((r) => ({ id: r.id, state: r.status, flaky: r.flaky ?? 0, slot: r.slot, deploymentId: r.deployment_id, period: r.period,
+      wallMs: r.ended_at ? Date.parse(r.ended_at) - Date.parse(r.started_at) : null }));
     out.push({
       name: c.name, label: c.label, desc: c.desc, specs: c.specs, needsSet: c.needsSet, history,
       tests: parsed.flatMap((p) => p.tests), post,
@@ -712,12 +712,17 @@ const deadRuns = () => JSON.stringify(db.prepare("SELECT id, pid FROM qa_runs WH
 const RUN_SELECT = `
   SELECT r.*, CASE WHEN r.status IN ('running','starting') AND r.id IN (SELECT value FROM json_each(:dead)) THEN 'cut' ELSE r.status END AS state,
     d.act_server, d.act_ai, d.act_web, d.status AS dep_status,
+    -- 기간은 배포로 묶입니다. 배포 전에 멈춘 것(대기·seed·취소)은 지금 기간이 열린 뒤에 넣었으면 지금 기간입니다.
+    coalesce(d.period, CASE WHEN r.started_at >= cp.started_at THEN cur.period END) AS period,
+    coalesce(d.period, CASE WHEN r.started_at >= cp.started_at THEN cur.period END) IS cur.period AND cur.period IS NOT NULL AS current_period,
     (SELECT verdict FROM qa_checks c WHERE c.run_id = r.id AND c.name LIKE 'transcript%'
       ORDER BY CASE verdict WHEN 'fail' THEN 0 WHEN 'pass' THEN 1 ELSE 2 END LIMIT 1) AS transcript,
     (SELECT verdict FROM qa_checks c WHERE c.run_id = r.id AND c.name = 'chat-assignee') AS chat,
     (SELECT json_array_length(summary, '$.items') FROM qa_checks c WHERE c.run_id = r.id AND c.name = 'observations') AS observations,
     (SELECT title FROM qa_steps s WHERE s.run_id = r.id AND s.status NOT IN ('passed','skipped') ORDER BY s.idx < 0, s.rowid LIMIT 1) AS failed_step
-  FROM qa_runs r LEFT JOIN deployments d ON d.id = r.deployment_id`;
+  FROM qa_runs r LEFT JOIN deployments d ON d.id = r.deployment_id
+    LEFT JOIN slots sl ON sl.slot = r.slot LEFT JOIN deployments cur ON cur.id = sl.deployment_id
+    LEFT JOIN deployments cp ON cp.id = cur.period`;
 const toRun = (r) => ({
   id: r.id, at: r.started_at, endedAt: r.ended_at, slot: r.slot, specs: JSON.parse(r.specs || "[]"),
   combo: r.combo, actor: r.actor, source: r.source, state: r.state, exit: r.exit_code,
@@ -725,22 +730,23 @@ const toRun = (r) => ({
   wallMs: r.ended_at ? Date.parse(r.ended_at) - Date.parse(r.started_at) : null,
   deploymentId: r.deployment_id, dataGenId: r.data_gen_id, depStatus: r.dep_status, note: r.note, prunedAt: r.pruned_at,
   sha: { server: r.act_server, ai: r.act_ai, web: r.act_web }, transcript: r.transcript, chat: r.chat,
-  failedStep: r.failed_step, observations: r.observations || null,
+  failedStep: r.failed_step, observations: r.observations || null, period: r.period, currentPeriod: !!r.current_period,
 });
 
 const QA_PAGE = 25, QA_PAGE_MAX = 100, QA_STATES = ["pass", "fail", "running", "starting", "cut", "cancelled"];
 /** 최신순 `page` 쪽(1부터). **범위 밖 page 는 마지막 쪽으로 맞춥니다** -- 응답의 `page` 가 실제 쪽입니다. */
-function qaPage({ page, limit, state, combo, actor }) {
-  const p = { dead: deadRuns(), state, combo, actor };
-  // 대기 중인 것은 기록이 아니라 대기열(`queue`)로 냅니다.
-  const where = "WHERE state != 'queued' AND (:state = '' OR state = :state) AND (:combo = '' OR combo = :combo) AND (:actor = '' OR actor = :actor)";
+function qaPage({ page, limit, state, combo, actor, slot, current }) {
+  const p = { dead: deadRuns(), state, combo, actor, slot, current };
+  // 대기 중인 것은 기록이 아니라 대기열(`queue`)로 냅니다. 범위(환경·기간) 안에서 결과·조합·실행자로 거릅니다.
+  const scope = "WHERE state != 'queued' AND (:slot = 0 OR slot = :slot) AND (:current = 0 OR current_period = 1)";
+  const where = `${scope} AND (:state = '' OR state = :state) AND (:combo = '' OR combo = :combo) AND (:actor = '' OR actor = :actor)`;
   const matched = db.prepare(`SELECT count(*) AS n FROM (${RUN_SELECT}) ${where}`).get(p).n;
   const pages = Math.max(1, Math.ceil(matched / limit));
   page = Math.min(page, pages);
   const runs = db.prepare(`SELECT * FROM (${RUN_SELECT}) ${where} ORDER BY started_at DESC LIMIT :limit OFFSET :off`)
     .all({ ...p, limit, off: (page - 1) * limit }).map(toRun);
   return {
-    runs, page, pages, matched, total: db.prepare("SELECT count(*) AS n FROM qa_runs WHERE status != 'queued'").get().n,
+    runs, page, pages, matched, total: db.prepare(`SELECT count(*) AS n FROM (${RUN_SELECT}) ${scope}`).get({ dead: p.dead, slot, current }).n,
     actors: db.prepare("SELECT DISTINCT actor FROM qa_runs WHERE actor IS NOT NULL ORDER BY actor").all().map((r) => r.actor),
   };
 }
@@ -946,9 +952,12 @@ async function qaRoute(req, res, p, actor) {
     if (!Number.isInteger(page) || page < 1) return json(res, 400, { error: "page 는 1 이상 정수입니다" }), true;
     if (state && !QA_STATES.includes(state)) return json(res, 400, { error: `state 는 ${QA_STATES.join("·")} 중 하나입니다` }), true;
     if (!Number.isInteger(n) || n < 1) return json(res, 400, { error: "limit 은 1 이상 정수입니다" }), true;
+    const slot = q.get("slot") || "", period = q.get("period") || "all";
+    if (slot && !isSlot(slot)) return json(res, 400, { error: `slot 은 1..${MAX_SLOT} 입니다` }), true;
+    if (!["current", "all"].includes(period)) return json(res, 400, { error: "period 는 current·all 입니다" }), true;
     const limit = Math.min(n, QA_PAGE_MAX);
     json(res, 200, { running: qaRunning(), queue: qaQueue(), max: QA_MAX, limit,
-      ...qaPage({ page, state, limit, combo: q.get("combo") || "", actor: q.get("actor") || "" }) });
+      ...qaPage({ page, state, limit, combo: q.get("combo") || "", actor: q.get("actor") || "", slot: Number(slot) || 0, current: period === "current" ? 1 : 0 }) });
     return true;
   }
   if (p === "/api/qa/combos") {
@@ -957,7 +966,9 @@ async function qaRoute(req, res, p, actor) {
     return true;
   }
   if (p === "/api/qa/catalog") {
-    json(res, 200, await qaCatalog());
+    const slot = new URL(req.url, "http://lab").searchParams.get("slot");
+    if (slot && !isSlot(slot)) return json(res, 400, { error: `slot 은 1..${MAX_SLOT} 입니다` }), true;
+    json(res, 200, await qaCatalog(slot ? Number(slot) : null));
     return true;
   }
   if (p === "/api/qa/run" && req.method === "POST") {
@@ -1030,13 +1041,14 @@ function ident(id) {
   const runs = (col) => db.prepare(`${RUN_SELECT} WHERE r.${col} = :id AND r.status != 'queued' ORDER BY r.started_at DESC LIMIT 100`)
     .all({ dead: deadRuns(), id }).map(toRun);
   const gen = (g) => g ? db.prepare("SELECT * FROM data_generations WHERE id = ?").get(g) ?? null : null;
+  const livePeriod = (slot) => db.prepare(PERIOD_OF_SLOT).get({ slot })?.period ?? null;
   if (id.startsWith("dep_")) {
     const d = db.prepare("SELECT * FROM deployments WHERE id = ?").get(id);
-    return d && { kind: "deployment", id, slot: d.slot, deployment: depRow(d), dataGen: gen(d.data_gen_id), runs: runs("deployment_id") };
+    return d && { kind: "deployment", id, slot: d.slot, livePeriod: livePeriod(d.slot), deployment: depRow(d), dataGen: gen(d.data_gen_id), runs: runs("deployment_id") };
   }
   if (id.startsWith("data_")) {
     const g = gen(id);
-    return g && { kind: "data", id, slot: g.slot, dataGen: g,
+    return g && { kind: "data", id, slot: g.slot, livePeriod: livePeriod(g.slot), dataGen: g,
       deployments: db.prepare("SELECT * FROM deployments WHERE data_gen_id = ? ORDER BY started_at DESC").all(id).map(depRow),
       runs: runs("data_gen_id") };
   }

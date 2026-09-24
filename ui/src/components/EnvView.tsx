@@ -260,7 +260,8 @@ function CurrentDeploy({ env, onIdent, onOpenRun }: {
   const { data: rows } = useGetDeploys({ slot: env.slot, limit: 2 }, { query: poll });
   if (!d0) return <p className="px-4 py-3 text-[12.5px] text-faint">—</p>;
   const d = x?.kind === "deployment" ? x.deployment : null;
-  const prev = rows?.[0]?.id === d0.id ? rows[1] : undefined;
+  // 직전은 같은 기간 안에서만 — 내렸다 다시 띄웠으면 앞 기간의 배포와 견주지 않습니다.
+  const prev = rows?.[0]?.id === d0.id && rows[1]?.period === d0.period ? rows[1] : undefined;
   const diff = d && prev ? deployDiff(d, prev) : [];
   const runs = x?.runs.slice(0, 3) ?? [];
   const fakes = fakeList(env);

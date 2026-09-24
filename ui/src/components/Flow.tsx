@@ -80,28 +80,33 @@ export function deployDiff(cur: Deployment, prev: Deployment): string[] {
   return out;
 }
 
-/** 끝난 실행 최근 N건 — 왼쪽이 오래된 것. 결과가 두 번 이상 뒤집히면 「흔들림」. */
-export function History({ items, current, onOpen, className }: {
-  items: QaHistory[]; current?: string; onOpen?: (id: string) => void; className?: string;
+/** 끝난 실행 최근 N건 — 왼쪽이 오래된 것. 결과가 두 번 이상 뒤집히면 「흔들림」.
+ *  배포가 바뀌는 자리에 틈을 둡니다. `deployment` 를 주면 통과 수는 그 배포 것만 세고, 다른 배포 칸은 흐립니다. */
+export function History({ items, current, deployment, onOpen, className }: {
+  items: QaHistory[]; current?: string; deployment?: string | null; onOpen?: (id: string) => void; className?: string;
 }) {
   if (!items.length) return null;
   const seq = [...items].reverse();
-  const pass = seq.filter((r) => r.state === "pass").length;
+  const mine = deployment ? seq.filter((r) => r.deploymentId === deployment) : seq;
+  const pass = mine.filter((r) => r.state === "pass").length;
   const flips = seq.slice(1).filter((r, i) => r.state !== seq[i].state).length;
   const walls = seq.map((r) => r.wallMs).filter((w): w is number => w != null).sort((a, b) => a - b);
   const med = walls.length ? walls[Math.floor(walls.length / 2)] : null;
   return (
     <span className={cn("num inline-flex items-center gap-2 text-[11.5px] text-dim", className)}>
-      <span className="inline-flex items-center gap-[2px]" aria-label={`최근 ${seq.length}건 중 통과 ${pass}`}>
-        {seq.map((r) => {
+      <span className="inline-flex items-center gap-[2px]" aria-label={`최근 ${seq.length}건 · ${deployment ? "지금 배포 " : ""}${mine.length}건 중 통과 ${pass}`}>
+        {seq.map((r, i) => {
           const cls = cn("block h-2.5 w-1.5 rounded-[1px]", r.state === "pass" ? (r.flaky ? "bg-[color:var(--lab-warn)]" : "bg-[color:var(--lab-ok)]") : "bg-[color:var(--lab-bad)]",
+            i > 0 && seq[i - 1].deploymentId !== r.deploymentId && "ml-1.5",
+            deployment && r.deploymentId !== deployment && "opacity-40",
             r.id === current && "outline outline-1 outline-offset-1 outline-ink");
+          const title = `${r.id} ${r.state}${r.flaky ? ` · 재시도 ${r.flaky}` : ""} · ${r.deploymentId ?? "배포 없음"}`;
           return onOpen
-            ? <button key={r.id} type="button" title={`${r.id} ${r.state}${r.flaky ? ` · 재시도 ${r.flaky}` : ""}`} onClick={(e) => { e.stopPropagation(); onOpen(r.id); }} className={cn(cls, "cursor-pointer")} />
-            : <span key={r.id} title={`${r.id} ${r.state}`} className={cls} />;
+            ? <button key={r.id} type="button" title={title} onClick={(e) => { e.stopPropagation(); onOpen(r.id); }} className={cn(cls, "cursor-pointer")} />
+            : <span key={r.id} title={title} className={cls} />;
         })}
       </span>
-      <span>{pass}/{seq.length}</span>
+      {mine.length > 0 && <span title={deployment ? `지금 배포 ${deployment}` : undefined}>{pass}/{mine.length}</span>}
       {med != null && <span>{fmtDur(med)}</span>}
       {flips >= 2 && <span className="text-warn">흔들림</span>}
     </span>
@@ -243,8 +248,8 @@ export function FlowDiagram({ entry, compact }: { entry: ComboEntry; compact?: b
  * 조합 고르기. 라디오라 화살표 키로 옮겨 다니고, 마우스를 올리거나 키보드로 머물면
  * 그 조합의 흐름을 미리 봅니다(`onPreview`) — 고르기 전에 무엇이 도는지 봅니다.
  */
-export function ComboCards({ combos, value, onChange }: {
-  combos: ComboEntry[]; value: string; onChange: (name: string) => void;
+export function ComboCards({ combos, value, onChange, deployment }: {
+  combos: ComboEntry[]; value: string; onChange: (name: string) => void; deployment?: string | null;
 }) {
   return (
     <div role="radiogroup" aria-label="조합" className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-1.5">
@@ -261,7 +266,7 @@ export function ComboCards({ combos, value, onChange }: {
               <span className={cn("text-[13.5px] font-semibold", on ? "text-ink" : "text-body")} title={c.name}>{c.label}</span>
             </span>
             <span className="text-[11.5px] text-dim">{c.desc}</span>
-            <History items={c.history} />
+            <History items={c.history} deployment={deployment} />
             {c.needsSet && <span className="num text-[11.5px] text-warn">세트 {c.needsSet}</span>}
           </label>
         );
