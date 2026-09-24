@@ -40,7 +40,7 @@ const db = openDb();
 const PORT = Number(process.env.LAB_PORT ?? 7070);
 const BIND = process.env.LAB_BIND ?? "127.0.0.1";
 const PUBLIC_SUFFIX = process.env.LAB_DOMAIN ?? "";   // 예: lab.heymoa.app
-const MAX_SLOT = 9;
+const MAX_SLOT = 3;
 
 // ── 들어오는 값은 전부 의심한다 ──────────────────────────────────────────────
 // 셸을 아예 안 지납니다 -- `spawn` 에 배열로 넘기므로 값에 `;` 가 있어도 인자 하나입니다.

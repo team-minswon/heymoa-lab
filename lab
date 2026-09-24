@@ -9,7 +9,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENVS="$HERE/envs"
 SETS="$HERE/sets"
 COMPOSE="$HERE/compose.yml"
-MAX_SLOT=9
+MAX_SLOT=3
 
 # 색은 사람이 볼 때만. `NO_COLOR` 나 파이프면 끕니다 -- 관제 화면이 이 출력을 그대로
 # 흘려보내는데, 거기에 ANSI 가 섞이면 로그에 이스케이프 문자가 박힙니다.
