@@ -96,8 +96,14 @@ export function NewEnv({ slot, plan, domain, host, busy, blocked, onUp }: {
   const touch = (f: () => void) => { f(); redraw(); };
 
 
+  // 기본값 dev 는 박스에서 못 풉니다(fetch 불가). ECR 에 가장 최근 올라간 SHA 로 바꿉니다.
+  for (const s of ["server", "ai"] as const) {
+    const top = refs[s]?.past?.[0]?.sha;
+    if (plan.refs[s] === "dev" && top) plan.refs[s] = top;
+  }
   const find = (svc: string, name: string): Branch | undefined =>
-    refs[svc]?.branches.find((b) => b.name === name);
+    refs[svc]?.branches.find((b) => b.name === name)
+    ?? (refs[svc]?.past?.some((q) => q.sha === name) ? { name, sha: name, when: "", ecr: true } : undefined);
   const bake = SVCS.filter((s) => s !== "web").filter((s) =>
     plan.refs[s] === "local" || find(s, plan.refs[s])?.ecr === false);
   const unknown = SVCS.filter((s) => s !== "web").filter((s) =>
@@ -129,7 +135,7 @@ export function NewEnv({ slot, plan, domain, host, busy, blocked, onUp }: {
                         {(refs[svc]?.past ?? []).length > 0 && (
                           <div className="mt-1 border-t border-line-soft px-2 pt-1.5 pb-0.5
                                           text-[11px] tracking-[.08em] text-faint">
-                            지난 dev
+                            ECR 최신순
                           </div>
                         )}
                         {(refs[svc]?.past ?? []).map((q) => (

@@ -109,10 +109,15 @@ export default function App() {
     src.addEventListener("line", (e) => {
       const d = JSON.parse((e as MessageEvent).data);
       const { who, text } = splitLine(d.text as string);
-      append({ who, text, kind: d.stream === "err" || /ERROR|Exception|✗|실패/.test(text) ? "err" : undefined });
+      const err = d.stream === "err" || /ERROR|Exception|✗|실패/.test(text);
+      if (err) errs.push(text);
+      append({ who, text, kind: err ? "err" : undefined });
     });
+    const errs: string[] = [];
     src.addEventListener("done", (e) => {
       const { code } = JSON.parse((e as MessageEvent).data);
+      // 실패는 창으로 알립니다. 새 환경이 실패하면 보던 화면이 사라져 출력 칸도 같이 사라집니다.
+      if (code !== 0) say(`${label} 실패`, <pre className="whitespace-pre-wrap text-[12px]">{errs.slice(-4).join("\n") || `exit ${code}`}</pre>);
       append({ text: code === 0 ? "— 완료 —" : `— 실패 (exit ${code}) —`, kind: code === 0 ? "meta" : "err" });
       src.close(); es.current = null; watching.current = null; setJob(null); load();
       // 🔴 **자동으로 로그로 넘어가지 않습니다.** 예전엔 400ms 뒤에 전체 로그가 덮어썼는데,
@@ -136,8 +141,8 @@ export default function App() {
     catch (e) { const f = failText(e); say(f.title, f.body); }
   }
 
-  const freeSlot = [...Array(state.maxSlot)].map((_, i) => i + 1)
-    .find((n) => !state.slots.some((e) => e.slot === n)) ?? null;
+  const freeSlots = [...Array(state.maxSlot)].map((_, i) => i + 1)
+    .filter((n) => !state.slots.some((e) => e.slot === n));
 
   // 첫 화면은 **돌고 있는 것**입니다. 하나도 없으면 「새 환경」으로 엽니다.
   React.useEffect(() => {
@@ -147,10 +152,10 @@ export default function App() {
 
   // 보던 환경이 사라지면(내렸으면) 다른 데로 옮깁니다.
   React.useEffect(() => {
-    if (view?.kind === "env" && !loading && !state.slots.some((e) => e.slot === view.slot)) {
+    if (view?.kind === "env" && !loading && job !== view.slot && !state.slots.some((e) => e.slot === view.slot)) {
       setView(state.slots.length ? { kind: "env", slot: state.slots[0].slot } : { kind: "new" }, true);
     }
-  }, [state, view, loading]);
+  }, [state, view, loading, job]);
 
   // 환경을 고르면 그 환경의 전체 로그를 바로 흘립니다 — **빈 칸을 보여 주지 않습니다.**
   const shownSlot = view?.kind === "env" ? view.slot : null;
@@ -292,8 +297,7 @@ export default function App() {
         ) : view?.kind === "new" ? (
           <div className="thin-scroll min-h-0 overflow-y-auto">
             <Screen resetKey="new" fallback={<Skeleton kind="new" />}>
-            <NewEnvView slot={freeSlot} host={host} busy={job === freeSlot} domain={state.domain}
-              otherJob={job !== null && job !== freeSlot ? `env-00${job}` : null}
+            <NewEnvView slots={freeSlots} host={host} job={job} domain={state.domain}
               onUp={(slot, p) => {
                 setView({ kind: "env", slot });
                 fire({ slot, action: "up", data: { refs: p.refs, origin: "public", fake: p.fake as EnvActionBody["fake"], env: p.env } },

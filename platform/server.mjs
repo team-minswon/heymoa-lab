@@ -230,18 +230,22 @@ function sh(cmd, args, opts = {}) {
 
 const REPOS = { server: "heymoa-server", ai: "heymoa-ai", web: "heymoa-web" };
 // ECR 목록은 느립니다(수백 ms). 폴링마다 부르면 화면이 끕니다.
-let ecrCache = { at: 0, tags: {} };
+let ecrCache = { at: 0, tags: {}, order: {} };
 
 async function ecrTags() {
   if (Date.now() - ecrCache.at < 60_000) return ecrCache.tags;
-  const tags = {};
+  const tags = {}, order = {};
   for (const svc of ["server", "ai"]) {   // web 은 소스 마운트라 이미지가 없습니다
     const out = await sh("aws", ["ecr", "describe-images",
       "--repository-name", REPOS[svc], "--region", "ap-northeast-2",
-      "--query", "imageDetails[].imageTags[]", "--output", "text"]);
-    tags[svc] = new Set(out.split(/\s+/).filter(Boolean));
+      "--query", "reverse(sort_by(imageDetails[?imageTags], &imagePushedAt))[].[imagePushedAt, join(' ', imageTags)]",
+      "--output", "text"]);
+    const rows = out.split("\n").map((l) => l.split("\t")).filter((r) => r[1]);
+    tags[svc] = new Set(rows.flatMap((r) => r[1].split(" ")));
+    // 박스는 server·ai 를 fetch 못 해서 origin/dev 가 낡아 있습니다. 올린 순서가 dev 의 최신입니다.
+    order[svc] = rows.flatMap(([at, t]) => t.split(" ").filter((x) => /^[0-9a-f]{40}$/.test(x)).map((sha) => ({ sha, at })));
   }
-  ecrCache = { at: Date.now(), tags };
+  ecrCache = { at: Date.now(), tags, order };
   return tags;
 }
 
@@ -297,17 +301,10 @@ async function refs() {
     //    ECR 태그는 대부분 dev 의 지난 커밋입니다(실측: server 21개 중 18개).
     //    그 중 브랜치 팁이 아닌 것을 최근 것부터 다섯. **SHA 만 늘어놓으면 못 고릅니다** --
     //    커밋 제목과 날짜를 같이 냅니다.
-    const tips = new Set(branches.map((b) => b.sha));
     const past = [];
-    if (svc !== "web" && tags[svc]) {
-      const log = await sh("git", ["-C", dir, "log", "origin/dev",
-        "--format=%H\t%s\t%cr", "-n", "80"]).catch(() => "");
-      for (const line of log.split("\n")) {
-        const [sha, subject, when] = line.split("\t");
-        if (!sha || tips.has(sha) || !tags[svc].has(sha)) continue;
-        past.push({ sha, subject: subject ?? "", when: when ?? "" });
-        if (past.length >= 5) break;
-      }
+    for (const { sha, at } of (ecrCache.order[svc] ?? []).slice(0, 5)) {
+      const subject = (await sh("git", ["-C", dir, "log", "-1", "--format=%s", sha])).trim();
+      past.push({ sha, subject, when: at.slice(5, 16).replace("T", " ") });
     }
     out[svc] = { branches, past };
   }
