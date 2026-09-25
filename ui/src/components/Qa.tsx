@@ -47,7 +47,7 @@ export function Result({ r }: { r: QaRun }) {
     <span className="num flex min-w-0 flex-wrap items-baseline gap-x-2.5 text-[12px]">
       <span className={cn("font-sans text-[12.5px] font-medium", s.c)}>{s.t}</span>
       {r.passed !== null && (
-        <span className="text-dim">동선 {r.passed + (r.failed ?? 0) + (r.flaky ?? 0)}
+        <span className="text-dim">테스트 {r.passed + (r.failed ?? 0) + (r.flaky ?? 0)}개
           {!!r.failed && <span className={r.infra || notProduct(r.cause) ? undefined : "text-bad"}> · {r.failed}개 깨짐</span>}</span>
       )}
       <CheckFail r={r} name="전사" v={r.transcript} />
