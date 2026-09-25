@@ -211,7 +211,7 @@ paths:
       operationId: getQaRun
       summary: 실행 하나 — 파일·판정·단계·배포·기준(직전 통과 또는 base)
       parameters:
-        - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/RunId" } }
+        - { name: id, in: path, required: true, description: 대기열에서 취소된 줄은 q_, schema: { anyOf: [{ $ref: "#/components/schemas/RunId" }, { $ref: "#/components/schemas/QueueId" }] } }
         - { name: base, in: query, required: false, description: 비교 기준 실행(A/B). 없으면 같은 조합의 직전 통과, schema: { $ref: "#/components/schemas/RunId" } }
       responses:
         "200": { description: 실행, content: { application/json: { schema: { $ref: "#/components/schemas/QaRunDetail" } } } }
@@ -613,9 +613,10 @@ components:
         actors: { type: array, items: { type: string } }
     QaHistory:
       type: object
-      required: [id, state, flaky, wallMs, slot, deploymentId, period]
+      required: [id, state, flaky, wallMs, slot, deploymentId, period, fakes]
       properties:
         id: { $ref: "#/components/schemas/RunId" }
+        fakes: { type: array, items: { type: string }, description: 가짜로 세운 업체. 빈 배열이면 진짜 }
         slot: { $ref: "#/components/schemas/Slot" }
         deploymentId: { anyOf: [{ $ref: "#/components/schemas/DeploymentId" }, { type: "null" }] }
         period: { anyOf: [{ $ref: "#/components/schemas/Period" }, { type: "null" }] }

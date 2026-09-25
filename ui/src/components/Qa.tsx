@@ -455,7 +455,7 @@ function Summary({ run, onOpen, history, base: baseParam, onBase }: {
               <SelectItem value={AUTO}>직전 통과</SelectItem>
               {history.filter((h) => h.id !== run.id).map((h) => (
                 <SelectItem key={h.id} value={h.id}><span className="num">{h.id}</span><span className={cn("ml-2 text-[12px]", h.state === "pass" ? "text-dim" : "text-bad")}>{STATE[h.state as QaRun["state"]]?.t ?? h.state}</span>
-                  <span className="num ml-2 text-[11.5px] text-faint">{h.slot !== run.slot ? `${envName(h.slot)} · ` : ""}{h.period === run.period ? "같은 기간" : "다른 기간"}</span></SelectItem>
+                  <span className="num ml-2 text-[11.5px] text-faint">{h.fakes.length ? "가짜 · " : ""}{h.slot !== run.slot ? `${envName(h.slot)} · ` : ""}{h.period === run.period ? "같은 기간" : "다른 기간"}</span></SelectItem>
               ))}
             </SelectContent>
           </Select>

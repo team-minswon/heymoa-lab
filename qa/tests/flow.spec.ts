@@ -1,4 +1,4 @@
-import { test, expect, snap, note, step, RUN, WS } from "./kit";
+import { test, expect, snap, note, step, real, RUN, WS } from "./kit";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 // 대표 동선. 앞 절반(녹음까지)과 뒤 절반(분석 이후)을 나눕니다 — 분석을 기다리는 동안 앞을 다시 돌 필요가 없게.
@@ -14,7 +14,7 @@ test("F1 대표 동선 1 — 프로젝트·노트·참여자·녹음", async ({ 
     await page.goto(`/w/${WS}`);
     await page.getByRole("button", { name: /^(첫 프로젝트 만들기|새 프로젝트)$/ }).first().click();
     await page.getByLabel("프로젝트 이름").fill(`QA ${stamp}`);
-    // 동선 2 는 모듈 변수 stamp 가 아니라 이 파일을 읽습니다 — soft 실패 하나로도 worker 가 다시 떠 stamp 가 바뀝니다.
+    // 아직 읽는 곳이 없습니다. 4단계 F2.6 이 모듈 변수 stamp 대신 읽습니다 — soft 실패 하나로도 worker 가 다시 떠 stamp 가 바뀝니다.
     writeFileSync(`${RUN}/note.project`, `QA ${stamp}`);
     await page.getByRole("dialog").getByRole("button", { name: /만들기/ }).click();
     // 생성 토스트도 role=dialog 라 대화상자로 판정하지 않습니다.
@@ -146,7 +146,7 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
       assigned.push(name);
     }
     note("speakers-assigned", { assigned, left: await unnamed.count() });
-    expect.soft(assigned.length, "화자 둘에 참여자를 붙이지 못했습니다").toBe(2);
+    expect.soft(assigned.length, "[업체] 화자 둘에 참여자를 붙이지 못했습니다").toBe(2);
     await snap(page, "화자지정");
   });
 
@@ -200,18 +200,20 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     await page.getByRole("radiogroup", { name: "할 일 상태" }).getByRole("radio", { name: /^진행 중/ }).click();
     const done = page.getByRole("button", { name: / 완료로 표시$/ });
     note("tasks", { open: await done.count(), items: (await done.evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")))).map((l) => l?.replace(/ 완료로 표시$/, "")) });
-    const content = (await done.first().getAttribute("aria-label"))!.replace(/ 완료로 표시$/, "");
-    await page.getByRole("button", { name: content, exact: true }).click();
-    const sheet = page.getByRole("dialog");
-    await sheet.getByRole("button", { name: "수정", exact: true }).click();
-    await sheet.getByLabel("내용").fill(`${content} (QA 수정)`);
-    await sheet.getByRole("button", { name: "저장", exact: true }).click();
-    await expect(sheet.getByText(`${content} (QA 수정)`).first()).toBeVisible();
-    await sheet.getByRole("button", { name: "완료로 표시" }).click();
-    await expect(sheet.getByRole("button", { name: "다시 열기" })).toBeVisible();
-    await sheet.getByRole("button", { name: "다시 열기" }).click();
-    await expect(sheet.getByRole("button", { name: "완료로 표시" })).toBeVisible();
-    await snap(page, "할일-수정");
+    if (real("llm", "가짜 모델은 할 일을 만들지 않습니다(L-149)")) {
+      const content = (await done.first().getAttribute("aria-label"))!.replace(/ 완료로 표시$/, "");
+      await page.getByRole("button", { name: content, exact: true }).click();
+      const sheet = page.getByRole("dialog");
+      await sheet.getByRole("button", { name: "수정", exact: true }).click();
+      await sheet.getByLabel("내용").fill(`${content} (QA 수정)`);
+      await sheet.getByRole("button", { name: "저장", exact: true }).click();
+      await expect(sheet.getByText(`${content} (QA 수정)`).first()).toBeVisible();
+      await sheet.getByRole("button", { name: "완료로 표시" }).click();
+      await expect(sheet.getByRole("button", { name: "다시 열기" })).toBeVisible();
+      await sheet.getByRole("button", { name: "다시 열기" }).click();
+      await expect(sheet.getByRole("button", { name: "완료로 표시" })).toBeVisible();
+      await snap(page, "할일-수정");
+    }
     await page.goto(back);
   });
 
@@ -265,7 +267,7 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     const bad = ["확인되지 않", "발화자"].filter((w) => a.includes(w));
     const verdict = names.length && !bad.length ? "pass" : "fail";
     note("chat-assignee", { q, a: a.slice(0, 1500), names, bad, verdict, ...lastScope });
-    expect.soft(verdict, `채팅 답에 담당자 이름이 없습니다 — 이름 ${names.join(",") || "없음"} · 금지어 ${bad.join(",") || "없음"}`).toBe("pass");
+    if (real("llm", "가짜 모델은 스키마 최소값으로 답합니다(L-149)")) expect.soft(verdict, `[업체] 채팅 답에 담당자 이름이 없습니다 — 이름 ${names.join(",") || "없음"} · 금지어 ${bad.join(",") || "없음"}`).toBe("pass");
     await snap(page, "채팅-담당자");
   });
 });

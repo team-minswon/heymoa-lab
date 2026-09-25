@@ -28,7 +28,7 @@ import { dirname, extname, join, resolve, sep, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { request as httpRequest } from "node:http";
-import { KEEP, PERIOD_OF_SLOT, QA_S3, alignSteps, baselineRun, comboRuns, kst, openDb, parseSpec, ulid, prunePlan, qaAbandon, qaCancelQueued, qaDispatch, qaEnqueue, qaReap } from "./labdb.mjs";
+import { KEEP, PERIOD_OF_SLOT, QA_S3, alignSteps, baselineRun, comboRuns, kst, openDb, parseSpec, slotFakes, ulid, prunePlan, qaAbandon, qaCancelQueued, qaDispatch, qaEnqueue, qaReap } from "./labdb.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
@@ -592,7 +592,8 @@ async function transcriptRule() {
 }
 
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : null; };
-/** `slot` 을 주면 이력·마지막 결과가 그 환경의 지금 기간만입니다(다시 띄우면 비어서 시작). 예상 시간은 기록이 아니라 예측이라 전체에서. */
+/** `slot` 을 주면 이력·마지막 결과가 그 환경의 지금 기간만입니다(다시 띄우면 비어서 시작). 예상 시간은 기록이 아니라 예측이라 전체에서.
+ *  마지막 결과·예상 시간은 같은 업체 모드끼리만 — 슬롯을 주면 그 배포의 모드, 안 주면 진짜. 이력 줄에는 모드(`fakes`)를 붙입니다. */
 async function qaCatalog(slot = null) {
   const { source, combos } = await qaCombos();
   const specCache = new Map();
@@ -607,10 +608,11 @@ async function qaCatalog(slot = null) {
     const post = [];
     if (parsed.some((p) => p.db)) post.push({ name: "db", title: "DB 판정 — check.sh", kind: "record", detail: "노트마다 세션·전사·분석 상태를 report.md 에" });
     if (parsed.some((p) => p.transcript)) post.push({ name: "transcript", title: "전사 대조 — 원고와 실시간 전사", kind: "gate", detail: rule });
+    const mode = slot ? slotFakes(db, slot) ?? "" : "";
     const rows = comboRuns(db, c.name, { slot });
-    const lastRow = rows[0];
-    const walls = comboRuns(db, c.name, { limit: 5 }).filter((r) => r.ended_at).map((r) => Date.parse(r.ended_at) - Date.parse(r.started_at));
-    const history = rows.map((r) => ({ id: r.id, state: r.status, flaky: r.flaky ?? 0, slot: r.slot, deploymentId: r.deployment_id, period: r.period,
+    const lastRow = rows.find((r) => r.fakes === mode);
+    const walls = comboRuns(db, c.name, { limit: 5, fakes: mode }).filter((r) => r.ended_at).map((r) => Date.parse(r.ended_at) - Date.parse(r.started_at));
+    const history = rows.map((r) => ({ id: r.id, state: r.status, flaky: r.flaky ?? 0, slot: r.slot, deploymentId: r.deployment_id, period: r.period, fakes: r.fakes ? r.fakes.split(",") : [],
       wallMs: r.ended_at ? Date.parse(r.ended_at) - Date.parse(r.started_at) : null }));
     out.push({
       name: c.name, label: c.label, desc: c.desc, specs: c.specs, needsSet: c.needsSet, history,
@@ -787,7 +789,7 @@ async function runFiles(id) {
   }
   await walk(root);
   // 보관 규칙이 지운 실행(pruned.json)이거나 폴더가 없으면 S3 를 봅니다.
-  if (!out.length || out.some((f) => f.path === "pruned.json")) {
+  if (!id.startsWith("q_") && (!out.length || out.some((f) => f.path === "pruned.json"))) {
     const have = new Set(out.map((f) => f.path));
     for (const [path, size] of await s3Files(id))
       if (!have.has(path) && !path.startsWith("html/")) out.push({ path, size, where: "s3" });
@@ -861,12 +863,22 @@ async function sendS3File(res, id, rel) {
   res.end();
 }
 
+/** 지금 스펙의 테스트·단계 id. 두 쪽 다 id 가 붙기 전 실행이어도 제목으로 id 를 찾습니다(`043522Z#F1.8`). */
+async function specSteps() {
+  const out = [];
+  for (const f of (await readdir(join(QA_DIR, "tests")).catch(() => [])).filter((f) => f.endsWith(".spec.ts"))) {
+    let p; try { p = parseSpec(await readFile(join(QA_DIR, "tests", f), "utf8"), `tests/${f}`); } catch { continue; }
+    for (const t of p.tests)
+      out.push({ test: t.title, idx: -1, title: t.title, step_id: t.id }, ...t.steps.map((s) => ({ test: t.title, idx: 0, title: s.title, step_id: s.id })));
+  }
+  return out;
+}
 const qaSteps = (id) => db.prepare("SELECT test, idx, step_id, title, status, ms, error, loc, t0, t1 FROM qa_steps WHERE run_id = ? ORDER BY test, idx").all(id);
 /** 실행의 단계와 비교 기준(SHA·단계 소요·새 실패). `base` 를 주면 그 실행(A/B), 아니면 같은 조합·같은 업체 모드에서 이 실행 전의 마지막 통과.
  *  두 쪽 단계에 같은 `key` 를 붙입니다(step_id, 옛 행은 id 뗀 제목) — 화면은 key 로만 맞춥니다. */
-function qaStepsAndBaseline(r, base) {
+function qaStepsAndBaseline(r, base, known = []) {
   const b = baselineRun(db, r, base);
-  const { steps, baseline } = alignSteps(qaSteps(r.id), b ? qaSteps(b.id) : []);
+  const { steps, baseline } = alignSteps(qaSteps(r.id), b ? qaSteps(b.id) : [], known);
   // 없으면 null — undefined 면 JSON 에서 키가 빠져 명세(QaRunDetail.baseline 필수)와 어긋납니다.
   return { steps, baseline: !b ? null : { id: b.id, at: b.started_at, deploymentId: b.deployment_id,
     wallMs: b.ended_at ? Date.parse(b.ended_at) - Date.parse(b.started_at) : null,
@@ -934,7 +946,8 @@ async function qaRoute(req, res, p, actor) {
     json(res, 202, { jobId: job.id });
     return true;
   }
-  if ((m = /^\/api\/qa\/run\/(\d{8}T\d{6}Z)$/.exec(p))) {
+  // 대기열에서 취소된 줄은 RUN ID 를 못 받아 q_ 로 남습니다 — 목록에서 누르면 여기로 옵니다.
+  if ((m = /^\/api\/qa\/run\/(\d{8}T\d{6}Z|q_[0-9A-HJKMNP-TV-Z]{26})$/.exec(p))) {
     const r = db.prepare(`${RUN_SELECT} WHERE r.id = :id`).get({ dead: deadRuns(), id: m[1] });
     if (!r) return json(res, 404, { error: "관제 DB 에 없는 실행입니다" }), true;
     const base = new URL(req.url, "http://lab").searchParams.get("base");
@@ -947,7 +960,7 @@ async function qaRoute(req, res, p, actor) {
       checks: db.prepare("SELECT name, verdict, summary FROM qa_checks WHERE run_id = ?").all(m[1])
         .map((k) => ({ ...k, summary: parseJson(k.summary) })),
       files, s3: `${QA_S3}/${m[1]}/`,
-      ...qaStepsAndBaseline(r, base),
+      ...qaStepsAndBaseline(r, base, await specSteps()),
     });
     return true;
   }

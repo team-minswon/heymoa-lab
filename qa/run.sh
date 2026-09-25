@@ -81,6 +81,7 @@ for i in $(seq 1 60); do [ "$(curl -s -o /dev/null -w '%{http_code}' "$ORIGIN/")
 "${PW[@]}" \
   -e QA_BASE_URL="$ORIGIN" -e QA_ENV="$ENV" -e QA_PATH="${QA_PATH:-/}" -e QA_NOTE_URL="${QA_NOTE_URL:-}" -e QA_RUN_DIR="$RUN" \
   -e QA_STATE_A="state/$ENV-a.json" -e QA_STATE_B="state/$ENV-b.json" \
+  -e QA_FAKE="$(grep -m1 '^LAB_FAKE=' "../envs/$ENV/.env" | cut -d= -f2-)" \
   "$IMG" npx playwright test "$@" 2>&1 | tee "$RUN/stdout.log"
 CODE=${PIPESTATUS[0]}
 # web(next start)은 요청을 로그하지 않습니다 — 기동 뒤 SSR 오류·console 이 없으면 web.log 는 0줄이 정상입니다.

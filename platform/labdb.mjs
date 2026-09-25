@@ -176,6 +176,11 @@ const run = (cmd, args, opts = {}) => {
   catch { return null; }
 };
 const actorNow = () => process.env.LAB_ACTOR || process.env.USER || "cli";
+/** lab 저장소의 판. 커밋 안 한 고침(추적 파일)이 있으면 `+dirty` — 그 판으로는 다시 못 돌립니다. */
+const labSha = () => {
+  const head = run("git", ["-C", ROOT, "rev-parse", "HEAD"]);
+  return head && run("git", ["-C", ROOT, "status", "--porcelain", "--untracked-files=no"]) ? `${head}+dirty` : head;
+};
 
 /** `KEY=VAL` 줄들. 비밀로 보이는 이름은 값 대신 sha256 앞 12자 — 바뀐 것은 보이고 값은 안 남습니다. */
 // 이름의 한 마디로 봅니다 — `PORT_VALKEY` 의 VALKEY 는 KEY 가 아니고, `…_COOKIE_NAME` 은 이름입니다.
@@ -321,10 +326,9 @@ function startDeployment(db, slot, action, req = {}) {
   // 슬롯에 지금 배포가 있으면 그 기간을 잇고, 없으면(내렸거나 처음) 이 배포가 새 기간을 엽니다.
   const cur = slotRow(db, slot).deployment_id;
   const period = cur ? db.prepare("SELECT period FROM deployments WHERE id = ?").get(cur)?.period ?? cur : id;
-  const labSha = run("git", ["-C", ROOT, "rev-parse", "HEAD"]);
   db.prepare(`INSERT INTO deployments (id, slot, action, status, actor, req_server, req_ai, req_web, lab_sha, started_at, period)
       VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
-    .run(id, slot, action, "starting", actorNow(), req.server ?? null, req.ai ?? null, req.web ?? null, labSha, now(), period);
+    .run(id, slot, action, "starting", actorNow(), req.server ?? null, req.ai ?? null, req.web ?? null, labSha(), now(), period);
   return id;
 }
 
@@ -440,12 +444,13 @@ export function parseSpec(src, spec) {
   };
 }
 
-/** 두 실행의 단계를 맞춥니다. 둘 다 step_id 가 있으면 id, 한쪽이 옛 행(id 없음)이면 id 머리를 뗀 테스트·단계 제목으로.
+/** 두 실행의 단계를 맞춥니다. step_id 가 있으면 id, 옛 행(id 없음)은 id 머리를 뗀 테스트·단계 제목으로 id 를 찾습니다 —
+ *  두 실행 어느 쪽이나 `known`(지금 스펙의 parseSpec 단계)에 같은 제목이 있으면 그 id.
  *  test+idx 로는 맞추지 않습니다 — 단계를 끼우거나 조건부 단계가 빠지면 어긋납니다. 행마다 `key` 를 붙여 돌려줍니다. */
-export function alignSteps(steps, base = []) {
+export function alignSteps(steps, base = [], known = []) {
   const text = (s) => s.idx < 0 ? bare(s.test) : `${bare(s.test)} › ${bare(s.title)}`;
   const idOf = new Map();
-  for (const s of [...steps, ...base]) if (s.step_id) idOf.set(text(s), s.step_id);
+  for (const s of [...known, ...steps, ...base]) if (s.step_id) idOf.set(text(s), s.step_id);
   const key = (s) => ({ ...s, key: s.step_id ?? idOf.get(text(s)) ?? `~${text(s)}` });
   return { steps: steps.map(key), baseline: base.map(key) };
 }
@@ -491,7 +496,9 @@ function stepWindows(lines) {
   return w;
 }
 
-/** result.json(+ step 줄) → qa_steps 행. 단계 기록(kit 의 step())이 없는 옛 실행은 테스트 시작 + 앞 단계 소요의 합으로 어림합니다. */
+/** result.json(+ step 줄) → qa_steps 행. 단계 기록(kit 의 step())이 없는 옛 실행은 테스트 시작 + 앞 단계 소요의 합으로 어림합니다.
+ *  어림인 것은 loc 가 빈 **단계 행(idx ≥ 0)** 뿐입니다. idx −1(테스트) 창은 늘 Playwright 가 잰 시작·소요이고 loc 는 에러 위치입니다.
+ *  ponytail: 단계 밖에서 쓴 시간(옛 S1·S4 의 newMeeting 약 20초)은 모르므로 뒤 단계 창이 그만큼 앞당겨집니다. */
 function stepRows(result, win = new Map()) {
   const out = [];
   for (const t of result ? (result.suites ?? []).flatMap((s) => walkSteps(s)) : []) {
@@ -564,11 +571,16 @@ export function qaFinish(db, id, exitCode, dir) {
 // ── 조합 카드 ────────────────────────────────────────────────────────────────
 /** 슬롯의 지금 기간(`:slot`). 내려가 있으면 NULL. */
 export const PERIOD_OF_SLOT = "SELECT pd.period FROM slots ps JOIN deployments pd ON pd.id = ps.deployment_id WHERE ps.slot = :slot";
-/** 조합의 끝난 실행(최신 먼저). `slot` 을 주면 그 슬롯의 지금 기간만 — 내려가 있으면 빈 목록. */
-export function comboRuns(db, combo, { slot = null, limit = 12 } = {}) {
-  return db.prepare(`SELECT r.*, d.period FROM qa_runs r LEFT JOIN deployments d ON d.id = r.deployment_id
-      WHERE r.combo = :combo AND r.status IN ('pass','fail') AND (:slot IS NULL OR d.period = (${PERIOD_OF_SLOT}))
-      ORDER BY r.started_at DESC LIMIT :limit`).all({ combo, slot, limit });
+/** 조합의 끝난 실행(최신 먼저). `slot` 을 주면 그 슬롯의 지금 기간만 — 내려가 있으면 빈 목록.
+ *  `fakes`(정렬한 가짜 업체 글자, 진짜는 '')를 주면 그 업체 모드만. 행마다 `fakes` 가 붙습니다. */
+export function comboRuns(db, combo, { slot = null, limit = 12, fakes = null } = {}) {
+  return db.prepare(`SELECT * FROM (SELECT r.*, d.period, ${fakesOf("d")} AS fakes FROM qa_runs r LEFT JOIN deployments d ON d.id = r.deployment_id
+      WHERE r.combo = :combo AND r.status IN ('pass','fail') AND (:slot IS NULL OR d.period = (${PERIOD_OF_SLOT})))
+      WHERE :fakes IS NULL OR fakes = :fakes ORDER BY started_at DESC LIMIT :limit`).all({ combo, slot, limit, fakes });
+}
+/** 슬롯의 지금 배포의 업체 모드(`comboRuns` 의 fakes 와 같은 글자). 내려가 있으면 null. */
+export function slotFakes(db, slot) {
+  return db.prepare(`SELECT ${fakesOf("d")} AS f FROM slots s JOIN deployments d ON d.id = s.deployment_id WHERE s.slot = ?`).get(slot)?.f ?? null;
 }
 
 // ── 대기열 ──────────────────────────────────────────────────────────────────
@@ -812,15 +824,15 @@ function main(argv) {
       }
       const gen = ensureDataGen(db, slot);
       // 테스트 코드(qa/tests)의 판. 기준 실행과 견줄 때 「lab a→b」로 씁니다.
-      const labSha = run("git", ["-C", ROOT, "rev-parse", "HEAD"]);
+      const sha = labSha();
       if (q) {
         // 대기열에서 온 것: 같은 줄을 RUN ID 로 바꿔 씁니다 — 넣은 사람·넣은 시각이 남습니다.
         db.prepare(`UPDATE qa_runs SET id = ?, deployment_id = ?, data_gen_id = ?, specs = ?, pid = ?, status = 'running', started_at = ?, lab_sha = ?
-            WHERE id = ?`).run(id, dep.id, gen, JSON.stringify(specs), pid, now(), labSha, queue);
+            WHERE id = ?`).run(id, dep.id, gen, JSON.stringify(specs), pid, now(), sha, queue);
       } else {
         db.prepare(`INSERT INTO qa_runs (id, slot, deployment_id, data_gen_id, combo, specs, actor, source, pid, status, started_at, lab_sha)
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
-          .run(id, slot, dep.id, gen, combo, JSON.stringify(specs), actorNow(), process.env.QA_SOURCE || "cli", pid, "running", now(), labSha);
+          .run(id, slot, dep.id, gen, combo, JSON.stringify(specs), actorNow(), process.env.QA_SOURCE || "cli", pid, "running", now(), sha);
       }
       mkdirSync(dir, { recursive: true });
       const parse = (v) => { try { return JSON.parse(v); } catch { return v; } };

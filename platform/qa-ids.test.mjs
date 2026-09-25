@@ -174,3 +174,21 @@ test("10 이미 DB 에 있는 옛 실행에도 추정 창을 채운다 (끝난 �
   assert.equal(s.t1, new Date(Date.parse(s.t0) + 16483).toISOString());
   assert.equal(db.prepare("SELECT ended_at FROM qa_runs").get().ended_at, "2026-09-25T03:00:00Z");
 });
+
+test("11 두 쪽 다 옛 행이어도 지금 스펙의 id 로 맞춘다 (043522Z#F1.8)", () => {
+  const old = (run, status) => ({ run_id: run, test: "대표 동선 1 — 녹음", idx: 7, step_id: null, title: "종료한 그 화면에 화자", status });
+  const known = [{ test: "F1 대표 동선 1 — 녹음", idx: 7, step_id: "F1.8", title: "F1.8 종료한 그 화면에 화자" }];
+  const { steps, baseline } = L.alignSteps([old("a", "failed")], [old("b", "passed")], known);
+  assert.equal(steps[0].key, "F1.8");
+  assert.equal(baseline[0].key, "F1.8");
+});
+
+test("12 조합 이력은 업체 모드로 거를 수 있고, 행마다 모드가 붙는다", () => {
+  const db = freshDb();
+  dep(db, "dep_REAL", []); dep(db, "dep_FAKE", ["soniox", "llm"]);
+  const run = (id, d) => db.prepare("INSERT INTO qa_runs (id, slot, deployment_id, combo, specs, status, started_at) VALUES (?,1,?,'smoke','[]','pass',?)").run(id, d, iso(id));
+  run("20260925T010000Z", "dep_REAL"); run("20260925T020000Z", "dep_FAKE");
+  assert.deepEqual(L.comboRuns(db, "smoke").map((r) => [r.id, r.fakes]), [["20260925T020000Z", "llm,soniox"], ["20260925T010000Z", ""]]);
+  assert.deepEqual(L.comboRuns(db, "smoke", { fakes: "" }).map((r) => r.id), ["20260925T010000Z"]);
+  assert.deepEqual(L.comboRuns(db, "smoke", { fakes: "llm,soniox" }).map((r) => r.id), ["20260925T020000Z"]);
+});
