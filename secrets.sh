@@ -62,7 +62,7 @@ EOF
 fi
 
 {
-  echo "# $(date '+%F %T') 에 받았습니다. 손으로 고치지 마세요 — 다시 받으면 덮입니다."
+  echo "# $(TZ=Asia/Seoul date '+%F %T') 에 받았습니다. 손으로 고치지 마세요 — 다시 받으면 덮입니다."
   for id in $IDS; do
     "${AWSCLI[@]}" secretsmanager get-secret-value \
       --secret-id "$id" --query SecretString --output text \

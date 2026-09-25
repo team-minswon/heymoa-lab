@@ -1189,12 +1189,18 @@ cmd_audit() {
   files+=("$f")
   cat "${files[@]}" | tail -n "$n" | python3 -c '
 import sys, json
+from datetime import datetime
+from zoneinfo import ZoneInfo
+K = ZoneInfo("Asia/Seoul")
+def kst(at):
+    try: return datetime.fromisoformat(at.replace("Z", "+00:00")).astimezone(K).strftime("%m-%d %H:%M:%S")
+    except ValueError: return at
 for line in sys.stdin:
     if not line.strip(): continue
     try: e = json.loads(line)
     except ValueError: continue
     mark = "" if e.get("exit") in (0, None) else "  <- 실패 exit=%s" % e["exit"]
-    print("%s  %-8s %-8s %s%s" % (e.get("at","?")[:19], e.get("actor","?"),
+    print("%s  %-8s %-8s %s%s" % (kst(e.get("at","?")), e.get("actor","?"),
           e.get("action","?"), " ".join(map(str, e.get("args", []))), mark))
 '
 }
