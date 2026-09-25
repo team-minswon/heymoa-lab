@@ -67,7 +67,8 @@ assert items is None and "## 관찰" not in md, (items, md)
 with tempfile.TemporaryDirectory() as d:
     (Path(d) / "logs").mkdir()
     (Path(d) / "logs" / "server.log").write_text(
-        "2026-09-24T14:59:59.900000000Z WARN a\n"
+        "2026-09-24T14:59:59.9Z WARN a\n"
+        "2026-09-24T15:00:00.12Z WARN b\n"
         "2026-09-24T15:00:00.200000000Z WARN c\n"
         "Error response from daemon: No such container N\n")
     (Path(d) / "events.jsonl").write_text('{"at":"2026-09-24T15:00:00.100Z","kind":"note","url":"x"}\n')
@@ -76,5 +77,6 @@ with tempfile.TemporaryDirectory() as d:
     tl = md[md.index("## 타임라인"):]
     assert "\n09-24 23:59:59.900 server" in tl, tl
     assert "\n09-25 00:00:00.100 browser" in tl, tl
+    assert "\n00:00:00.120 server" in tl, tl   # docker 는 소수부 끝 0 을 자릅니다
     assert "\n00:00:00.200 server" in tl, tl
-    assert tl.index("23:59:59.900") < tl.index("00:00:00.100") < tl.index("00:00:00.200") < tl.index("Error server"), tl
+    assert tl.index("23:59:59.900") < tl.index("00:00:00.100") < tl.index("00:00:00.120") < tl.index("00:00:00.200") < tl.index("Error server"), tl

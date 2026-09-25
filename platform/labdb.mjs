@@ -545,7 +545,7 @@ const HELP = `labdb — 관제 DB (${DB_PATH})
 읽기
   deploys [slot] [n]                배포 이력 (최신순)
   runs [n]                          QA 실행 (최신순)
-  show <dep_…|data_…|RUN ID>        한 줄 전부 (JSON)
+  show <dep_…|data_…|RUN ID>        한 줄 전부 (JSON · 저장값 그대로라 시각은 UTC)
   id <접두>                         <접두>_<ULID> 하나 (DB 안 씀 · 활동 기록 act_)
 
 실행자: LAB_ACTOR (관제가 이메일을 넣습니다) → 없으면 $USER`;

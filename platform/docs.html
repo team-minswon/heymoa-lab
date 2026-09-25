@@ -253,7 +253,7 @@ td code { overflow-wrap: anywhere }
   <div class="scroll"><table>
     <tr><th>항목</th><th>값</th></tr>
     <tr><td class="n">화면 표기</td><td>접두 + 짧은 꼬리. hover 전체 · 클릭 복사 — <code>ui/src/components/Id.tsx</code></td></tr>
-    <tr><td class="n">시각</td><td>lab 의 시각 표시는 한국 시간. 저장·식별자(ISO · RUN ID · ULID · S3 경로)는 UTC</td></tr>
+    <tr><td class="n">시각</td><td>lab 의 시각 표시는 한국 시간. 저장·식별자(ISO · RUN ID · ULID · S3 경로)는 UTC. <code>./lab db show</code> 는 저장된 행 그대로라 UTC(Z). <code>20260925T025638Z</code> 까지의 <code>report.md</code> 타임라인은 UTC — 첫 줄에 <code>MM-DD</code> 가 없는 것</td></tr>
     <tr><td class="n">정본</td><td>관제 DB <code>platform/data/lab.db</code>. 쓰는 길은 <code>platform/labdb.mjs</code> 하나</td></tr>
     <tr><td class="n">조회</td><td><code>./lab deploys N</code> · <code>./lab db show &lt;id&gt;</code></td></tr>
     <tr><td class="n">요청 ≠ 실제</td><td>배포 <code>failed</code>, 비0 종료. 그 위에서 QA 안 돔</td></tr>

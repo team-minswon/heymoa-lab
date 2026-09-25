@@ -141,19 +141,21 @@ export function NewEnv({ slot, plan, domain, host, busy, blocked, onUp }: {
                         )}
                         {(refs[svc]?.past ?? []).map((q) => (
                           <SelectItem key={q.sha} value={q.sha}>
-                            <span className="font-mono">{q.sha.slice(0, 8)}</span>
-                            <span className="ml-2 max-w-[22ch] truncate text-[12.5px] text-muted-foreground">
-                              {q.subject}
+                            <span className="flex min-w-0 items-baseline gap-2">
+                              <span className="font-mono">{q.sha.slice(0, 8)}</span>
+                              <span className="min-w-0 truncate text-[12.5px] text-muted-foreground">{q.subject}</span>
+                              <span className="shrink-0 text-[12px] text-muted-foreground">{q.when}</span>
                             </span>
-                            <span className="ml-2 text-[12px] text-muted-foreground">{q.when}</span>
                           </SelectItem>
                         ))}
                         {list.map((b) => (
                           <SelectItem key={b.name} value={b.name}>
-                            <span className="font-mono">{b.name}</span>
-                            <span className="ml-2 text-[12.5px] text-muted-foreground">
-                              {b.ecr === true ? "ECR 있음" : b.ecr === false ? "구워야 함" : "확인 못 함"}
-                              {b.when ? ` · ${b.when}` : ""}
+                            <span className="flex min-w-0 items-baseline gap-2">
+                              <span className="min-w-0 truncate font-mono">{b.name}</span>
+                              <span className="shrink-0 text-[12.5px] text-muted-foreground">
+                                {b.ecr === true ? "ECR 있음" : b.ecr === false ? "구워야 함" : "확인 못 함"}
+                                {b.when ? ` · ${b.when}` : ""}
+                              </span>
                             </span>
                           </SelectItem>
                         ))}

@@ -13,19 +13,21 @@ export function kst(iso: string) {
   return { day: `${p.month}-${p.day}`, time: `${p.hour}:${p.minute}:${p.second}` };
 }
 
-/** 목록·카드용 `MM-DD HH:mm`. */
+/** 목록·카드용 `MM-DD HH:mm`. 좁은 폭에서도 한 덩어리로 — 하이픈 뒤 WORD JOINER, 사이 NBSP. */
 export const when = (iso: string) => {
   const k = kst(iso);
-  return k ? `${k.day} ${k.time.slice(0, 5)}` : "—";
+  return k ? `${k.day.replace("-", "-\u2060")}\u00a0${k.time.slice(0, 5)}` : "—";
 };
 
 /** `docker logs --timestamps` 의 UTC 접두를 `HH:mm:ss.SSS` 로. 첫 줄과 날짜가 바뀐 줄에만 `MM-DD`.
+ *  events.jsonl(qa/tests/kit.ts 의 note())은 `{"at":"<UTC>",…}` 라 at 을 줄 머리로 빼서 같이 바꿉니다.
  *  앱이 찍은 본문의 시각은 원문 그대로 둡니다. */
 const STAMP = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?Z (.*)$/;
+const EVENT = /^\{"at":"([^"]+)",/;
 export function kstLog(lines: string[]) {
   let day: string | null = null;
   return lines.map((line) => {
-    const m = STAMP.exec(line);
+    const m = STAMP.exec(line.replace(EVENT, "$1 {"));
     const k = m && kst(`${m[1]}Z`);
     if (!m || !k) return line;
     const t = `${k.time}.${(m[2] ?? "").slice(0, 3).padEnd(3, "0")}`;

@@ -115,6 +115,14 @@ if post.exists() and get.exists():
 
 # ── 로그 + 브라우저 이벤트 타임라인 ──────────────────────────────────────
 LEVEL = re.compile(r"\b(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|CRITICAL|FATAL)\b")
+STAMP = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?Z$")
+
+
+def utc(ts: str) -> str:
+    """UTC 시각을 밀리초 세 자리로. docker 는 소수부 끝 0 을 잘라 씁니다(`…:00.1Z`)."""
+    m = STAMP.match(ts)
+    return f"{m[1]}.{(m[2] or '').ljust(3, '0')[:3]}" if m else ts[:23]
+
 counts: Counter = Counter()
 lines: list[tuple[str, str, str]] = []
 ids = set(note_ids)
@@ -132,7 +140,7 @@ for svc in ("server", "ai", "web"):
         counts[(svc, lvl)] += 1
         if any(n in msg for n in note_ids):
             ids.update(re.findall(r"(?:sessionId|session_id|runId|run_key|run_id)=([0-9A-Z]{13})", msg))
-        lines.append((ts[:23], svc, lvl + " " + msg))
+        lines.append((utc(ts), svc, lvl + " " + msg))
 
 w("## 로그 수준 집계\n\n| | " + " | ".join(("ERROR", "WARN", "INFO")) + " |\n|---|---|---|---|")
 for svc in ("server", "ai", "web"):
@@ -144,7 +152,7 @@ for raw in (ev.read_text().splitlines() if ev.exists() else []):
     e = json.loads(raw)
     if e["kind"] in ("ws-open",):
         continue
-    lines.append((e["at"][:23], "browser", f"{e['kind'].upper()} " + json.dumps({k: v for k, v in e.items() if k not in ('at', 'kind')}, ensure_ascii=False)[:400]))
+    lines.append((utc(e["at"]), "browser", f"{e['kind'].upper()} " + json.dumps({k: v for k, v in e.items() if k not in ('at', 'kind')}, ensure_ascii=False)[:400]))
 
 def keep(svc, msg):
     return svc == "browser" or msg.startswith(("ERROR", "WARN", "CRITICAL", "FATAL")) or any(i and i in msg for i in ids)

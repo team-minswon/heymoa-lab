@@ -73,7 +73,7 @@ function SelectContent({
           data-slot="select-content"
           className={cn(
             // 팝오버는 e3 오버레이다 (ELEVATION SPEC). 시트·다이얼로그와 같은 티어다.
-            "max-h-[min(20rem,var(--available-height))] min-w-[var(--anchor-width)] overflow-y-auto rounded-control border border-[var(--el-hairline)] bg-popover p-1 text-popover-foreground shadow-e3",
+            "max-h-[min(20rem,var(--available-height))] min-w-[var(--anchor-width)] max-w-[var(--available-width)] overflow-y-auto rounded-control border border-[var(--el-hairline)] bg-popover p-1 text-popover-foreground shadow-e3",
             "origin-[var(--transform-origin)] transition-[transform,opacity] data-ending-style:opacity-0 data-starting-style:opacity-0",
             className
           )}

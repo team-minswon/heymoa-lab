@@ -132,7 +132,9 @@ function RunRow({ r, onOpen }: { r: QaRun; onOpen: (id: string) => void }) {
         <Shas sha={r.sha} />
         {r.depStatus === "failed" && <span className="text-[11.5px] text-bad">실패 배포</span>}
       </span>
-      <span className="num col-start-2 row-start-1 self-start text-[11.5px] text-faint md:hidden">{dur(r.wallMs ?? r.ms)}</span>
+      <span className="num col-start-2 row-start-1 flex flex-col items-end self-start text-[11.5px] text-faint md:hidden">
+        <span className="text-dim">{when(r.at)}</span>{dur(r.wallMs ?? r.ms)}
+      </span>
       <span className="col-span-full md:col-span-1"><Result r={r} /></span>
       <span className="num hidden text-right text-[12px] text-faint md:block">{dur(r.wallMs ?? r.ms)}</span>
       {r.state === "fail" && r.failedStep && (
@@ -508,7 +510,7 @@ export function QaRunView({ id, tab: tabParam, onTab, base, onBase, onBack, onId
   const logQ = useGetQaFile(id, encPath(logPath ?? ""), { query: { enabled: !!logPath, retry: false,
     select: (t): Line[] => {
       const raw = String(t ?? "").split("\n").filter(Boolean);
-      return (logPath?.startsWith("logs/") ? kstLog(raw) : raw).map((text) => ({
+      return kstLog(raw).map((text) => ({
         text, kind: /ERROR|Exception|✗|❌/.test(text) ? "err" : /WARN|⚠/.test(text) ? "warn" : undefined,
       }));
     } } });
@@ -539,7 +541,7 @@ export function QaRunView({ id, tab: tabParam, onTab, base, onBase, onBack, onId
         <h1 className="text-[16px] font-semibold text-ink"><Id id={run.id} /></h1>
         <Result r={run} />
         <span className="num text-[12px] text-dim">
-          <EnvName slot={run.slot} />{!run.currentPeriod && <span className="text-faint" title="이 실행의 환경은 내려갔습니다 — 그때의 앱 주소·데이터는 없습니다"> · 지난 기간 · 내려감</span>} · {comboOf(run)} · {run.actor ?? "—"} · {dur(run.wallMs ?? run.ms)}
+          {when(run.at)} · <EnvName slot={run.slot} />{!run.currentPeriod && <span className="text-faint" title="이 실행의 환경은 내려갔습니다 — 그때의 앱 주소·데이터는 없습니다"> · 지난 기간 · 내려감</span>} · {comboOf(run)} · {run.actor ?? "—"} · {dur(run.wallMs ?? run.ms)}
         </span>
         <span className="flex-1" />
         {periodHistory.length > 0 && <History items={periodHistory} current={run.id} deployment={run.deploymentId} onOpen={onOpen} />}
