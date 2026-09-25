@@ -10,6 +10,7 @@ const TOKEN = "20260925T025221Z", STALE = "20260924T043522Z";
 const SHOTS = process.env.SHOTS_RUN ?? "20260925T114718Z";    // 캡처 셋 이상
 const SYNC = process.env.SYNC_RUN ?? "20260925T112102Z";      // two-accounts, S1 영상 A·B
 const SOUND = process.env.SOUND_RUN ?? "20260925T130321Z";    // smoke, F1 녹음 두 세션·video-start 있음
+const GONE = process.env.GONE_RUN ?? "20260925T111617Z";       // smoke, 그 뒤 env-002 데이터를 새로 띄워 DB 에 노트가 없음·sound.json 없음
 fs.mkdirSync(OUT, { recursive: true });
 
 let fail = 0;
@@ -213,6 +214,24 @@ const tryit = async (name, fn) => { try { await fn(); } catch (e) { ok(name, fal
     const w = await ctx.request.get(`${BASE}/api/qa/run/${SOUND}/audio/${snd.notes[0].sessions[0].id}.wav`);
     const head = (await w.body()).subarray(0, 4).toString();
     ok("wav 라우트 RIFF", w.status() === 200 && head === "RIFF" && w.headers()["content-type"] === "audio/wav", `${w.status()} ${head}`);
+    await ctx.close();
+  });
+
+  // ── DB 가 비고 sound.json 도 없는 실행: 원고 wav 를 「녹음 시작」 단계에 「원고(추정)」로 ──
+  await tryit("원고(추정)", async () => {
+    const ctx = await ctxOf(1440); const page = await ctx.newPage();
+    const run = await (await ctx.request.get(`${BASE}/api/qa/run/${GONE}`)).json();
+    const snd = await (await ctx.request.get(`${BASE}/api/qa/run/${GONE}/sound`)).json();
+    ok("gone 사유와 원고 길이", !!snd.gone && snd.script?.sec > 0 && snd.notes.length === 0, JSON.stringify(snd).slice(0, 160));
+    const vid = run.files.filter((f) => /^pw\/[^/]*-F1-.*\.webm$/.test(f.path)).sort((x, y) => y.size - x.size)[0];
+    await page.goto(`${BASE}/qa/run/${GONE}?shot=${encodeURIComponent(vid.path)}`); await settle(page);
+    const lane = page.locator("[data-sound]");
+    await lane.waitFor({ timeout: 15000 });
+    const src = await lane.locator("audio").evaluateAll((els) => els.map((e) => e.getAttribute("src")));
+    const label = await lane.locator("button[aria-pressed]").innerText();
+    ok("소리 줄이 원고 wav·「원고(추정)」", src.length === 1 && src[0].endsWith("/script.wav") && label.trim() === "원고(추정)" && await lane.locator("[data-guess]").count() === 1, `${src} ${label}`);
+    ok("DB 없으면 전사·화자 줄 없음", await lane.getByText("화자", { exact: true }).count() === 0);
+    await lane.screenshot({ path: `${OUT}sound-script.png` });
     await ctx.close();
   });
 

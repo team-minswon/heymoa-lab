@@ -220,7 +220,7 @@ paths:
   /api/qa/run/{id}/sound:
     get:
       operationId: getQaRunSound
-      summary: 실행이 만든 노트마다 녹음 세션·전사 조각·화자 분리 구간(회의 축 ms). 그 환경 DB 에서 읽고, 환경이 새로 떴으면 빈 목록
+      summary: 실행이 만든 노트마다 녹음 세션·전사 조각·화자 분리 구간(회의 축 ms). 끝난 실행은 실행 폴더 sound.json 에서, 없으면 그 환경 DB 에서. 환경·데이터를 새로 띄워 둘 다 없으면 빈 목록과 gone
       parameters:
         - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/RunId" } }
       responses:
@@ -233,6 +233,16 @@ paths:
       parameters:
         - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/RunId" } }
         - { name: file, in: path, required: true, description: "<세션 id>.wav", schema: { type: string, pattern: "^[0-9A-Z]{13}\\.wav$" } }
+      responses:
+        "200": { description: wav, content: { audio/wav: { schema: { type: string, format: binary } } } }
+        "206": { description: 범위 요청 }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/qa/run/{id}/script.wav:
+    get:
+      operationId: getQaRunScript
+      summary: QA 가 가짜 마이크로 흘린 원고 wav(qa/playwright.config.ts 의 QA_AUDIO 기본값). 서버 소리가 없을 때 화면이 「원고(추정)」로 대신 놓습니다
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/RunId" } }
       responses:
         "200": { description: wav, content: { audio/wav: { schema: { type: string, format: binary } } } }
         "206": { description: 범위 요청 }
@@ -585,6 +595,8 @@ components:
       type: object
       required: [notes]
       properties:
+        gone: { type: string, description: 노트는 있었는데 sound.json 도 지금 환경 DB 에도 없을 때(환경·데이터를 새로 띄움) 그 사유 }
+        script: { type: object, required: [sec], properties: { sec: { type: number, description: 원고 wav 길이(초) } } }
         notes:
           type: array
           items:

@@ -118,6 +118,8 @@ PY
   sudo chown -R "$(id -u):$(id -g)" "$RUN" 2>/dev/null
   echo "$CODE" > "$RUN/exit"
   labdb qa-finish "$ID" "$CODE" "$RUN" >/dev/null   # 판정(qa_checks·checks.json)을 만듭니다 — 분류·보고서보다 먼저
+  # 소리·전사·화자 자료를 sound.json 으로 떠 둡니다(S3 로 같이 올라감) — env 를 새로 띄우면 DB 가 비어 보기 화면의 줄이 사라집니다.
+  curl -fsS -o /dev/null -H "cf-access-authenticated-user-email: run.sh@local" "http://127.0.0.1:${LAB_PORT:-7070}/api/qa/run/$ID/sound" || true
   python3 report.py "$RUN" "$NOTE" >/dev/null && echo "📄 $RUN/report.md"
   labdb qa-observe "$ID" "$RUN" >/dev/null   # 관찰·분류(report.py 의 observations.json·digest.json) → 목록 뱃지·원인 칸·qa_runs.digest
   # 보관 규칙(결정사항 「QA 실행 보관」): 영상·trace·html 은 실패·끊김에만. 통과는 그 셋을 안 올리고 여기서 지웁니다 —

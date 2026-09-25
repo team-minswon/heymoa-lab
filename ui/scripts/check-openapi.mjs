@@ -43,7 +43,7 @@ const extra = [
   ["/api/qa/catalog", slot && `/api/qa/catalog?slot=${slot}`],
 ];
 // 스트림·파일은 JSON 이 아니라 뺍니다.
-const skip = new Set(["/api/env/{slot}/logs", "/api/job/{jobId}/stream", "/api/qa/file/{id}/{path}", "/api/qa/run/{id}/audio/{file}"]);
+const skip = new Set(["/api/env/{slot}/logs", "/api/job/{jobId}/stream", "/api/qa/file/{id}/{path}", "/api/qa/run/{id}/audio/{file}", "/api/qa/run/{id}/script.wav"]);
 
 const cases = [];
 for (const [p, ops] of Object.entries(spec.paths)) {

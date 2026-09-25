@@ -641,6 +641,11 @@ export interface QaStep {
   key?: string;
 }
 
+export type QaSoundScript = {
+  /** 원고 wav 길이(초) */
+  sec: number;
+};
+
 export type QaSoundNotesItemSessionsItem = {
   id: string;
   startedAt: string;
@@ -661,6 +666,9 @@ export type QaSoundNotesItem = {
 };
 
 export interface QaSound {
+  /** 노트는 있었는데 sound.json 도 지금 환경 DB 에도 없을 때(환경·데이터를 새로 띄움) 그 사유 */
+  gone?: string;
+  script?: QaSoundScript;
   notes: QaSoundNotesItem[];
 }
 
@@ -3166,7 +3174,7 @@ export const getGetQaRunSoundUrl = (id: RunId,) => {
 }
 
 /**
- * @summary 실행이 만든 노트마다 녹음 세션·전사 조각·화자 분리 구간(회의 축 ms). 그 환경 DB 에서 읽고, 환경이 새로 떴으면 빈 목록
+ * @summary 실행이 만든 노트마다 녹음 세션·전사 조각·화자 분리 구간(회의 축 ms). 끝난 실행은 실행 폴더 sound.json 에서, 없으면 그 환경 DB 에서. 환경·데이터를 새로 띄워 둘 다 없으면 빈 목록과 gone
  */
 export const getQaRunSound = async (id: RunId, options?: Parameters<typeof fetcher>[1]): Promise<QaSound> => {
 
@@ -3237,7 +3245,7 @@ export function useGetQaRunSound<TData = Awaited<ReturnType<typeof getQaRunSound
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary 실행이 만든 노트마다 녹음 세션·전사 조각·화자 분리 구간(회의 축 ms). 그 환경 DB 에서 읽고, 환경이 새로 떴으면 빈 목록
+ * @summary 실행이 만든 노트마다 녹음 세션·전사 조각·화자 분리 구간(회의 축 ms). 끝난 실행은 실행 폴더 sound.json 에서, 없으면 그 환경 DB 에서. 환경·데이터를 새로 띄워 둘 다 없으면 빈 목록과 gone
  */
 
 export function useGetQaRunSound<TData = Awaited<ReturnType<typeof getQaRunSound>>, TError = ErrorType<ErrorResponse>>(
@@ -3292,7 +3300,7 @@ export function useGetQaRunSoundSuspense<TData = Awaited<ReturnType<typeof getQa
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary 실행이 만든 노트마다 녹음 세션·전사 조각·화자 분리 구간(회의 축 ms). 그 환경 DB 에서 읽고, 환경이 새로 떴으면 빈 목록
+ * @summary 실행이 만든 노트마다 녹음 세션·전사 조각·화자 분리 구간(회의 축 ms). 끝난 실행은 실행 폴더 sound.json 에서, 없으면 그 환경 DB 에서. 환경·데이터를 새로 띄워 둘 다 없으면 빈 목록과 gone
  */
 
 export function useGetQaRunSoundSuspense<TData = Awaited<ReturnType<typeof getQaRunSound>>, TError = ErrorType<ErrorResponse>>(
@@ -3470,6 +3478,162 @@ export function useGetQaRunAudioSuspense<TData = Awaited<ReturnType<typeof getQa
  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetQaRunAudioSuspenseQueryOptions(id,file,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetQaRunScriptUrl = (id: RunId,) => {
+
+
+
+
+  return `/api/qa/run/${id}/script.wav`
+}
+
+/**
+ * @summary QA 가 가짜 마이크로 흘린 원고 wav(qa/playwright.config.ts 의 QA_AUDIO 기본값). 서버 소리가 없을 때 화면이 「원고(추정)」로 대신 놓습니다
+ */
+export const getQaRunScript = async (id: RunId, options?: Parameters<typeof fetcher>[1]): Promise<Blob | void> => {
+
+  return fetcher<Blob | void>(getGetQaRunScriptUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetQaRunScriptQueryKey = (id: RunId,) => {
+    return [
+    `/api/qa/run/${id}/script.wav`
+    ] as const;
+    }
+
+
+export const getGetQaRunScriptQueryOptions = <TData = Awaited<ReturnType<typeof getQaRunScript>>, TError = ErrorType<ErrorResponse>>(id: RunId, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaRunScript>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetQaRunScriptQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getQaRunScript>>> = ({ signal }) => getQaRunScript(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getQaRunScript>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetQaRunScriptQueryResult = NonNullable<Awaited<ReturnType<typeof getQaRunScript>>>
+export type GetQaRunScriptQueryError = ErrorType<ErrorResponse>
+
+
+export function useGetQaRunScript<TData = Awaited<ReturnType<typeof getQaRunScript>>, TError = ErrorType<ErrorResponse>>(
+ id: RunId, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaRunScript>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getQaRunScript>>,
+          TError,
+          Awaited<ReturnType<typeof getQaRunScript>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof fetcher>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetQaRunScript<TData = Awaited<ReturnType<typeof getQaRunScript>>, TError = ErrorType<ErrorResponse>>(
+ id: RunId, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaRunScript>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getQaRunScript>>,
+          TError,
+          Awaited<ReturnType<typeof getQaRunScript>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof fetcher>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetQaRunScript<TData = Awaited<ReturnType<typeof getQaRunScript>>, TError = ErrorType<ErrorResponse>>(
+ id: RunId, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaRunScript>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary QA 가 가짜 마이크로 흘린 원고 wav(qa/playwright.config.ts 의 QA_AUDIO 기본값). 서버 소리가 없을 때 화면이 「원고(추정)」로 대신 놓습니다
+ */
+
+export function useGetQaRunScript<TData = Awaited<ReturnType<typeof getQaRunScript>>, TError = ErrorType<ErrorResponse>>(
+ id: RunId, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaRunScript>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetQaRunScriptQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetQaRunScriptSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getQaRunScript>>, TError = ErrorType<ErrorResponse>>(id: RunId, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaRunScript>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetQaRunScriptQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getQaRunScript>>> = ({ signal }) => getQaRunScript(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaRunScript>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type GetQaRunScriptSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getQaRunScript>>>
+export type GetQaRunScriptSuspenseQueryError = ErrorType<ErrorResponse>
+
+
+export function useGetQaRunScriptSuspense<TData = Awaited<ReturnType<typeof getQaRunScript>>, TError = ErrorType<ErrorResponse>>(
+ id: RunId, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaRunScript>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetQaRunScriptSuspense<TData = Awaited<ReturnType<typeof getQaRunScript>>, TError = ErrorType<ErrorResponse>>(
+ id: RunId, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaRunScript>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetQaRunScriptSuspense<TData = Awaited<ReturnType<typeof getQaRunScript>>, TError = ErrorType<ErrorResponse>>(
+ id: RunId, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaRunScript>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary QA 가 가짜 마이크로 흘린 원고 wav(qa/playwright.config.ts 의 QA_AUDIO 기본값). 서버 소리가 없을 때 화면이 「원고(추정)」로 대신 놓습니다
+ */
+
+export function useGetQaRunScriptSuspense<TData = Awaited<ReturnType<typeof getQaRunScript>>, TError = ErrorType<ErrorResponse>>(
+ id: RunId, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaRunScript>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetQaRunScriptSuspenseQueryOptions(id,options)
 
   const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
