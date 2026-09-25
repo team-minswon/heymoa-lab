@@ -50,7 +50,8 @@ export async function snap(page: Page, name: string, id = current ?? testId() ??
   const ok = await page.screenshot({ path: `${RUN}/${file}`, fullPage: false }).then(() => true, () => false);
   if (!ok) return note("snap-miss", { file });
   writeFileSync(`${RUN}/${file.replace(/\.png$/, ".aria.yml")}`, `# ${page.url()}\n` + (await page.locator("body").ariaSnapshot().catch(() => "")));
-  note("snap", { file });
+  // 다른 단계 이름으로 찍으면(F1.4 안에서 도는 F1.9 두 번째 탭) 그 단계의 캡처로 셉니다.
+  note("snap", { file, ...(id.includes(".") ? { step: id } : {}) });
 }
 
 // 대기값은 여기 한 곳. 줄마다 출처(원고 길이·실측 RUN)를 답니다. 다시 잴 때는 `./lab db show <단계>` 의 초 칸.
