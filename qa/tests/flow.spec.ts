@@ -227,8 +227,9 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     await snap(page, "할일-목록");
     const done = page.getByRole("button", { name: / 완료로 표시$/ });
     const items = (await done.evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")))).map((l) => l!.replace(/ 완료로 표시$/, ""));
-    const named = await page.getByRole("button", { name: /^담당 (박지훈|이서연) 바꾸기$/ }).count();
-    const labeled = await page.getByRole("button", { name: /^담당 화자 \S+ 바꾸기$/ }).count();
+    // 담당 칸은 combobox 입니다(button 으로 세면 늘 0 — 가짜 llm 은 할 일이 없어 20260925T152222Z 진짜 실행에서 처음 드러남).
+    const named = await page.getByRole("combobox", { name: /^담당 (박지훈|이서연) 바꾸기$/ }).count();
+    const labeled = await page.getByRole("combobox", { name: /^담당 화자 \S+ 바꾸기$/ }).count();
     note("tasks", { project, open: items.length, items, named, labeled });
     if (!real("llm", "가짜 모델은 할 일을 만들지 않습니다(L-149)")) return void await page.goto(back);
     expect(items.length, `이번 회의 프로젝트 「${project}」에 할 일이 없습니다`).toBeGreaterThan(0);
