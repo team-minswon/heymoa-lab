@@ -30,5 +30,6 @@ for who,uid in (('a','0QA00000000A1'),('b','0QA00000000B1')):
     s=b(hmac.new(os.environ['SECRET'].encode(),f'{h}.{p}'.encode(),hashlib.sha256).digest())
     st={"cookies":[{"name":"access_token","value":f'{h}.{p}.{s}',"domain":os.environ['HOST'],"path":"/","expires":now+12*3600,"httpOnly":True,"secure":True,"sameSite":"Lax"}],"origins":[]}
     json.dump(st,open(f"qa/state/{os.environ['ENV']}-{who}.json",'w'))
+    print(f"exp {who.upper()}={time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(now+12*3600))}")   # report.py 가 infra/token 에 씀(값은 안 씀)
 PY
 echo "✓ $ENV QA 계정 A·B · 토큰 12시간 → qa/state/$ENV-{a,b}.json (먹는지는 run.sh 의 pf:token 이 봅니다)"

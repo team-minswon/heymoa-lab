@@ -158,6 +158,10 @@ synth("20260101T000005Z", [(F1, "passed", [("F1.1 프로젝트 생성", None)], 
       transcript=[{"note": "N", "heard": 12, "total": 13, "mean": 0.9, "labeled": 12, "misassigned": 0, "voice_label": {}, "verdict": "fail", "reasons": ["들은 줄 12/13"], "lines": LINES}])
 synth("20260101T000006Z", [(F1, "failed", [("F1.1 프로젝트 생성", EXPECT)], None, []),
                            (F2, "skipped", [], None, [{"type": "skip", "description": "F1 을 따름 — F1 이 노트를 못 만듦"}])])
+# F3.2 가 판정을 못 해(긴 답 아님) F3.3·F3.4 를 건너뛴 통과 — 판정 불가를 통과로 읽지 않습니다.
+F3 = "F3 채팅 이어받기 — 탭을 닫았다 열어도 그 턴을 이어 받는다"
+synth("20260101T000007Z", [(F3, "passed", [("F3.1 긴 답을 부르는 질문", None), ("F3.2 답이 흐르는 도중", None), ("F3.5 턴이 끝난 뒤 다시 열어도 답 전체가 보인다", None)],
+                            None, [{"type": "긴 답 아님", "description": "탭을 닫기 전에 답이 끝났습니다 — 이어받기 판정 불가"}])])
 # 043522Z 에서 web 을 지정한 사본 — 지정한 SHA 는 stale 이 아닙니다(「옛 버전(지정)」 딱지만).
 q = json.loads((FIX / "20260924T043522Z" / "qa_runs.json").read_text())
 q["run"]["id"], q["deployment"]["id"] = "20260924T043523Z", "dep_REQWEB"
@@ -336,5 +340,27 @@ assert checks(S4DB.replace("0QA00000000B1", "0QA00000000A1"), "S4")["db-s4-turns
 assert checks(S4DB.replace("15:57:53.609525", "15:57:40.000000"), "S4")["db-s4-turns:S4"] == "fail"         # 시간이 겹침
 assert checks(S4DB.replace("          26171 |", "              0 |"), "S4")["db-s4-turns:S4"] == "fail"    # 오프셋이 안 늘어남
 assert checks(S4DB.replace("2026-09-25 15:58:16.726298+09", ""), "S4")["db-closed:S4"] == "fail"             # 열린 세션
+
+# 3단계 넘김 — 판정 불가 · token exp · 「다음」이 제자리 · reclassify 가 딱지도 새 규칙으로
+t = why("20260101T000007Z#F3")
+assert "판정 불가" in t and "긴 답 아님" in t, t
+assert "판정 불가" in DIG("20260101T000007Z")["md"] and "판정 불가" in (RUNS / "20260101T000007Z" / "report.md").read_text()
+t = why("20260925T025221Z#F1.1")
+assert "exp 09-25 01:35 KST" in t and "시작 09-25 11:52 KST" in t and "만료" in t, t
+
+
+def loops(ref, *extra):
+    """「다음」이 방금 친 why 를 다시 가리키는가(더 들어가는 인자가 없음)."""
+    t = why(ref, *extra)
+    for m in re.finditer(r"^다음  \./lab qa why (.+)$", t, re.M):
+        if set(m[1].split()) <= {ref, *extra}:
+            return t
+    return None
+
+
+for ref, extra in (("20260101T000005Z#chk:transcript", ()), ("20260923T130548Z#F2.8", ("--full",)), ("20260101T000002Z#F1.1", ("--full",))):
+    assert not loops(ref, *extra), loops(ref, *extra)
+assert re.search(r"^다음  \./lab qa why 20260101T000002Z#F1\.1 --full$", why("20260101T000002Z#F1.1"), re.M)   # 한 걸음 더는 남습니다
+assert "옛 버전(지정)" not in why("20260925T082749Z") and "web ↓2" in DIG("20260925T082749Z")["tags"], DIG("20260925T082749Z")["tags"]
 
 shutil.rmtree(TMP)

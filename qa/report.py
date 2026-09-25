@@ -53,12 +53,14 @@ RULES = [
     # 판정(chk)
     (10, "test/dependency", "확정", "./lab qa why {dep}"),                                     # 합성 F1 실패 + chk:db-tasks:F1
     (11, "test/wait",       "추정", "./lab db show {test}"),                                   # 131958Z 원고 끝 두 줄
-    (12, "vendor/quality",  "추정", "./lab qa why {ref}"),                                     # 합성 가운데 줄
+    (12, "vendor/quality",  "추정", "./lab qa why {run}#F1.4 --log"),                          # 합성 가운데 줄
     (13, "product/assert",  "확정", "./lab db show {run}"),                                    # 합성 chk:db-tasks (4단계)
-    (14, "product/assert",  "추정", "./lab qa why {ref}"),                                     # chk:chat-assignee
+    (14, "product/assert",  "추정", "./lab qa why {run}#F2.8 --full"),                         # chk:chat-assignee
 ]
 INFRA_SURE = ("infra/cut", "infra/preflight")
 OLD_DEP = "이번 실행에서 동선 1 이 노트를 만들지 못했습니다"
+# 테스트가 통과해도 판정을 못 한 단계가 있다는 annotation(flow.spec F3.2). 통과로 읽지 않게 보고서·digest 에 「판정 불가」로 올립니다.
+UNDECIDED = ("긴 답 아님",)
 PF_NEXT = {"pf:web": "docker logs heymoa-{env}-web-1 --tail 50", "pf:seed": "cat qa/runs/{run}/seed.log",
            "pf:token": "qa/seed.sh {slot} && ./lab qa preflight {slot}", "pf:deploy": "./lab deploys {slot}",
            "pf:keys": "./lab show {slot}", "pf:disk": "./lab db qa-prune --dry-run"}
@@ -221,6 +223,7 @@ class Run:
         elif (d / "checks.json").exists():
             self.checks = [c for c in json.loads((d / "checks.json").read_text()) if c["name"] != "observations"]
         self.tests = tests_of(self) if self.result else []
+        retag(self)
 
     def pfitem(self, pid):
         return next((i for i in (self.pf or {}).get("items", []) if i["id"] == pid), None)
@@ -231,6 +234,25 @@ class Run:
             if p and Path(p).exists():
                 return p
         return None
+
+
+def retag(R: "Run"):
+    """3단계 전 preflight.json 의 pf:behind web 딱지를 지금 규칙(L-154)으로 — 「지정」은 배포 시작 때 origin/dev 최신과 다른 SHA 만.
+    그 실행들은 req 가 있으면 다 「옛 버전(지정)」이었습니다. 원자료 파일은 두고 digest(=why·화면)만 새 딱지로 씁니다.
+    ponytail: web 만 다시 잽니다 — server·ai 는 ECR 올린 순서가 필요하고, 옛 실행에서 그 둘에 딱지가 붙은 적이 없습니다."""
+    it = R.pfitem("pf:behind")
+    w = ((it or {}).get("value") or {}).get("web") if isinstance((it or {}).get("value"), dict) else None
+    if not w or "asked" in w:
+        return
+    at = R.dep.get("started_at")
+    dev_at = git(R.web_src(), "rev-list", "-1", f"--before={at}", "origin/dev") if w.get("req") and at and R.web_src() else None
+    w["asked"] = False if not w.get("req") else (w["req"] != dev_at) if dev_at else None
+    w.pop("tag", None)
+    if (w.get("dev") or 0) > 0 or w.get("older"):
+        w["tag"] = "web 옛 버전(지정)" if w["asked"] is not False else f"web ↓{w['dev']}" if (w.get("dev") or 0) > 0 else "web 기준보다 옛것"
+    tags = [x["tag"] for x in it["value"].values() if isinstance(x, dict) and x.get("tag")]
+    it["tag"] = " · ".join(tags) or None
+    it["ev"] = f"pf:behind {it['tag'] or '없음'}"
 
 
 def rel(p):
@@ -277,6 +299,7 @@ def tests_of(R: Run) -> list:
                         "steps": steps, "err": clean("\n\n".join(e.get("message", "") for e in r.get("errors", []) if e.get("message"))) or None,
                         "loc": f"{re.sub(r'^/qa/', '', loc['file'])}:{loc.get('line')}" if loc.get("file") else None,
                         "skip": next((a.get("description") for a in ann if a.get("type") == "skip"), None),
+                        "undecided": list(dict.fromkeys(f"{a['type']} — {a.get('description') or ''}".rstrip(" —") for a in ann if a.get("type") in UNDECIDED)),   # 테스트·결과 양쪽에 같은 것
                         "att": {a["name"]: rel(a.get("path")) for a in r.get("attachments", []) if a.get("path")}})
     return out
 
@@ -359,6 +382,25 @@ def evline(tag: str, text: str) -> str:
     return cap(f"{tag}  {text}", 200)
 
 
+def hm(sec) -> str:
+    h, m = divmod(int(abs(sec)) // 60, 60)
+    return f"{h}시간 {m}분" if h else f"{m}분"
+
+
+def token_exp(R: Run, who: str) -> tuple:
+    """(exp ISO, 출처): 이 실행의 preflight.json → seed.log → qa/fixtures/<RUN>/token.json(옛 실행을 trace 에서 읽어 둔 것). 토큰 값은 어디에도 없습니다."""
+    tok = ((R.pfitem("pf:token") or {}).get("value") or {}).get(who) or {}
+    if tok.get("exp"):
+        return tok["exp"], "pf:token"
+    f = R.dir / "seed.log"
+    m = re.search(rf"^exp {who}=(\S+)", f.read_text(errors="replace"), re.M) if f.exists() else None
+    if m:
+        return m[1], "seed.log"
+    f = ROOT / "qa" / "fixtures" / R.id / "token.json"
+    exp = (json.loads(f.read_text()).get(who) or {}).get("exp") if f.exists() else None
+    return (exp, "fixtures/token.json") if exp else (None, None)
+
+
 def classify(u: dict, R: Run, ctx: dict) -> dict:
     """처음 맞는 규칙 → {rule, sure, ev[], key, line}"""
     msg, one = u.get("msg") or "", first_line(u.get("msg"))
@@ -381,12 +423,19 @@ def classify(u: dict, R: Run, ctx: dict) -> dict:
     if hit or exp_line:
         ev = ([evline(f"events.jsonl:{hit[0]}", hit[2])] if hit else []) + ([evline(f"error:{exp_line}", lines[exp_line - 1].strip())] if exp_line else [])
         who = (hit[1].get("who") if hit else None) or "A"
-        tok = ((R.pfitem("pf:token") or {}).get("value") or {}).get(who) or {}
-        sure = "확정" if hit and tok.get("exp") and ts(hit[1]["at"]) > ts(tok["exp"]) else "추정"
-        if tok.get("exp"):
-            ev.append(evline("pf:token", f"{who} exp {tok['exp']}"))
+        exp, src = token_exp(R, who)
+        # 확정은 이 실행의 사전 점검이 적은 exp 뒤의 401 만. 다른 출처의 exp 는 원인을 읽게 보여 주되 추정에 둡니다.
+        sure = "확정" if hit and src == "pf:token" and ts(hit[1]["at"]) > ts(exp) else "추정"
+        start = R.started or f"{R.id[:4]}-{R.id[4:6]}-{R.id[6:11]}:{R.id[11:13]}:{R.id[13:15]}Z"
+        if exp:
+            ev.append(evline(src, f"{who} exp {exp}"))
+            gap = (ts(start) - ts(exp)).total_seconds()
+            why = (f"토큰 exp {kst(exp)} KST · 실행 시작 {kst(start)} KST · "
+                   + (f"시작이 exp 보다 {hm(gap)} 뒤 → 만료" if gap > 0 else f"exp 까지 {hm(gap)} 남음 → 만료 아님(서명·계정 쪽)"))
+        else:
+            why = f"exp 모름 · 실행 시작 {kst(start)} KST (seed 토큰 수명 12시간)"
         return {"rule": "infra/token", "sure": sure, "ev": ev, "key": f"token {who}",
-                "line": f"{who} 계정 세션이 거부됨(401 · session=expired)" + (" — 토큰 exp 뒤" if sure == "확정" else " — 토큰은 살아 있었거나 exp 기록 없음")}
+                "line": f"{who} 계정 세션이 거부됨(401) — {why}"}
     # 4 dependency
     if u["kind"] == "skip" or OLD_DEP in msg:
         dep = ctx.get("f1") or f"{R.id}#F1"
@@ -437,7 +486,7 @@ def classify_chk(u, R, ctx):
             return {"rule": "test/wait", "sure": "추정", "ev": ev, "key": "chk transcript tail", "line": f"전사 끝 줄이 안 들어옴 — 녹음 대기가 짧았을 수 있음 · {what}"}
         return {"rule": "vendor/quality", "sure": "추정", "ev": ev, "key": "chk transcript", "line": f"전사가 원고와 다름 — {what}"}
     if name.startswith("db-"):
-        return {"rule": "product/assert", "sure": "확정", "ev": ev, "key": f"chk {name}", "line": f"DB 판정 {name} 실패" + (f" — {summ}" if summ else "")}
+        return {"rule": "product/assert", "sure": "확정", "ev": ev, "key": f"chk {name}", "line": f"DB 판정 {name} 실패" + (f" — {summ.get('line') if isinstance(summ, dict) else summ}" if summ else "")}
     if name == "chat-assignee":
         return {"rule": "product/assert", "sure": "추정", "ev": ev + [evline("chk", f"names={summ.get('names')} bad={summ.get('bad')}")],
                 "key": "chk chat-assignee", "line": "채팅 답에 담당자 이름이 없음"}
@@ -668,7 +717,8 @@ def digest(R: Run, obs: list) -> dict:
                            "md": unit_md(R, u, c, ctx), "t": u.get("t")}
     steps, tests, rows = {}, {}, []
     for t in R.tests:
-        tests[t["id"]] = {"status": t["status"], "sec": round((t["ms"] or 0) / 1000), "skip": t["skip"], "title": t["title"]}
+        tests[t["id"]] = {"status": t["status"], "sec": round((t["ms"] or 0) / 1000), "skip": t["skip"], "title": t["title"],
+                          "undecided": t["undecided"]}
         for s in t["steps"]:
             snap = next((e.get("file") for _, e, _ in R.events if e.get("kind") == "snap" and e.get("step") == s["id"]), None)
             steps[s["id"]] = {"status": "failed" if s["err"] else "passed", "sec": round((s["ms"] or 0) / 1000), "cap": snap,
@@ -694,7 +744,8 @@ def digest(R: Run, obs: list) -> dict:
 
 def run_md(R: Run, d: dict, us, cls, ctx) -> str:
     tail = ["--", footer(R, d["ref"] or "", d["cause"], ctx.get("base"))]
-    extra = (" · " + " · ".join(d["tags"]) if d["tags"] else "") + (f" · 가짜 {','.join(d['fakes'])}" if d["fakes"] else "")
+    und = [f"{k}({v['undecided'][0].split(' — ')[0]})" for k, v in d["tests"].items() if v.get("undecided")]
+    extra = (f" · 판정 불가 {' '.join(und)}" if und else "") + (" · " + " · ".join(d["tags"]) if d["tags"] else "") + (f" · 가짜 {','.join(d['fakes'])}" if d["fakes"] else "")
     if d["status"] == "pass":
         n = len(d["checks"])
         badc = [c["name"] for c in d["checks"] if c["verdict"] == "fail"]
@@ -837,8 +888,11 @@ def report_md(R: Run, note_ids: list, obs: list, dg: dict | None) -> str:
         w("\n".join(f"- `{o['id']}` {o['text']}" + (f" (연속 {o['streak']}회)" if o["streak"] > 1 else "") for o in obs) + "\n")
     if R.result:
         for title, r in (x for s in R.result.get("suites", []) for x in walk(s)):
-            mark = "✅" if r["status"] == "passed" else "⏭" if r["status"] == "skipped" else "❌"
+            und = next((t["undecided"] for t in R.tests if t["title"] == title), [])
+            mark = "⚠️" if und and r["status"] == "passed" else "✅" if r["status"] == "passed" else "⏭" if r["status"] == "skipped" else "❌"
             w(f"## {mark} {title} — {r['duration'] / 1000:.0f}초\n")
+            for x in und:
+                w(f"> 판정 불가 · {x}\n")
             w("| 단계 | 결과 | 초 |\n|---|---|---|")
             for st in r.get("steps", []):
                 if st.get("category", "test.step") != "test.step" and "title" not in st:
@@ -1023,7 +1077,8 @@ def render(dg: dict, ref: str | None) -> tuple:
             return dg["units"][first]["md"], 0
         if t["status"] == "skipped":
             return f"{ref} 건너뜀 · {t['skip'] or '사유 없음'}\n", 0
-        return f"{ref} {'통과' if t['status'] == 'passed' else t['status']} · {t['sec']}초\n", 0
+        und = "".join(f"\n판정 불가 · {x}" for x in t.get("undecided") or [])
+        return f"{ref} {'통과' if t['status'] == 'passed' else t['status']} · {t['sec']}초{und}\n", 0
     if ref in dg["steps"]:
         s = dg["steps"][ref]
         return f"{ref} 통과 · {s['sec']}초" + (f" · {s['cap']}" if s.get("cap") else "") + "\n", 0
@@ -1131,6 +1186,9 @@ def cmd_why(args) -> int:
         print(f"{rid} — {'원자료 만료(로컬 20건·S3 7일)이고 DB 에 digest 가 없습니다' if row else '모르는 실행입니다'}")
         return 1
     text, code = render(dg, ref)
+    # 「다음」은 한 걸음 더 들어가는 명령입니다. 방금 친 why 를 다시 가리키면(더할 인자가 없으면) 칸째 뺍니다.
+    text = "".join(ln for ln in text.splitlines(True)
+                   if not (m := re.match(r"다음  \./lab qa why (.+)$", ln.rstrip("\n"))) or not set(m[1].split()) <= {target, *args})
     sys.stdout.write(text)
     n_log = None
     if "--log" in args:
