@@ -9,6 +9,7 @@ export type Resume = {
   final: string;                // 다시 연 화면에서 끝난 답
   stored: string;               // 새로고침 뒤(GET /messages 로만 그린) 같은 답
   lastTurnStatus?: string | null; // 다시 연 뒤 첫 GET /messages 의 lastTurn 이 이 턴이면 그 status
+  streamingAtReopen?: boolean;  // 다시 연 화면에 data-streaming 답이 보였나(사람이 보는 「이어받는 그림」)
 };
 
 /** 다시 열기 전에 턴이 COMPLETED 로 굳었다 — 이어받을 것이 없어 판정 불가(통과도 실패도 아님).
@@ -26,6 +27,7 @@ export function resumeProblems(r: Resume): string[] {
   const out: string[] = [];
   if (r.postsAfterReopen) out.push(`다시 연 뒤 POST /messages ${r.postsAfterReopen}번 — 재질문`);
   if (r.activeTurnId !== r.turnId) out.push(`GET /messages 의 activeTurn ${r.activeTurnId} ≠ ${r.turnId}`);
+  if (r.streamingAtReopen === false) out.push("다시 연 화면에 흐르는 답이 없음 — 굳은 답만 그림");
   if (!r.afters.length) out.push("다시 연 뒤 events 요청이 없음");
   else if (!r.afters[0]) out.push("events 요청에 after 가 없음 — 처음부터 재생");
   else if (r.cursor && r.afters[0] !== r.cursor) out.push(`events after ${r.afters[0]} ≠ GET 의 cursor ${r.cursor}`);

@@ -35,3 +35,7 @@ test("진짜 GET: 굳은 턴(lastTurn COMPLETED, activeTurn null)은 판정 불�
   assert.equal(endedBeforeReopen({ ...ok, turnId: f.turnId, ...s }), true);
   assert.equal(endedBeforeReopen({ ...ok, ...reopenState(f.data, "다른턴") }), false);
 });
+
+// 사용자 09-26: 다시 연 화면이 굳은 답만 그리면 「이어받는 그림」이 없다 — 네트워크가 맞아도 실패입니다.
+test("다시 연 화면에 흐르는 답이 없음 — 굳은 답만", () => assert.match(resumeProblems({ ...ok, streamingAtReopen: false }).join(), /흐르는 답/));
+test("흐르는 답이 보였으면 문제 없음", () => assert.deepEqual(resumeProblems({ ...ok, streamingAtReopen: true }), []));

@@ -719,10 +719,21 @@ function videoStarts(events: string, test: string) {
   const m = new Map<string, number>();
   for (const l of events.split("\n")) {
     if (!l.includes('"video-start"')) continue;
-    try { const e = JSON.parse(l); if (e.kind === "video-start" && e.test === test && !m.has(e.who)) m.set(e.who, Date.parse(e.at)); } catch { /* 줄 하나 */ }
+    try { const e = JSON.parse(l); const at = Date.parse(e.at); if (e.kind === "video-start" && e.test === test && !(m.get(e.who)! <= at)) m.set(e.who, at); } catch { /* 줄 하나 */ }
   }
   return m;
 }
+
+/** 페이지마다 남긴 `video-start`(파일 이름이 있는 09-26 뒤 실행만) → 파일 이름별 시작 벽시계와 그 탭을 연 단계. */
+function videoOpened(events: string) {
+  const m = new Map<string, { at: number; step: string | null }>();
+  for (const l of events.split("\n")) {
+    if (!l.includes('"video-start"') || !l.includes('"file"')) continue;
+    try { const e = JSON.parse(l); if (e.file) m.set(e.file, { at: Date.parse(e.at), step: e.step ?? null }); } catch { /* 줄 하나 */ }
+  }
+  return m;
+}
+const fileName = (path: string) => path.split("/").pop()!;
 const VIDEO_RE = /^pw\/[^/]*-([A-Z]\d+)-[^/]*\/video-([A-Z])\/[^/]+\.webm$/;
 
 /** 한 영상 + 소리 줄. 영상의 자체 막대가 시각의 주인이고 소리 줄은 따라갑니다. */
@@ -733,7 +744,7 @@ function VideoWithSound({ run, f, events }: { run: QaRunDetail; f: QaFile; event
   const up = () => { const v = ref.current; if (v) setSt({ T: v.currentTime, dur: Number.isFinite(v.duration) ? v.duration : 0, playing: !v.paused }); };
   // 한 테스트·계정에 영상이 여럿이면(늦게 연 둘째 탭) video-start 는 가장 긴 첫 페이지 것입니다 — 나머지는 어림.
   const main = run.files.filter((x) => { const m = VIDEO_RE.exec(x.path); return m?.[1] === test && m[2] === who; }).sort((x, y) => y.size - x.size)[0]?.path === f.path;
-  const mark = test && main ? videoStarts(events, test).get(who) : undefined;
+  const mark = videoOpened(events).get(fileName(f.path))?.at ?? (test && main ? videoStarts(events, test).get(who) : undefined);
   // S3 로 간 옛 영상은 mtime 도 없습니다 — 그 테스트 첫 단계 시작(페이지를 만든 직후, video-start 와 수 ms 차)으로 어림합니다.
   const first = main ? Math.min(...run.steps.filter((s) => s.step_id?.startsWith(`${test}.`) && s.t0).map((s) => Date.parse(s.t0!))) : Infinity;
   const start = mark ?? (f.mtime && st.dur ? Date.parse(f.mtime) - st.dur * 1000 : Number.isFinite(first) ? first : null);
@@ -994,13 +1005,26 @@ export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, 
       text, kind: /ERROR|Exception|✗|❌/.test(text) ? "err" : /WARN|⚠/.test(text) ? "warn" : undefined,
     })) } });
   const log = logPath && logPath !== WIN ? { path: logPath, lines: logQ.isError ? [{ text: "없음", kind: "meta" as const }] : logQ.data ?? [] } : null;
-  const events = useGetQaFile(id, encPath("events.jsonl"), { query: { enabled: !!(sync || shot) && run.files.some((f) => f.path === "events.jsonl"), retry: false } }).data as string | undefined;
+  const events = useGetQaFile(id, encPath("events.jsonl"), { query: { enabled: !!(sync || shot || tab === "video") && run.files.some((f) => f.path === "events.jsonl"), retry: false } }).data as string | undefined;
   // `pw/<테스트 폴더>/video-A/page@….webm` → 테스트 id(폴더 이름의 `-F1-`)와 계정
   const vidOf = (path: string) => {
     const [, dir = path, who] = /^pw\/([^/]+)\/(?:video-([^/]+)\/)?/.exec(path) ?? [];
     return { dir, who: who ?? null, test: /-([A-Z]\d+)-/.exec(dir)?.[1] ?? null };
   };
   const label = (path: string) => { const v = vidOf(path); return v.dir.replace(/-/g, " ") + (v.who ? ` · ${v.who}` : ""); };
+  // 한 테스트·계정이 탭을 여럿 열면(F3 이어받기) 영상도 여럿입니다 — 연 순서와 연 단계로 가릅니다. 옛 실행은 닫힌 시각만 압니다.
+  const opened = React.useMemo(() => videoOpened(events ?? ""), [events]);
+  const tabOf = (f: QaFile) => {
+    const v = vidOf(f.path);
+    const sib = videos.filter((x) => { const w = vidOf(x.path); return w.dir === v.dir && w.who === v.who; });
+    if (sib.length < 2) return "";
+    if (sib.every((x) => opened.has(fileName(x.path)))) {
+      const o = opened.get(fileName(f.path))!;
+      const i = [...sib].sort((x, y) => opened.get(fileName(x.path))!.at - opened.get(fileName(y.path))!.at).indexOf(f);
+      return ` · 탭 ${i + 1}/${sib.length}${o.step ? ` · ${o.step} 에서 엶` : ""}`;
+    }
+    return f.mtime ? ` · ${new Date(f.mtime).toLocaleTimeString("ko-KR", { timeZone: "Asia/Seoul", hour12: false })} 닫힘` : "";
+  };
   const syncable = [...new Set(videos.map((f) => vidOf(f.path)).filter((v) => v.test && v.who).map((v) => v.test!))]
     .filter((tid) => new Set(videos.map((f) => vidOf(f.path)).filter((v) => v.test === tid).map((v) => v.who)).size > 1);
   const comboOf = useComboLabel();
@@ -1089,10 +1113,10 @@ export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, 
                 {videos.map((f) => (
                   <figure key={f.path} className="flex flex-col gap-1">
                     <button type="button" data-shot={f.path} onClick={() => openLayer({ shot: f.path })} className="cursor-zoom-in">
-                      <video preload="metadata" muted src={qaFile(run.id, f.path)} className="pointer-events-none w-full rounded-[4px] border border-line bg-black" />
+                      <video preload="metadata" muted src={`${qaFile(run.id, f.path)}#t=1`} className="pointer-events-none w-full rounded-[4px] border border-line bg-black" />
                     </button>
                     <figcaption className="num truncate text-[12px] text-dim" title={f.path}>
-                      {label(f.path)} · {kb(f.size)}{f.where === "s3" && " · S3"}
+                      {label(f.path)}{tabOf(f)} · {kb(f.size)}{f.where === "s3" && " · S3"}
                     </figcaption>
                   </figure>
                 ))}

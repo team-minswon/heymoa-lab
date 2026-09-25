@@ -394,13 +394,16 @@ test("F3 채팅 이어받기 — 긴 답 도중 탭을 닫았다 다시 연다",
       note("chat-short", { phase: "reopen", turnId, activeTurnId: null, lastTurnStatus: got?.lastTurnStatus });
       return;
     }
+    const streamingAtReopen = await p.locator('[data-testid="assistant-message"][data-streaming="true"]').last()
+      .waitFor({ timeout: 3_000 }).then(() => true, () => false);
+    if (streamingAtReopen) await snap(p, "이어받는중");
     expect(await waited("chat", (ms) => idle(p).waitFor({ timeout: ms })), "다시 연 뒤 답이 끝나지 않았습니다").toBe(true);
     const final = (await reply(p).innerText()).trim();
     await p.reload();
     await agentTab(p);
     await expect(reply(p)).toBeVisible({ timeout: WAIT.state });
     const stored = (await reply(p).innerText()).trim();
-    const r = { turnId, postsAfterReopen: posts, activeTurnId: got?.activeTurnId ?? null, cursor: got?.cursor ?? null, afters, prefix, final, stored, lastTurnStatus: got?.lastTurnStatus ?? null };
+    const r = { turnId, postsAfterReopen: posts, activeTurnId: got?.activeTurnId ?? null, cursor: got?.cursor ?? null, afters, prefix, final, stored, lastTurnStatus: got?.lastTurnStatus ?? null, streamingAtReopen };
     const problems = resumeProblems(r);
     note("chat-resume", { ...r, final: final.slice(0, 300), stored: stored.slice(0, 300), finalChars: final.length, problems });
     await snap(p, "이어받기");

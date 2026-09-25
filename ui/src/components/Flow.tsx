@@ -81,7 +81,7 @@ export function deployDiff(cur: Deployment, prev: Deployment): string[] {
  *  배포가 바뀌는 자리에 틈을 둡니다. `deployment` 를 주면 통과 수는 그 배포 것만 세고, 다른 배포 칸은 흐립니다. */
 export function History({ items, current, deployment, onOpen, className, bare }: {
   items: QaHistory[]; current?: string; deployment?: string | null; onOpen?: (id: string) => void; className?: string;
-  /** 막대만(카드는 통과·실패·인프라 수를 따로 적습니다) */ bare?: boolean;
+  /** 막대만(카드는 마지막 결과를 따로 적습니다) */ bare?: boolean;
 }) {
   if (!items.length) return null;
   const seq = [...items].reverse();
@@ -250,7 +250,7 @@ export function FlowDiagram({ entry, compact }: { entry: ComboEntry; compact?: b
 }
 
 /**
- * 조합 고르기. 라디오라 화살표 키로 옮겨 다닙니다. 카드에는 지금 기간의 통과·실패·인프라 수(인프라 = 확정 인프라).
+ * 조합 고르기. 라디오라 화살표 키로 옮겨 다닙니다. 카드에는 지금 기간의 마지막 결과(확정 인프라는 빼고, 있으면 그 수만).
  * 「흐름」은 그 조합의 흐름도를 `?flow=` 로 펴고 접습니다. 마우스를 올리면 미리 봅니다(`onPreview`).
  */
 export function ComboCards({ combos, value, onChange, deployment, flow, onFlow, onPreview }: {
@@ -278,7 +278,8 @@ export function ComboCards({ combos, value, onChange, deployment, flow, onFlow, 
             </span>
             <span className="text-[11.5px] text-dim">{c.desc}</span>
             <span className="num text-[11.5px] text-dim">
-              <span className="whitespace-nowrap">통과 {c.counts.pass}</span> · <span className={cn("whitespace-nowrap", c.counts.fail && "text-bad")}>실패 {c.counts.fail}</span> · <span className="whitespace-nowrap">인프라 {c.counts.infra}</span>
+              {c.history[0] ? <>마지막 <span className={c.history[0].state === "pass" ? "text-ok" : "text-bad"}>{c.history[0].state === "pass" ? "통과" : "실패"}</span></> : "아직 없음"}
+              {c.counts.infra > 0 && <span className="whitespace-nowrap"> · 인프라 {c.counts.infra}</span>}
             </span>
             <History items={c.history} deployment={deployment} bare />
             {c.needsSet && <span className="num text-[11.5px] text-warn">세트 {c.needsSet}</span>}

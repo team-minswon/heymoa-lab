@@ -1,5 +1,6 @@
 import * as React from "react";
 import { QueryErrorResetBoundary } from "@tanstack/react-query";
+import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/api/fetcher";
 
@@ -39,41 +40,7 @@ export function Screen({ children, resetKey, fallback }: Props & { fallback: Rea
   );
 }
 
-const Bar = ({ className }: { className: string }) => <div className={`animate-pulse rounded-[4px] bg-secondary ${className}`} />;
-const Rows = ({ n, h = "h-9" }: { n: number; h?: string }) => (
-  <div className="flex flex-col divide-y divide-line-soft border-y border-line">
-    {Array.from({ length: n }, (_, i) => <div key={i} className={`flex items-center gap-4 px-3 ${h}`}><Bar className="h-3 w-20" /><Bar className="h-3 w-32" /><Bar className="h-3 flex-1" /></div>)}
-  </div>
-);
-
-/** 글자 없이 화면 모양만. 화면마다 자리가 달라 따로 둡니다. */
-export function Skeleton({ kind }: { kind: string }) {
-  if (kind === "qa") return (
-    <div aria-busy className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)]">
-      <div className="flex h-12 items-center border-b border-line px-4 md:px-5"><Bar className="h-4 w-10" /></div>
-      <div className="grid lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-        <div className="flex flex-col gap-6 px-4 py-4 md:px-5 lg:border-r lg:border-line">
-          <div className="flex items-end gap-4"><Bar className="h-8 w-28" /><Bar className="h-8 flex-1" /><Bar className="h-8 w-16" /></div>
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-1.5">{[0, 1, 2].map((i) => <Bar key={i} className="h-[72px]" />)}</div>
-          <Rows n={8} h="h-12" />
-        </div>
-        <div className="hidden flex-col gap-3 px-5 py-3 lg:flex">{Array.from({ length: 10 }, (_, i) => <Bar key={i} className="h-4" />)}</div>
-      </div>
-    </div>
-  );
-  if (kind === "qa-run") return (
-    <div aria-busy className="flex flex-col">
-      <div className="flex h-12 items-center gap-3 border-b border-line px-4 md:px-5"><Bar className="h-6 w-6" /><Bar className="h-5 w-32" /><Bar className="h-4 w-40" /></div>
-      <div className="flex h-10 items-center gap-6 border-b border-line px-4 md:px-5"><Bar className="h-3 w-28" /><Bar className="h-3 w-28" /><Bar className="h-3 w-40" /></div>
-      <div className="flex h-11 items-center gap-2 border-b border-line px-4 md:px-5">{[0, 1, 2, 3, 4, 5].map((i) => <Bar key={i} className="h-6 w-14" />)}</div>
-      <div className="flex flex-col gap-4 px-4 py-4 md:px-5"><Bar className="h-16" /><Rows n={10} /></div>
-    </div>
-  );
-  if (kind === "ident") return (
-    <div aria-busy className="flex flex-col">
-      <div className="flex h-12 items-center gap-3 border-b border-line px-4 md:px-5"><Bar className="h-6 w-6" /><Bar className="h-5 w-40" /></div>
-      <div className="flex flex-col gap-6 px-4 py-4 md:px-5"><Bar className="h-28" /><Rows n={6} h="h-12" /></div>
-    </div>
-  );
-  return <div aria-busy className="p-6"><div className="h-full min-h-40 animate-pulse rounded-panel border border-line bg-panel" /></div>;
+/** 불러오는 동안은 어느 화면이든 스피너 하나. */
+export function Loading() {
+  return <div aria-busy className="flex min-h-40 flex-1 items-center justify-center p-6 text-faint"><Loader2 className="size-5 animate-spin" /></div>;
 }

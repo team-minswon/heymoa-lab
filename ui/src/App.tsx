@@ -14,7 +14,7 @@ import {
 } from "@/api/gen";
 import { failText } from "@/api/fetcher";
 import type { ComboEntry } from "@/lib/api";
-import { Screen, Skeleton } from "@/components/Boundary";
+import { Screen, Loading } from "@/components/Boundary";
 import { FlowDiagram, Shas, fmtDur } from "@/components/Flow";
 import { Id, When } from "@/components/Id";
 import { type State } from "@/lib/lab";
@@ -282,15 +282,15 @@ export default function App() {
             <div className="num text-[15px] font-semibold text-bad">관제 응답 없음</div>
           </div>
         ) : loading ? (
-          <Skeleton kind={view?.kind ?? ""} />
+          <Loading />
         ) : view?.kind === "qa" ? (
-          <Screen resetKey="qa" fallback={<Skeleton kind="qa" />}>
+          <Screen resetKey="qa" fallback={<Loading />}>
             <QaView envs={state.slots} qa={qa} onRun={runQa} onCancel={cancelQa} onOpen={(id) => setView({ kind: "qa-run", id })}
               cause={view.cause} flow={view.flow}
               onCause={(cause) => setView({ ...view, cause })} onFlow={(flow) => setView({ ...view, flow })} />
           </Screen>
         ) : view?.kind === "qa-run" ? (
-          <Screen resetKey={`run:${view.id}`} fallback={<Skeleton kind="qa-run" />}>
+          <Screen resetKey={`run:${view.id}`} fallback={<Loading />}>
             <QaRunView key={view.id} id={view.id} tab={view.tab} onBack={goBack}
               at={view.at} shot={view.shot} sync={view.sync} t={view.t}
               onQuery={(q, push) => setView({ ...view, ...q }, !push)}
@@ -304,7 +304,7 @@ export default function App() {
               }} />
           </Screen>
         ) : view?.kind === "ident" ? (
-          <Screen resetKey={`ident:${view.id}`} fallback={<Skeleton kind="ident" />}>
+          <Screen resetKey={`ident:${view.id}`} fallback={<Loading />}>
             <IdentView key={view.id} id={view.id} onBack={goBack}
               onOpen={(id) => setView({ kind: "qa-run", id })} onIdent={openIdent} />
           </Screen>
@@ -312,7 +312,7 @@ export default function App() {
           <div className="thin-scroll min-h-0 overflow-y-auto"><Activity rows={audit} err={state.auditErr ?? undefined} /></div>
         ) : view?.kind === "new" ? (
           <div className="thin-scroll min-h-0 overflow-y-auto">
-            <Screen resetKey="new" fallback={<Skeleton kind="new" />}>
+            <Screen resetKey="new" fallback={<Loading />}>
             <NewEnvView slots={freeSlots} host={host} job={job} domain={state.domain}
               onUp={(slot, p) => {
                 setView({ kind: "env", slot });

@@ -100,6 +100,9 @@ export async function mail(to: string, since: number): Promise<Mail[]> {
 
 // 4xx·5xx·콘솔 오류·WS 수명을 events.jsonl 로. 로그 조합 때 시각으로 컨테이너 로그와 맞춥니다.
 export function watch(page: Page, who: string) {
+  // 영상은 페이지를 만들 때 시작합니다. 둘째 탭도 제 파일 이름으로 남겨 관제가 탭마다 벽시계와 「어느 단계에서 연 탭」을 붙입니다.
+  const at = new Date().toISOString();
+  page.video()?.path().then((f) => note("video-start", { who, file: f.split("/").pop(), at }), () => {});
   page.on("response", (r) => {
     if (r.status() >= 400 && /\/v1\/|\/ws\//.test(r.url())) note("http", { who, status: r.status(), method: r.request().method(), url: r.url() });
   });
@@ -123,8 +126,6 @@ const member = (who: "A" | "B", state?: string) =>
       recordVideo: { dir: `${info.outputDir}/video-${who}`, size: { width: 1440, height: 900 } },
     });
     const page = await ctx.newPage(); watch(page, who);
-    // 영상은 페이지를 만들 때 시작합니다. 관제의 「동시 보기」가 A·B 영상을 이 벽시계로 맞춥니다.
-    note("video-start", { who });
     await use(page);
     if (info.status !== info.expectedStatus) await snap(page, `실패-${who}`, ID_RE.exec(info.title)?.[1] ?? "X");
     await ctx.close();
