@@ -1,12 +1,25 @@
 #!/usr/bin/env python3
-"""report.py 의 관찰 규칙. usage: python3 qa/test_report.py  (조용하면 통과)
-db.txt 는 20260923T233858Z 에서 줄인 것 — 같은 할 일 두 쌍, 담당이 화자 라벨인 할 일 여섯."""
+"""report.py — 관찰 규칙 · 분류(RULES) · digest 바이트 상한 · why 의 ref 별 출력. usage: python3 qa/test_report.py  (조용하면 통과)
+분류는 qa/fixtures 의 실행 조각(명세 3절 기대 분류 표)과 합성 실행으로 봅니다. DB 는 임시 사본(LAB_DB), S3 는 끕니다."""
+from __future__ import annotations
+
 import json
+import os
+import re
+import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+FIX = HERE / "fixtures"
+report = HERE / "report.py"
+
+# ── 관찰 ─────────────────────────────────────────────────────────────────────
+# db.txt 는 20260923T233858Z 에서 줄인 것 — 같은 할 일 두 쌍, 담당이 화자 라벨인 할 일 여섯(관찰하지 않음: 라벨은 읽을 때 이름이 됩니다).
 DB = """######## 0RQ4F26CTE8P9
 == 화자
  speaker_label | participant_id | edited_by_user_id
@@ -41,13 +54,13 @@ CLEAN = """######## N1
  OPEN        | 이서연         | 2026-09-30 | 출시 공지 초안 작성
 (2 rows)
 """
-report = Path(__file__).with_name("report.py")
+QUIET = {**os.environ, "LAB_DB": "/nonexistent/lab.db", "LAB_QA_S3": ""}
 
 
 def observe(db: str):
     with tempfile.TemporaryDirectory() as d:
         (Path(d) / "db.txt").write_text(db)
-        subprocess.run([sys.executable, report, d, "N"], check=True, capture_output=True)
+        subprocess.run([sys.executable, report, d, "N"], check=True, capture_output=True, env=QUIET)
         o = Path(d) / "observations.json"
         md = (Path(d) / "report.md").read_text()
         return (json.loads(o.read_text()) if o.exists() else None), md
@@ -56,8 +69,8 @@ def observe(db: str):
 items, md = observe(DB)
 kinds = [i["kind"] for i in items]
 assert kinds.count("dup-task") == 2, items
-assert kinds.count("speaker-assignee") == 1, items
-assert "6/7" in next(i["text"] for i in items if i["kind"] == "speaker-assignee"), items
+assert "speaker-assignee" not in kinds, items          # 오탐이라 지웠습니다(명세 7절)
+assert all(i["id"] == f"obs:{i['kind']}" and i["streak"] >= 1 for i in items), items
 assert md.index("## 관찰") < md.index("## DB 판정"), "관찰은 보고서 맨 위"
 
 items, md = observe(CLEAN)
@@ -72,7 +85,7 @@ with tempfile.TemporaryDirectory() as d:
         "2026-09-24T15:00:00.200000000Z WARN c\n"
         "Error response from daemon: No such container N\n")
     (Path(d) / "events.jsonl").write_text('{"at":"2026-09-24T15:00:00.100Z","kind":"note","url":"x"}\n')
-    subprocess.run([sys.executable, report, d, "N"], check=True, capture_output=True)
+    subprocess.run([sys.executable, report, d, "N"], check=True, capture_output=True, env=QUIET)
     md = (Path(d) / "report.md").read_text()
     tl = md[md.index("## 타임라인"):]
     assert "\n09-24 23:59:59.900 server" in tl, tl
@@ -80,3 +93,178 @@ with tempfile.TemporaryDirectory() as d:
     assert "\n00:00:00.120 server" in tl, tl   # docker 는 소수부 끝 0 을 자릅니다
     assert "\n00:00:00.200 server" in tl, tl
     assert tl.index("23:59:59.900") < tl.index("00:00:00.100") < tl.index("00:00:00.120") < tl.index("00:00:00.200") < tl.index("Error server"), tl
+
+# ── 분류 · digest · why ──────────────────────────────────────────────────────
+TMP = Path(tempfile.mkdtemp(prefix="test-report-"))
+RUNS = TMP / "runs"
+ENV = {**os.environ, "LAB_DB": str(TMP / "lab.db"), "LAB_QA_RUNS": str(RUNS), "LAB_QA_S3": ""}
+subprocess.run(["node", "--no-warnings", ROOT / "platform" / "labdb.mjs", "runs", "0"], env=ENV, check=True, capture_output=True)
+con = sqlite3.connect(ENV["LAB_DB"])
+COLS = {t: [r[1] for r in con.execute(f"PRAGMA table_info({t})")] for t in ("qa_runs", "qa_steps", "qa_checks", "deployments")}
+
+
+def put(table: str, row: dict):
+    row = {k: (json.dumps(v) if isinstance(v, (dict, list)) else v) for k, v in row.items() if k in COLS[table]}
+    con.execute(f"INSERT OR REPLACE INTO {table} ({','.join(row)}) VALUES ({','.join('?' * len(row))})", list(row.values()))
+
+
+def load(run: str, src: Path):
+    q = json.loads((src / "qa_runs.json").read_text())
+    put("deployments", {"action": "up", "started_at": q["run"]["started_at"], **q["deployment"]})
+    put("qa_runs", q["run"])
+    for s in q["steps"]:
+        put("qa_steps", s)
+    for c in q["checks"]:
+        put("qa_checks", c)
+    shutil.copytree(src, RUNS / run)
+
+
+FIXTURES = sorted(p.name for p in FIX.iterdir() if re.match(r"^\d{8}T\d{6}Z$", p.name))
+for r in FIXTURES:
+    load(r, FIX / r)
+
+
+# 합성 실행 — 조합 synth 라 픽스처 이력과 섞이지 않습니다.
+def synth(run: str, tests: list, checks: list = (), transcript: list | None = None, combo: str = "synth"):
+    d = RUNS / run
+    d.mkdir(parents=True)
+    start = f"{run[:4]}-{run[4:6]}-{run[6:8]}T{run[9:11]}:{run[11:13]}:{run[13:15]}.000Z"
+    specs = []
+    for title, status, steps, err, ann in tests:
+        specs.append({"title": title, "file": "flow.spec.ts", "tests": [{"annotations": ann, "results": [{
+            "status": status, "startTime": start, "duration": 1000, "attachments": [],
+            "errors": [{"message": err}] if err else [],
+            "steps": [{"title": t, "duration": 100, "category": "test.step", **({"error": {"message": e}} if e else {})} for t, e in steps]}]}]})
+    (d / "result.json").write_text(json.dumps({"suites": [{"title": "flow.spec.ts", "specs": specs}], "stats": {}}))
+    (d / "exit").write_text("1\n")
+    dep = {"id": f"dep_{run}", "slot": 9, "action": "up", "status": "ok", "started_at": start}
+    (d / "deploy.json").write_text(json.dumps({"run": run, "slot": "env-009", "deployment": dep}))
+    if transcript is not None:
+        (d / "transcript.json").write_text(json.dumps(transcript))
+    put("deployments", dep)
+    put("qa_runs", {"id": run, "slot": 9, "deployment_id": dep["id"], "combo": combo, "specs": "[]", "status": "fail", "exit_code": 1, "started_at": start})
+    for name, verdict in checks:
+        put("qa_checks", {"run_id": run, "name": name, "verdict": verdict, "summary": "{}"})
+
+
+EXPECT = "Error: x\n\nexpect(received).toBe(expected)\n\nExpected: true\nReceived: false"
+F1, F2 = "F1 대표 동선 1 — 프로젝트·노트·참여자·녹음", "F2 대표 동선 2 — 분석 이후"
+synth("20260101T000001Z", [(F1, "failed", [("F1.1 프로젝트 생성", "Error: [업체] 화자가 둘로 갈리지 않았습니다\n\n" + EXPECT[9:])], None, [])])
+synth("20260101T000002Z", [(F1, "failed", [("F1.1 프로젝트 생성", "Error: [입력] 보낸 본문에 질문이 없습니다\n\n" + EXPECT[9:])], None, [])])
+synth("20260101T000003Z", [(F1, "failed", [("F1.1 프로젝트 생성", "TypeError: Cannot read properties of undefined (reading 'url')")], None, [])])
+synth("20260101T000004Z", [(F1, "failed", [("F1.1 프로젝트 생성", EXPECT)], None, [])], checks=[("db-tasks:F1", "fail")])
+LINES = [{"voice": "Yuna", "text": f"줄 {i}", "ratio": 0.2 if i == 6 else 1.0, "heard": i != 6, "label": "A", "match": ""} for i in range(1, 14)]
+synth("20260101T000005Z", [(F1, "passed", [("F1.1 프로젝트 생성", None)], None, [])], checks=[("transcript", "fail")],
+      transcript=[{"note": "N", "heard": 12, "total": 13, "mean": 0.9, "labeled": 12, "misassigned": 0, "voice_label": {}, "verdict": "fail", "reasons": ["들은 줄 12/13"], "lines": LINES}])
+synth("20260101T000006Z", [(F1, "failed", [("F1.1 프로젝트 생성", EXPECT)], None, []),
+                           (F2, "skipped", [], None, [{"type": "skip", "description": "F1 을 따름 — F1 이 노트를 못 만듦"}])])
+# 043522Z 에서 web 을 지정한 사본 — 지정한 SHA 는 stale 이 아닙니다(「옛 버전(지정)」 딱지만).
+q = json.loads((FIX / "20260924T043522Z" / "qa_runs.json").read_text())
+q["run"]["id"], q["deployment"]["id"] = "20260924T043523Z", "dep_REQWEB"
+q["run"]["deployment_id"], q["deployment"]["req_web"] = "dep_REQWEB", q["deployment"]["act_web"]
+q["steps"] = [{**s, "run_id": "20260924T043523Z"} for s in q["steps"]]
+q["checks"] = []
+tmpfix = TMP / "fx"
+shutil.copytree(FIX / "20260924T043522Z", tmpfix)
+(tmpfix / "qa_runs.json").write_text(json.dumps(q))
+dj = json.loads((tmpfix / "deploy.json").read_text())
+dj["deployment"]["req_web"] = dj["deployment"]["act_web"]
+(tmpfix / "deploy.json").write_text(json.dumps(dj))
+load("20260924T043523Z", tmpfix)
+con.commit()
+
+out = subprocess.run([sys.executable, report, "reclassify", "all"], env=ENV, capture_output=True, text=True)
+assert out.returncode == 0, out.stdout + out.stderr
+
+
+def why(ref: str, *extra: str, code: int = 0) -> str:
+    p = subprocess.run([sys.executable, report, "why", ref, *extra], env=ENV, capture_output=True)
+    assert p.returncode == code, (ref, p.returncode, p.stdout.decode(), p.stderr.decode())
+    return p.stdout.decode()
+
+
+def head(ref: str) -> str:
+    return why(ref).splitlines()[0]
+
+
+def size(ref: str, cap: int) -> str:
+    t = why(ref)
+    assert len(t.encode()) <= cap, (ref, len(t.encode()), t)   # wc -c 와 같은 값
+    return t
+
+
+DIG = lambda r: json.loads(sqlite3.connect(ENV["LAB_DB"]).execute("SELECT digest FROM qa_runs WHERE id = ?", (r,)).fetchone()[0])
+CAUSE = lambda r: sqlite3.connect(ENV["LAB_DB"]).execute("SELECT cause FROM qa_runs WHERE id = ?", (r,)).fetchone()[0]
+
+# 3절 기대 분류 표
+assert "infra/cut 확정" in head("20260923T124813Z"), head("20260923T124813Z")
+assert CAUSE("20260923T124813Z") == "infra/cut" and DIG("20260923T124813Z")["infra"] is True
+
+t = size("20260925T025221Z#F1.1", 2048)
+assert "infra/token 추정" in t.splitlines()[0], t
+assert re.search(r"events\.jsonl:1 .*401.*/v1/users/me", t) and re.search(r"error:4 .*session=expired", t), t
+assert "test/dependency" in head("20260925T025221Z#F2"), why("20260925T025221Z#F2")
+assert CAUSE("20260925T025221Z") == "infra/token" and DIG("20260925T025221Z")["infra"] is False   # 추정은 카드 실패에 남습니다
+
+t = size("20260924T043522Z#F1.8", 2048)
+assert "infra/stale 추정" in t.splitlines()[0] and "(같은 묶음 F2.7)" in t.splitlines()[0], t
+assert "pf:behind" in t and "e05ff05" in t and "8098ddd" in t, t
+assert "infra/stale 추정" in head("20260924T043522Z#F2.7")
+assert len(DIG("20260924T043522Z")["groups"]) == 1, DIG("20260924T043522Z")["groups"]
+assert DIG("20260924T043522Z")["groups"][0]["key"] == "pf:behind web@e05ff05", DIG("20260924T043522Z")["groups"]
+assert "infra/stale" not in why("20260924T043523Z#F1.8") and "product/assert" in head("20260924T043523Z#F1.8"), why("20260924T043523Z#F1.8")
+
+t = size("20260923T130548Z#F2.8", 2048)
+assert "product/assert 추정" in t.splitlines()[0], t
+assert "test/wait 추정" in why("20260923T131958Z#chk:transcript"), why("20260923T131958Z#chk:transcript")
+assert CAUSE("20260923T131958Z") == "test/wait"
+
+for r, ev in (("20260925T083534Z", "pf:token B 401"), ("20260925T082749Z", "pf:deploy dep_01M3BFN61RYMCQ7T2G5BTY70EF")):
+    t = size(r, 2560)
+    assert "infra/preflight 확정" in t.splitlines()[0] and ev in t, t
+    assert DIG(r)["infra"] is True
+
+assert "vendor/quality 확정" in head("20260101T000001Z#F1.1")
+assert "test/input 추정" in head("20260101T000002Z#F1.1")
+assert "unknown" in head("20260101T000003Z#F1.1") and "report.md" in why("20260101T000003Z#F1.1")
+assert "test/dependency 확정" in why("20260101T000004Z#chk:db-tasks:F1"), why("20260101T000004Z#chk:db-tasks:F1")
+assert "vendor/quality 추정" in why("20260101T000005Z#chk:transcript"), why("20260101T000005Z#chk:transcript")
+t = why("20260101T000006Z#F2")
+assert "건너뜀" in t and "20260101T000006Z#F1.1" in t, t
+assert [g["rule"] for g in DIG("20260101T000006Z")["groups"] if not g.get("skip")] == ["product/assert"], DIG("20260101T000006Z")["groups"]
+
+# 실행 요약 상한 · 원인이 하나면 명령 한 번
+for r in FIXTURES + ["20260101T000001Z", "20260101T000006Z"]:
+    size(r, 2560)
+t = size("20260924T043522Z", 2560)
+assert "infra/stale" in t.splitlines()[0] and "# 20260924T043522Z#F1.8" in t and "다음" in t, t
+assert "Page snapshot" not in t and "Instructions" not in t
+assert why("20260923T233858Z").startswith("# 20260923T233858Z smoke 통과"), why("20260923T233858Z")
+
+# ref 종류마다(1절 표)
+assert re.match(r"F1 통과 · \d+초", head("20260923T233858Z#F1")), head("20260923T233858Z#F1")
+assert re.match(r"F1\.8 통과 · \d+초", head("20260923T233858Z#F1.8")), head("20260923T233858Z#F1.8")
+assert "obs:dup-task" in why("20260923T233858Z#obs:dup-task") and "연속" in why("20260923T233858Z#obs:dup-task")
+assert "B 401" in why("20260925T083534Z#pf:token") and "막음" in why("20260925T083534Z#pf:token")
+t = why("20260924T043522Z#F9.9", code=2)
+assert "F1.8" in t and "F2.7" in t, t
+
+# 꼬리말의 키마다 여는 명령이 성공합니다(dep·data·lab·base 는 살아 있는 관제 DB 로 — 읽기만)
+foot = dict(kv.split("=", 1) for kv in why("20260924T043522Z#F1.8").splitlines()[-1].split())
+assert set(foot) >= {"run", "env", "dep", "data", "combo", "step", "rule", "base", "lab", "open"}, foot
+live = {k: v for k, v in os.environ.items() if k not in ("LAB_DB", "LAB_QA_RUNS", "LAB_QA_S3")}
+opens = [["./lab", "db", "show", foot["dep"]], ["./lab", "db", "show", foot["data"]], ["./lab", "db", "show", foot["run"]],
+         ["grep", "-n", foot["rule"], "qa/report.py"], ["git", "cat-file", "-e", foot["lab"] + "^{commit}"], ["./lab", "show", foot["env"][-1]]]
+for c in opens:
+    p = subprocess.run(c, cwd=ROOT, env=live, capture_output=True)
+    assert p.returncode == 0, (c, p.stdout[-300:], p.stderr[-300:])
+assert why(f"{foot['run']}#{foot['step']}").startswith(f"# {foot['run']}#{foot['step']}")
+assert why(foot["base"]).startswith(f"# {foot['base']} smoke 통과")
+assert foot["open"] == f"https://lab.realillust.com/qa/run/{foot['run']}?at={foot['step']}", foot
+# 관제는 Cloudflare Access 뒤라 신원 헤더가 있어야 답합니다 — 앞단이 붙이는 것과 같은 헤더로 박스 안에서 엽니다.
+for path in (f"/qa/run/{foot['run']}?at={foot['step']}", f"/api/qa/run/{foot['run']}", f"/qa?flow={foot['combo']}"):
+    code = subprocess.run(["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "-H", "cf-access-authenticated-user-email: test-report@lab.invalid",
+                           f"http://127.0.0.1:7070{path}"], capture_output=True, text=True).stdout
+    assert code == "200", (path, code)
+
+shutil.rmtree(TMP)
