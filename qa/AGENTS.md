@@ -88,7 +88,7 @@ ref 는 테스트 `F1` · 단계 `F1.8` · 판정 `chk:transcript` · 관찰 `ob
 | `db-tasks:F1` | 〃 — F2.6 이 events 의 `tasks` 줄에 남긴 그 할 일 id | 이 프로젝트 할 일 ≥ 1, 그 할 일에 `(QA 수정)`. 가짜 llm 이면 `skip 가짜 llm`, F2.6 기록이 없으면 `skip` |
 | `db-s1-end:S1` | 〃 | A 세션 `end_reason=MEETING_ENDED`, 노트 `recording_seal=TRUNCATED` |
 | `db-s4-turns:S4` | 〃 | 세션 소유가 A→B 로 교대, 시간이 겹치지 않음, `note_offset_ms` 가 늘어남 |
-| 초대 메일 `mail:I1` | `run.sh` — I1.3 이 메일을 봤을 때 | server 로그의 「초대 이메일 발송 완료」 수 ≤ ministack 이 이 실행 동안 받은 수. 많으면 어딘가 딴 데로 나간 것 |
+| 초대 메일 `mail:I1` | `run.sh` — 발송이 켜진 실행에서 I1.2 가 초대를 만들었을 때(메일을 못 받아 I1.3 이 시간 초과여도 냅니다) | server 로그의 「초대 이메일 발송 완료」 수 ≤ ministack 이 이 실행 동안 받은 수. 많으면 어딘가 딴 데로 나간 것 |
 | `check-sh:<T>` | `run.sh` — check.sh 가 비0 으로 끝났거나 `CHECK` 줄을 하나도 못 냈을 때(psql 오류·`report.py checks` 예외·컨테이너 이름) | 이 줄이 있으면 늘 fail. DB 판정이 조용히 빠진 채 초록이 되지 않게 합니다. 분류는 `unknown` |
 
 모두 `report.md` 와 `./lab db show <RUN ID>` 의 `checks` 에 한 줄씩 들어갑니다. `CHECK … fail` 이 하나라도 있으면 실행 실패입니다(`run.sh`).

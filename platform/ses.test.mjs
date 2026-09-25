@@ -20,3 +20,12 @@ test("셋 다 막는다", () => {
   assert.equal(sesViolations({ ...on, JAVA_OPTS: "-Daws.ignoreConfiguredEndpointUrls=true" }, noAws).bad.length, 1);
   assert.equal(sesViolations({ JAVA_OPTS: "-Dinvitation.email.enabled=true" }, noAws).bad.length, 1);
 });
+test("JVM 속성으로 SES 엔드포인트를 덮으면 막는다(속성이 환경변수를 이깁니다)", () => {
+  assert.equal(sesViolations({ ...on, JAVA_OPTS: "-XX:MaxRAMPercentage=45 -Daws.endpointUrlSesV2=https://email.ap-northeast-2.amazonaws.com" }, noAws).bad.length, 1);
+  assert.equal(sesViolations({ ...on, JAVA_TOOL_OPTIONS: "-Daws.endpointUrlSesv2=https://email.ap-northeast-2.amazonaws.com" }, noAws).bad.length, 1);
+  assert.deepEqual(sesViolations({ ...on, JAVA_OPTS: `-Daws.endpointUrlSesV2=${SES_ENDPOINT}` }, noAws).bad, []);
+});
+test("발송 켜짐은 JAVA_OPTS 류의 속성도 본다(run.sh QA_MAIL 이 이 값을 씁니다)", () => {
+  assert.equal(sesViolations({ ...on, INVITATION_EMAIL_ENABLED: "false", JAVA_OPTS: "-Dinvitation.email.enabled=true" }, noAws).enabled, true);
+  assert.equal(sesViolations({ ...on, INVITATION_EMAIL_ENABLED: "false", JDK_JAVA_OPTIONS: "-Dinvitation.email.enabled=true" }, noAws).enabled, true);
+});

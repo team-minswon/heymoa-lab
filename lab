@@ -359,18 +359,24 @@ labdb() {
   command -v node >/dev/null 2>&1 || return 2
   node --no-warnings "$HERE/platform/labdb.mjs" "$@"
 }
-DEP_ID=""
+DEP_ID=""; DEP_WHY=""
 # 🔴 **실패도 남깁니다.** die 로 나가도 EXIT 덫이 여기를 부릅니다 -- 2026-09-23 `up 1 … web=8951cce` 가
 #    ✗ 를 찍고 끝났는데 옛 web 이 그대로 돌았고, 그 위의 QA 는 옛 web 결과였습니다.
 #    이제 그 배포가 failed 로 남고, 도는 SHA 가 같이 적히고, QA 는 failed 배포 위에서 안 돕니다.
 dep_close() {   # $1 = exit → labdb 의 코드 (3 = 요청≠실제)
   [ -n "$DEP_ID" ] || return 0
   local id="$DEP_ID"; DEP_ID=""
-  labdb deploy-finish "$id" "$1"
+  labdb deploy-finish "$id" "$1" ${DEP_WHY:+"$DEP_WHY"}
 }
 dep_start() {   # $1 = slot, $2 = up|restart, 나머지 = svc=SHA
   DEP_ID="$(labdb deploy-start "$@")" || { DEP_ID=""; warn "관제 DB 에 배포를 못 남깁니다 (labdb)"; }
   [ -z "$DEP_ID" ] || say "${c_dim}배포 $DEP_ID${c_0}"
+}
+ses_precheck() {   # $1 = slot. compose 가 실제로 넘길 server 환경·마운트를 띄우기 **전에** 봅니다 (L-158)
+  # 띄운 뒤 deploy-finish 에서야 보면 그 사이(헬스 대기) 아웃박스가 PT10S 마다 돕니다.
+  local out rc=0
+  out="$(dc "$1" config --format json 2>/dev/null | labdb ses-precheck)" || rc=$?
+  [ "$rc" != 3 ] || { printf '%s\n' "$out" >&2; DEP_WHY="띄우기 전 SES 가드(L-158): $(printf '%s' "$out" | sed 's/^ *✗ //' | paste -sd ';')"; die "초대 메일 가드(L-158)를 어기는 설정이라 띄우지 않습니다 -- ./lab knobs $1"; }
 }
 dep_finish_or_die() {   # up·restart 의 마지막 줄
   local rc=0
@@ -631,6 +637,7 @@ cmd_up() {
   # 공백을 하나로 눌러 둡니다 — 값이 `.env` 한 줄로 갑니다.
   profs="$(printf '%s' "$profs" | tr -s ' ' | sed 's/^ //; s/ $//')"
   cmd_set "$slot" "LAB_PROFILES=$profs" >/dev/null
+  ses_precheck "$slot"
   # shellcheck disable=SC2086
   dc "$slot" up -d $build --remove-orphans
   if [ "$web" = 1 ]; then web_fresh "$slot"; fi
@@ -881,6 +888,7 @@ cmd_restart() {
   #    잡았습니다). 서비스를 안 대면 compose 에게 맡깁니다 -- **설정이 바뀐 것만**
   #    저절로 다시 만듭니다. 이름을 대면 그것만 강제로 다시 만듭니다.
   dep_start "$n" restart
+  ses_precheck "$n"
   if [ $# -eq 0 ]; then
     dc "$n" up -d
   else

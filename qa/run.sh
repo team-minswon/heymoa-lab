@@ -61,12 +61,13 @@ ID="$(date -u +%Y%m%dT%H%M%SZ)"; RUN="runs/$ID"
 # 테스트가 쓸 state. 서명을 망가뜨린 사본을 넘기면 토큰 실패를 돈 들이지 않고 재현합니다(pf:token 이 막음).
 QA_STATE_A="${QA_STATE_A:-state/$ENV-a.json}"; QA_STATE_B="${QA_STATE_B:-state/$ENV-b.json}"
 QA_FAKE="$(grep -m1 '^LAB_FAKE=' "../envs/$ENV/.env" | cut -d= -f2-)"
-# 초대 메일(I1.3)은 도는 server 가 실제로 받은 값으로 가릅니다 — .env 가 아니라.
-QA_MAIL="$(docker exec "heymoa-$ENV-server-1" printenv INVITATION_EMAIL_ENABLED 2>/dev/null)"
-export QA_STATE_A QA_STATE_B QA_FAKE QA_MAIL
+export QA_STATE_A QA_STATE_B QA_FAKE
 # 관제 DB 에 running 으로 들어갑니다 — 터미널에서 돌려도 관제에 「도는 중」으로 보입니다.
 # 지금 배포(dep_…)와 데이터 세대를 이 실행에 묶고 deploy.json 을 남깁니다. 실패 배포여도 행을 만들고, 막는 것은 아래 preflight 입니다.
 labdb() { command -v node >/dev/null 2>&1 || return 2; node --no-warnings ../platform/labdb.mjs "$@"; }
+# 초대 메일(I1.3)은 도는 server 가 실제로 받은 값으로 가릅니다 — .env 가 아니라. 켜짐 판정은 배포 가드와 한 곳(sesViolations:
+# INVITATION_EMAIL_ENABLED 만이 아니라 JAVA_OPTS 류의 -Dinvitation.email.enabled=true 도).
+QA_MAIL="$(labdb ses-guard "$N" 2>/dev/null)"; export QA_MAIL
 SPEC_ARGS=(); for a in "$@"; do case "$a" in *.ts) SPEC_ARGS+=("$a") ;; esac; done
 # 관제 대기열에서 띄운 것이면 QA_QUEUE_ID 가 있습니다 — 그 줄을 이 RUN ID 로 바꿔 씁니다.
 labdb qa-start "$ID" "$N" "$RUN" --combo "$COMBO" --pid $$ ${QA_QUEUE_ID:+--queue "$QA_QUEUE_ID"} ${SPEC_ARGS[@]+"${SPEC_ARGS[@]}"} >/dev/null; DBRC=$?
@@ -114,7 +115,8 @@ PY
     done <<< "$PAIRS"
     # DB 판정(CHECK) 이 하나라도 fail 이면 실행 실패입니다.
     # 초대 메일: server 가 「발송 완료」라 한 수가 ministack 이 받은 수보다 많으면 어딘가 딴 데로 나간 것입니다(L-158).
-    if grep -q '"kind":"mail"' "$RUN/events.jsonl" 2>/dev/null; then
+    # 메일 note 가 아니라 「발송 켜짐 + 초대를 만듦」으로 겁니다 — 딴 데로 샌 경우엔 ministack 이 0 이라 I1.3 이 note 전에 시간 초과로 끝납니다.
+    if [ "$QA_MAIL" = true ] && grep -q '"kind":"invite"' "$RUN/events.jsonl" 2>/dev/null; then
       sent="$(grep -c '초대 이메일 발송 완료' "$RUN/logs/server.log")"
       got="$(docker exec "heymoa-$ENV-ministack-1" python3 -c 'import json,sys,urllib.request as u; m=json.load(u.urlopen("http://localhost:4566/_ministack/ses/messages"))["messages"]; print(sum(1 for v in m.values() for x in v if x["Timestamp"] >= float(sys.argv[1])))' "$(date -d "$SINCE" +%s)" 2>/dev/null)"
       [ -n "$got" ] && [ "$sent" -le "$got" ] && v=pass || v=fail

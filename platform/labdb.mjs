@@ -254,11 +254,15 @@ export function probe(slot) {
 export const SES_ENDPOINT = "http://ministack:4566";
 /** 어긴 것마다 한 줄. `env` 는 컨테이너 환경(KEY→값), `awsMount` 는 /root/.aws 에 물린 호스트 경로. */
 export function sesViolations(env, awsMount) {
-  const opts = env.JAVA_OPTS ?? "";
+  // JVM 이 -D 를 읽는 자리는 셋입니다. server.env(자유 키)로 JAVA_TOOL_OPTIONS 도 들어올 수 있습니다.
+  const opts = ["JAVA_OPTS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS"].map((k) => env[k] ?? "").join(" ");
   const on = /^true$/i.test(env.INVITATION_EMAIL_ENABLED ?? "") || /invitation\.email\.enabled=true/i.test(opts);
   const bad = [];
   if (on && env.AWS_ENDPOINT_URL_SESV2 !== SES_ENDPOINT)
     bad.push(`발송이 켜졌는데 AWS_ENDPOINT_URL_SESV2 가 ${env.AWS_ENDPOINT_URL_SESV2 || "없음"} — 진짜 SES 로 나갑니다`);
+  // SDK 는 서비스별 시스템 속성을 같은 이름의 환경변수보다 먼저 봅니다.
+  for (const [, v] of opts.matchAll(/-Daws\.endpointUrlSes\w*=(\S+)/gi))
+    if (on && v !== SES_ENDPOINT) bad.push(`발송이 켜졌는데 JVM 속성 aws.endpointUrlSesV2=${v} 가 AWS_ENDPOINT_URL_SESV2 를 이깁니다 — 진짜 SES 로 나갑니다`);
   if (on && awsMount && !/\/\.no-aws\/?$/.test(awsMount))
     bad.push(`발송이 켜졌는데 /root/.aws 에 ${awsMount}(LAB_AWS_DIR) — 롤 대신 그 자격이 먼저 쓰입니다`);
   if (/^(true|1)$/i.test(env.AWS_IGNORE_CONFIGURED_ENDPOINT_URLS ?? "") || /aws\.ignoreConfiguredEndpointUrls/.test(opts))
@@ -336,6 +340,8 @@ function finishDeployment(db, id, exitCode, why) {
     return `${s} 요청 ${req[s].slice(0, 8)} ≠ 실제 ${act[s]?.slice(0, 12) ?? "없음"}${why}`;
   });
   const ses = sesGuard(d.slot).bad;
+  // 기록만 failed 로 두면 그 server 가 공개 주소에서 계속 돌며 아웃박스(PT10S)를 보냅니다 — 세웁니다.
+  if (ses.length) ses.push(run("docker", ["stop", `${proj(d.slot)}-server-1`]) != null ? "server 컨테이너를 멈췄습니다" : "server 컨테이너를 못 멈췄습니다 — 손으로 ./lab down");
   const errors = [exitCode !== 0 ? `lab 이 exit ${exitCode} 로 끝났습니다` : null, ...miss, ...ses].filter(Boolean);
   if (images.web?.stale && !miss.some((m) => m.startsWith("web")))
     why = [why, `web 소스 HEAD ${images.web.head?.slice(0, 8)} 가 컨테이너 기동 뒤에 바뀌었습니다 — 옛 빌드가 돕니다`].filter(Boolean).join("; ");
@@ -953,7 +959,9 @@ const HELP = `labdb — 관제 DB (${DB_PATH})
 
 쓰기 (lab · qa/run.sh 가 부릅니다)
   deploy-start <slot> <up|restart> [server=SHA|local] [ai=…] [web=…]   → dep_ID 를 찍습니다
-  deploy-finish <dep_ID> <exit>     도는 것을 읽어 기록. 요청≠실제·SES 가드(L-158)를 어기면 failed 로 남기고 exit 3
+  deploy-finish <dep_ID> <exit> [why] 도는 것을 읽어 기록. 요청≠실제·SES 가드(L-158)를 어기면 failed 로 남기고 exit 3
+  ses-precheck                      stdin 의 compose config(JSON) 로 SES 가드(L-158) — 어기면 exit 3 (lab 이 띄우기 전에)
+  ses-guard <slot>                  도는 server 의 초대 메일 발송 켜짐 true|false (run.sh QA_MAIL)
   slot-down <slot>                  지금 배포·데이터 세대를 끝냅니다
   data-reset <slot>                 데이터 세대를 새로 (lab reset)
   web-stale <slot>                  web 소스가 컨테이너보다 새것이면 exit 0, 아니면 1
@@ -1004,10 +1012,22 @@ function main(argv) {
       return 0;
     }
     case "deploy-finish": {
-      const d = finishDeployment(db, a[0], Number(a[1] ?? 0));
+      const d = finishDeployment(db, a[0], Number(a[1] ?? 0), a[2]);
       console.log(line(d) + (d.gen ? ` · 데이터 ${d.gen}` : ""));
       for (const e of d.errors) console.log(`  ✗ ${e}`);
       return d.mismatch ? 3 : 0;
+    }
+    case "ses-guard": {   // run.sh 의 QA_MAIL — 도는 server 의 발송 켜짐(배포 가드와 같은 판정)
+      console.log(sesGuard(slotArg(a[0])).enabled ? "true" : "false");
+      return 0;
+    }
+    case "ses-precheck": {   // lab 이 compose up 전에 — stdin 은 `docker compose config --format json`. 어기면 띄우지 않습니다.
+      const s = JSON.parse(readFileSync(0, "utf8")).services?.server;
+      if (!s) return 0;
+      const env = Object.fromEntries(Object.entries(s.environment ?? {}).map(([k, v]) => [k, v ?? ""]));
+      const { bad } = sesViolations(env, (s.volumes ?? []).find((v) => v.target === "/root/.aws")?.source ?? null);
+      for (const b of bad) console.log(`  ✗ ${b}`);
+      return bad.length ? 3 : 0;
     }
     case "slot-down": {
       const slot = slotArg(a[0]), s = slotRow(db, slot), t = now();
