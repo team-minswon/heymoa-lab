@@ -70,8 +70,11 @@ test("I1 초대 — A 가 새 워크스페이스에 B 를 초대하고 B 가 알
     expect(B_EMAIL.endsWith(".invalid"), "받는 주소는 .invalid").toBe(true);
     expect(m.Subject ?? "", "제목에 이번 워크스페이스").toContain(name);
     expect(host, "링크 origin = QA_BASE_URL").toBe(new URL(process.env.QA_BASE_URL!).origin);
-    const page = await fetch(link!);
-    expect(page.status, "링크가 열림").toBe(200);
+    // web 은 SPA 라 /invite 는 토큰이 무엇이든 200 입니다. 토큰이 살아 있는지는 A(다른 이메일)로 accept-by-token 을 불러 봅니다:
+    // 서버는 토큰(없음 404·만료·처리됨 409)을 먼저 보고 이메일을 뒤에 봐서, 살아 있는 B 의 토큰이면 403 EMAIL_MISMATCH 이고 아무것도 안 바뀝니다.
+    const probe = async (token: string) => { const r = await a.request.post("/v1/invitations/accept-by-token", { data: { token } }); return `${r.status()} ${(await r.json().catch(() => null))?.error?.code}`; };
+    expect(await probe("qa-bogus"), "가짜 토큰은 없는 초대(대조)").toBe("404 INVITATION_NOT_FOUND");
+    expect(await probe(new URL(link!).searchParams.get("token")!), "메일 속 토큰 = 살아 있는 B 의 초대").toBe("403 INVITATION_EMAIL_MISMATCH");
   });
 
   await step("I1.4 B 수락", async () => {
@@ -95,5 +98,16 @@ test("I1 초대 — A 가 새 워크스페이스에 B 를 초대하고 B 가 알
     // 멤버 행에만 역할 칸이 있습니다(대기 중인 초대 행은 칩). 새로고침 없이 다시 연 A 의 목록에 이서연이 멤버로.
     await expect(a.getByRole("combobox", { name: `이서연(${B_EMAIL}) 역할` }), "A 의 멤버 목록에 이서연").toBeVisible({ timeout: WAIT.state });
     await snap(a, "멤버");
+  });
+
+  // 초대 워크스페이스는 실행마다 쌓이고 안 지웁니다. 첫 화면(/ 의 「대시보드로 이동」·로그인 뒤 이동)은 web 의 pickWorkspaceId —
+  // 마지막으로 연 것(localStorage), 없으면 서버 목록의 첫 항목(합류 순)입니다. 기억을 지운 두 사람 모두 W001 이어야 합니다.
+  await step("I1.6 첫 화면", async () => {
+    for (const [who, p] of [["A", a], ["B", b]] as const) {
+      await p.evaluate(() => localStorage.removeItem("heymoa:last-workspace"));
+      await p.goto("/");
+      await expect(p.getByRole("link", { name: "대시보드로 이동" }).first(), `${who} 의 첫 화면 = W001`).toHaveAttribute("href", `/w/${WS}`, { timeout: WAIT.state });
+    }
+    await snap(b, "첫 화면");
   });
 });
