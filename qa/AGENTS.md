@@ -59,8 +59,10 @@ aws s3 sync s3://heymoa-lab-audio/qa/runs/<ID>/ ~/Desktop/heymoa/lab-evidence/qa
 
 ## 함정
 
+- 테스트·단계 제목 머리의 id(`F1`·`F1.8`)가 기준 비교·이력·`./lab db show F1.8` 의 열쇠입니다. **한 번 쓴 번호는 다시 쓰지 않습니다** — 단계를 빼면 번호를 비워 두고, 새 단계는 그 테스트의 다음 빈 번호를 받습니다. 없거나 겹치면 `/api/qa/catalog` 와 `platform/qa-ids.test.mjs` 가 빨갛습니다. 단계는 kit 의 `step()` 으로 씁니다(`test.step` 직접 쓰지 않음).
+
 - 동선 2 는 **같은 실행**의 `runs/<ID>/note.url` 만 씁니다. 동선 1 이 노트를 못 만들면 바로 실패합니다.
-  동선 2 만 다시: `QA_NOTE_URL=$(cat qa/runs/<ID>/note.url) qa/run.sh 1 smoke -g "동선 2"`.
+  동선 2 만 다시: `QA_NOTE_URL=$(cat qa/runs/<ID>/note.url) qa/run.sh 1 smoke -g " F2 "`. `-g` 는 「파일 이름 + 제목」에 걸려서 `^F2` 는 아무것도 안 고릅니다.
 - 같은 환경에서 `run.sh` 둘은 못 돕니다(`runs/.lock-env-00N`, flock). 다른 환경끼리는 됩니다.
 - web 이 200 이 아니면 5분 기다리다 멈춥니다 — `docker logs heymoa-env-00N-web-1`.
 - 워치독(하트비트 끊김)은 브라우저로 못 만듭니다. 소리는 영상에 안 담깁니다.

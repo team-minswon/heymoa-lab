@@ -38,7 +38,7 @@ aws s3 sync s3://heymoa-lab-audio/qa/runs/<RUN ID>/ ~/Desktop/heymoa/lab-evidenc
 | `pw/*/video-{A,B}/*.webm` | 계정별 화면 영상 (소리 없음 — 넣은 소리는 `audio/lines.txt` 가 원고) |
 | `pw/*/trace.zip` | `npx playwright show-trace` — 단계별 화면·네트워크·콘솔을 되감기 |
 | `html/` | Playwright 보고서 |
-| `steps/NN-*.png·aria.yml` | 단계마다 화면과 접근성 트리 |
+| `steps/<단계 id>-*.png·aria.yml` | 단계마다 화면과 접근성 트리(`F1.4-녹음중.png`). 실패 순간은 `steps/<테스트 id>-실패-<A\|B>.png` |
 | `db.txt` · `logs/` · `events.jsonl` | 판정 원자료 |
 | `*-post.json` · `*-get.json` | 종료 POST 응답 원문과 직후 GET — 「응답 = 갱신된 값」 |
 
@@ -47,7 +47,7 @@ aws s3 sync s3://heymoa-lab-audio/qa/runs/<RUN ID>/ ~/Desktop/heymoa/lab-evidenc
 **기본** `tests/flow.spec.ts` — 매번 돌립니다.
 1. 프로젝트·노트·참여자(추가→빼기→다시 추가)·녹음 시작·중지·재개·종료 (약 3분)
 2. 화자 분리 → 분석 → 요약 수정 → 검토 완료 → 할 일 수정·완료·다시 열기 → 채팅 질의·연속 질의·새 대화 (분석 대기 포함 5~10분)
-   2만 다시: `QA_NOTE_URL=$(cat qa/runs/<ID>/note.url) qa/run.sh 1 smoke -g "동선 2"` (이미 확정이면 검토를 건너뜁니다)
+   2만 다시: `QA_NOTE_URL=$(cat qa/runs/<ID>/note.url) qa/run.sh 1 smoke -g " F2 "` (이미 확정이면 검토를 건너뜁니다)
    동선 2 는 **같은 실행**의 `note.url` 만 씁니다 — 동선 1 이 노트를 못 만들었으면 바로 실패합니다.
 
 **특수** `tests/special.spec.ts` — 두 계정이 같은 회의를 만집니다.
