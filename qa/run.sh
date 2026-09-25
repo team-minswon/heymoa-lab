@@ -97,7 +97,7 @@ finish() {
   echo "$CODE" > "$RUN/exit"
   labdb qa-finish "$ID" "$CODE" "$RUN" >/dev/null   # 판정(qa_checks·checks.json)을 만듭니다 — 분류·보고서보다 먼저
   python3 report.py "$RUN" "$NOTE" >/dev/null && echo "📄 $RUN/report.md"
-  labdb qa-observe "$ID" "$RUN" >/dev/null   # 관찰(report.py 의 observations.json) — 목록 뱃지
+  labdb qa-observe "$ID" "$RUN" >/dev/null   # 관찰·분류(report.py 의 observations.json·digest.json) → 목록 뱃지·원인 칸·qa_runs.digest
   # 보관 규칙(결정사항 「QA 실행 보관」): 영상·trace·html 은 실패·끊김에만. 통과는 그 셋을 안 올리고 여기서 지웁니다 —
   # 영상만은 이 조합의 최신 통과라 올립니다(앞 통과의 로컬 영상은 아래 qa-prune 이 지웁니다).
   if [ "$CODE" = 0 ]; then
@@ -109,6 +109,8 @@ finish() {
   fi
   labdb qa-prune | tail -1   # 로컬은 최근 N건만 — 나머지는 S3 head-object 로 맞춰 본 뒤 지웁니다
   grep -E '^ +[0-9]+ (passed|failed|flaky|skipped|did not run|interrupted)' "$RUN/stdout.log" 2>/dev/null
+  head -c 2560 "$RUN/digest.md" 2>/dev/null   # 실행 요약(2.5KB 이하) — 에이전트가 run.sh 를 직접 돌려도 여기서 원인까지
+  echo "./lab qa why $ID"
   echo "RUN=$ID EXIT=$CODE"
   exit "$CODE"
 }
