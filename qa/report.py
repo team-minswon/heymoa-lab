@@ -63,7 +63,7 @@ OLD_DEP = "이번 실행에서 동선 1 이 노트를 만들지 못했습니다"
 UNDECIDED = ("긴 답 아님",)
 PF_NEXT = {"pf:web": "docker logs heymoa-{env}-web-1 --tail 50", "pf:seed": "cat qa/runs/{run}/seed.log",
            "pf:token": "qa/seed.sh {slot} && ./lab qa preflight {slot}", "pf:deploy": "./lab deploys {slot}",
-           "pf:keys": "./lab show {slot}", "pf:disk": "./lab db qa-prune --dry-run"}
+           "pf:keys": "./lab show {slot}", "pf:ses": "./lab safety {slot}", "pf:disk": "./lab db qa-prune --dry-run"}
 
 
 def b(s: str) -> int:

@@ -377,6 +377,20 @@ else
   fi
 fi
 
+# ⑫ 초대 메일이 ministack 밖으로 못 나간다 (L-158)
+# 판정은 labdb 의 sesGuard 한 곳 — 배포(deploy-finish)·사전 점검(pf:ses)과 같은 규칙으로 도는 컨테이너를 봅니다.
+if ! running server; then
+  bad "server 를 못 읽었습니다 (메일)" "안 떠 있거나 기동 중입니다. **점검을 안 한 것이지 안전한 것이 아닙니다.**"
+else
+  ses="$(node --no-warnings --input-type=module -e 'const m = await import(process.argv[1]); const g = m.sesGuard(Number(process.argv[2])); console.log(g.bad.length ? "BAD " + g.bad.join(" / ") : g.enabled ? "ON" : "OFF")' "$HERE/platform/labdb.mjs" "$SLOT" 2>/dev/null)"
+  case "$ses" in
+    OFF)   ok "초대 메일 발송 꺼짐 (로그만)" ;;
+    ON)    ok "초대 메일 → ministack 만 ($(envof server AWS_ENDPOINT_URL_SESV2))" ;;
+    BAD*)  bad "초대 메일이 밖으로 나갈 수 있습니다" "${ses#BAD }" ;;
+    *)     bad "메일 가드를 못 돌렸습니다" "node 나 labdb 를 못 불렀습니다. **점검을 안 한 것이지 안전한 것이 아닙니다.**" ;;
+  esac
+fi
+
 echo
 if [ "$fails" -eq 0 ]; then
   printf '%s안전장치 전부 닫혀 있습니다.%s\n' "$G" "$Z"

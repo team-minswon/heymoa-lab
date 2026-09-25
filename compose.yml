@@ -379,6 +379,10 @@ services:
       # SES. 끄면 LoggingInvitationEmailSender 가 대신 로그만 찍습니다 —
       # 저장소가 이미 갖고 있는 「가짜를 프로퍼티로 갈아끼우는」 선례입니다.
       INVITATION_EMAIL_ENABLED: "${INVITATION_EMAIL_ENABLED:-false}"
+      # 🔒 **고정값입니다(.env 로 못 바꿈).** SES 는 raw SDK 라 이 변수(SDK 의 서비스별 엔드포인트)가 없으면
+      #    발송을 켜는 순간 진짜 SES 로 나갑니다. 켜도 ministack 에 쌓이고 `_ministack/ses/messages` 로 봅니다.
+      #    어기는 설정(발송 켬 + 다른 엔드포인트·LAB_AWS_DIR·엔드포인트 무시)은 배포를 failed 로 둡니다 — labdb sesGuard(L-158).
+      AWS_ENDPOINT_URL_SESV2: http://ministack:4566
 
       # --- 내보내기 ---
       # 기본은 아무것도 안 나갑니다. 실측(2026-09-14): 로그 308 B/s vs 트레이스 21.5 KB/s.

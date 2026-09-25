@@ -248,6 +248,30 @@ export function probe(slot) {
   return { images, act };
 }
 
+// ── 초대 메일이 ministack 밖으로 못 나간다 (L-158) ─────────────────────────────
+// 겹 셋: 롤(heymoa-lab-role 은 ses:SendEmail implicitDeny) · 엔드포인트 고정(compose) · 여기.
+// 도는 server 컨테이너의 환경·마운트를 봅니다 — .env 가 아니라 실제로 받은 값.
+export const SES_ENDPOINT = "http://ministack:4566";
+/** 어긴 것마다 한 줄. `env` 는 컨테이너 환경(KEY→값), `awsMount` 는 /root/.aws 에 물린 호스트 경로. */
+export function sesViolations(env, awsMount) {
+  const opts = env.JAVA_OPTS ?? "";
+  const on = /^true$/i.test(env.INVITATION_EMAIL_ENABLED ?? "") || /invitation\.email\.enabled=true/i.test(opts);
+  const bad = [];
+  if (on && env.AWS_ENDPOINT_URL_SESV2 !== SES_ENDPOINT)
+    bad.push(`발송이 켜졌는데 AWS_ENDPOINT_URL_SESV2 가 ${env.AWS_ENDPOINT_URL_SESV2 || "없음"} — 진짜 SES 로 나갑니다`);
+  if (on && awsMount && !/\/\.no-aws\/?$/.test(awsMount))
+    bad.push(`발송이 켜졌는데 /root/.aws 에 ${awsMount}(LAB_AWS_DIR) — 롤 대신 그 자격이 먼저 쓰입니다`);
+  if (/^(true|1)$/i.test(env.AWS_IGNORE_CONFIGURED_ENDPOINT_URLS ?? "") || /aws\.ignoreConfiguredEndpointUrls/.test(opts))
+    bad.push("엔드포인트 변수를 무시하게 설정됨(AWS_IGNORE_CONFIGURED_ENDPOINT_URLS·aws.ignoreConfiguredEndpointUrls)");
+  return { enabled: on, bad };
+}
+export function sesGuard(slot) {
+  const c = inspect(`${proj(slot)}-server-1`);
+  if (!c) return { enabled: null, bad: [] };
+  const env = Object.fromEntries((c.Config?.Env ?? []).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
+  return sesViolations(env, c.Mounts?.find((m) => m.Destination === "/root/.aws")?.Source ?? null);
+}
+
 /** 슬롯 설정 스냅샷. 비밀은 해시로만. */
 function configOf(slot) {
   const dir = join(ROOT, "envs", envName(slot));
@@ -311,7 +335,8 @@ function finishDeployment(db, id, exitCode, why) {
     const why = s === "web" && images.web?.stale ? ` (소스 HEAD ${images.web.head?.slice(0, 8)} 가 컨테이너 기동 뒤에 바뀜 — 옛 빌드가 돕니다)` : "";
     return `${s} 요청 ${req[s].slice(0, 8)} ≠ 실제 ${act[s]?.slice(0, 12) ?? "없음"}${why}`;
   });
-  const errors = [exitCode !== 0 ? `lab 이 exit ${exitCode} 로 끝났습니다` : null, ...miss].filter(Boolean);
+  const ses = sesGuard(d.slot).bad;
+  const errors = [exitCode !== 0 ? `lab 이 exit ${exitCode} 로 끝났습니다` : null, ...miss, ...ses].filter(Boolean);
   if (images.web?.stale && !miss.some((m) => m.startsWith("web")))
     why = [why, `web 소스 HEAD ${images.web.head?.slice(0, 8)} 가 컨테이너 기동 뒤에 바뀌었습니다 — 옛 빌드가 돕니다`].filter(Boolean).join("; ");
   const { config, hash } = configOf(d.slot);
@@ -322,7 +347,7 @@ function finishDeployment(db, id, exitCode, why) {
     .run(errors.length ? "failed" : "ok", req.server, req.ai, req.web, act.server, act.ai, act.web,
       JSON.stringify(images), JSON.stringify(config), hash, gen, exitCode, [...errors, why].filter(Boolean).join("; ") || null, now(), id);
   makeCurrent(db, d.slot, id);
-  return { ...d, status: errors.length ? "failed" : "ok", act, req, errors, gen, mismatch: miss.length > 0 };
+  return { ...d, status: errors.length ? "failed" : "ok", act, req, errors, gen, mismatch: miss.length > 0 || ses.length > 0 };
 }
 
 function startDeployment(db, slot, action, req = {}) {
@@ -787,6 +812,9 @@ export async function preflight(db, slot, { dir = null, seedExit = null, env = p
   }
   add("pf:keys", bad.length, bad, `pf:keys ${bad.join(",") || "ok"}`);
 
+  const ses = sesGuard(slot);
+  add("pf:ses", ses.bad.length, ses, `pf:ses ${ses.bad[0] ?? (ses.enabled ? "ministack" : "발송 꺼짐")}`);
+
   let free = null;
   try { const st = statfsSync("/"); free = Number(st.bavail) * Number(st.bsize); } catch { /* 모름 */ }
   add("pf:disk", free != null && free < 3 * GiB, free, `pf:disk 여유 ${free == null ? "모름" : (free / GiB).toFixed(1) + "GiB"}`,
@@ -925,7 +953,7 @@ const HELP = `labdb — 관제 DB (${DB_PATH})
 
 쓰기 (lab · qa/run.sh 가 부릅니다)
   deploy-start <slot> <up|restart> [server=SHA|local] [ai=…] [web=…]   → dep_ID 를 찍습니다
-  deploy-finish <dep_ID> <exit>     도는 것을 읽어 기록. 요청≠실제면 failed 로 남기고 exit 3
+  deploy-finish <dep_ID> <exit>     도는 것을 읽어 기록. 요청≠실제·SES 가드(L-158)를 어기면 failed 로 남기고 exit 3
   slot-down <slot>                  지금 배포·데이터 세대를 끝냅니다
   data-reset <slot>                 데이터 세대를 새로 (lab reset)
   web-stale <slot>                  web 소스가 컨테이너보다 새것이면 exit 0, 아니면 1
