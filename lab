@@ -1400,6 +1400,7 @@ heymoa-lab — heymoa 한 벌을 띄웠다 내립니다. 여러 벌이 동시에
   ./lab audit [N줄]       누가 언제 무엇을 (기본 50줄)
   ./lab deploys [N]       배포 이력 — dep_ID · 도는 SHA(요청이 아니라 컨테이너에서 읽은 것) · 실패 사유
   ./lab db runs|show <id|F1.8> 관제 DB (platform/labdb.mjs help). F1.8 은 그 단계의 최근 20회. up·restart 는 요청≠실제면 비0 으로 끝납니다
+  ./lab qa preflight N    QA 사전 점검(배포·web·토큰 A·B·키·디스크·뒤처짐)만 — 막을 것이 있으면 비0
   ./lab config            배포할 때 넣어야 하는 설정 목록 (--write 로 갱신)
   ./lab isolate           두 환경이 정말 갈라지나 (띄우지 않고 봅니다)
   ./lab safety N          안전장치가 **아직 닫혀 있나** — 돌고 있는 컨테이너에 직접 묻습니다
@@ -1475,6 +1476,12 @@ case "${1:-help}" in
   # 배포·데이터 세대·QA 실행 기록 (platform/labdb.mjs). 읽기만: deploys [N] · runs · show <id|F1.8>
   deploys) shift; labdb deploys "$@" ;;
   db)      shift; labdb "$@" ;;
+  # QA 실행 도우미. 읽기만: preflight N — qa/run.sh 가 Playwright 앞에서 보는 사전 점검을 따로 (막을 것이 있으면 exit 1)
+  qa)      shift
+    case "${1:-}" in
+      preflight) [ -n "${2:-}" ] || die "usage: ./lab qa preflight N"; labdb preflight "$2" ;;
+      *) die "usage: ./lab qa preflight N" ;;
+    esac ;;
   # 컨테이너가 아니라 **소스**에 묻습니다 -- 띄우지 않고도 답합니다.
   config)  shift; exec python3 "$HERE/config.py" "$@" ;;
   # 띄우지 않고 봅니다 -- 두 슬롯을 렌더해서 **밖을 가리키면서 같은 값**을 찾습니다.

@@ -13,9 +13,9 @@
  * usage: node platform/labdb.mjs <명령> …   (명령 목록: help)
  */
 import { DatabaseSync } from "node:sqlite";
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync, statfsSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -609,6 +609,162 @@ export function qaReap(db, alive) {
       .run(now(), r.id).changes;
   return n;
 }
+/** 실행 사유(취소 · 신호). 먼저 쓴 것이 남습니다 — 관제 취소 뒤에 오는 SIGTERM 이 「취소 · 누구」를 덮지 않게. */
+export const qaNote = (db, id, text) =>
+  db.prepare("UPDATE qa_runs SET note = coalesce(note, ?) WHERE id = ?").run(text, id).changes > 0;
+
+// ── ECR ─────────────────────────────────────────────────────────────────────
+const execAsync = (cmd, args, timeout = 15_000) => new Promise((ok) =>
+  execFile(cmd, args, { encoding: "utf8", timeout }, (e, out) => ok(e ? "" : out)));
+const ECR_REPO = { server: "heymoa-server", ai: "heymoa-ai" };   // web 은 소스 마운트라 이미지가 없습니다
+let ecrCache = { at: 0, tags: {}, order: {} };
+/** server·ai 의 ECR 태그(Set)와 올린 순서(최신 먼저 `{sha, at}`). 목록은 느려서(수백 ms) 60초 담아 둡니다. */
+export async function ecrImages() {
+  if (Date.now() - ecrCache.at < 60_000) return ecrCache;
+  const tags = {}, order = {};
+  for (const svc of Object.keys(ECR_REPO)) {
+    const out = await execAsync("aws", ["ecr", "describe-images",
+      "--repository-name", ECR_REPO[svc], "--region", "ap-northeast-2",
+      "--query", "reverse(sort_by(imageDetails[?imageTags], &imagePushedAt))[].[imagePushedAt, join(' ', imageTags)]",
+      "--output", "text"]);
+    const rows = out.split("\n").map((l) => l.split("\t")).filter((r) => r[1]);
+    tags[svc] = new Set(rows.flatMap((r) => r[1].split(" ")));
+    // 박스는 server·ai 를 fetch 못 해서 origin/dev 가 낡아 있습니다. 올린 순서가 dev 의 최신입니다.
+    order[svc] = rows.flatMap(([at, t]) => t.split(" ").filter((x) => SHA.test(x)).map((sha) => ({ sha, at })));
+  }
+  ecrCache = { at: Date.now(), tags, order };
+  return ecrCache;
+}
+
+// ── 사전 점검 ── qa/run.sh 가 qa-start·seed 뒤, Playwright 앞에 부릅니다 ──────────
+// 항목을 다 재고 preflight.json 에 적은 뒤 막을 것이 있으면 exit 1. 증거는 아래 순서로 첫 막음 항목입니다.
+// 🔴 못 잰 값은 null(모름)입니다. 0 으로 쓰지 않습니다 — 「뒤처지지 않음」으로 읽힙니다.
+const DUMMY_KEYS = { SONIOX_API_KEY: "lab-fake-soniox-key", PYANNOTE_API_KEY: "local-pyannote-key", LLM_API_KEY: "dev-test" };
+const KEY_OF = { soniox: ["server", "SONIOX_API_KEY"], pyannote: ["server", "PYANNOTE_API_KEY"], llm: ["ai", "LLM_API_KEY"] };
+const GiB = 1073741824;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function httpStatus(url, headers = {}) {
+  try { return (await fetch(url, { headers, redirect: "manual", signal: AbortSignal.timeout(10_000) })).status; } catch { return null; }
+}
+/** git 이 0 이면 true, 1 이면 false, 그 밖(모르는 커밋 등)은 null. */
+function gitYes(dir, args) {
+  try { execFileSync("git", ["-C", dir, ...args], { stdio: "ignore", timeout: 5_000 }); return true; }
+  catch (e) { return e.status === 1 ? false : null; }
+}
+
+/** 같은 조합·같은 업체 모드에서 그 서비스를 **지정하지 않고**(req NULL) 통과한 마지막 실행의 SHA — stale 비교의 기준. */
+function behindBase(db, qr, dep, svc) {
+  if (!qr?.combo) return null;
+  return db.prepare(`SELECT d.act_${svc} AS sha, r.id FROM qa_runs r JOIN deployments d ON d.id = r.deployment_id
+      WHERE r.combo = ? AND r.status = 'pass' AND r.id <> ? AND d.req_${svc} IS NULL
+        AND ${fakesOf("d")} = (SELECT ${fakesOf("x")} FROM deployments x WHERE x.id = ?)
+      ORDER BY r.started_at DESC LIMIT 1`).get(qr.combo, qr.id, dep.id) ?? null;
+}
+
+async function behind(db, slot, dep, qr) {
+  const out = {};
+  const { order } = await ecrImages();
+  for (const svc of ["web", "server", "ai"]) {
+    const act = dep[`act_${svc}`], base = behindBase(db, qr, dep, svc);
+    const o = { act, req: dep[`req_${svc}`] ?? null, dev: null, base: base?.sha ?? null, baseRun: base?.id ?? null, older: null };
+    if (svc === "web") {
+      const src = webSource(inspect(`${proj(slot)}-web-1`))?.src;
+      if (src && SHA.test(act ?? "")) {
+        // 10초 안에 못 받으면 마지막으로 받은 origin/dev 로 셉니다 — 그 시각을 같이 적습니다.
+        run("git", ["-C", src, "fetch", "-q", "origin", "dev"], { timeout: 10_000 });
+        const fh = run("git", ["-C", src, "rev-parse", "--path-format=absolute", "--git-path", "FETCH_HEAD"]);
+        o.fetchedAt = fh && existsSync(fh) ? new Date(statSync(fh).mtimeMs).toISOString() : null;
+        const n = run("git", ["-C", src, "rev-list", "--count", `${act}..origin/dev`]);
+        o.dev = n == null ? null : Number(n);
+        if (o.base) o.older = o.base === act ? false : gitYes(src, ["merge-base", "--is-ancestor", act, o.base]);
+      }
+    } else {
+      const at = (sha) => order[svc]?.find((x) => x.sha === sha)?.at ?? null;
+      const a = at(act);
+      if (a) o.dev = new Set(order[svc].filter((x) => x.at > a).map((x) => x.at)).size;
+      const b = o.base && at(o.base);
+      if (a && b) o.older = o.base !== act && a < b;
+    }
+    // 뒤처짐은 막지 않고 딱지만. 일부러 옛 SHA 를 지정했으면 「옛 버전(지정)」.
+    if (o.dev > 0 || o.older) o.tag = o.req ? `${svc} 옛 버전(지정)` : o.dev > 0 ? `${svc} ↓${o.dev}` : `${svc} 기준보다 옛것`;
+    out[svc] = o;
+  }
+  return out;
+}
+
+export async function preflight(db, slot, { dir = null, seedExit = null, env = process.env } = {}) {
+  const items = [];
+  const add = (id, block, value, ev, tag = null) => items.push({ id, block: !!block, tag, value, ev });
+  const envVars = envFile(join(ROOT, "envs", envName(slot), ".env")) ?? {};
+  const origin = envVars.LAB_ORIGIN ?? null;
+  const dep = db.prepare("SELECT d.* FROM slots s JOIN deployments d ON d.id = s.deployment_id WHERE s.slot = ?").get(slot) ?? null;
+  let runId = null;
+  try { runId = JSON.parse(readFileSync(join(dir, "deploy.json"), "utf8")).run; } catch { /* ./lab qa preflight N — 실행 없이 */ }
+  const qr = runId ? db.prepare("SELECT * FROM qa_runs WHERE id = ?").get(runId) : null;
+
+  const allow = env.QA_ALLOW_FAILED_DEPLOY === "1";
+  const failed = !dep || dep.status === "failed";
+  add("pf:deploy", failed && !allow, dep ? `${dep.id} ${dep.status}` : null, `pf:deploy ${dep?.id ?? "없음"}`,
+    failed && allow ? "실패 배포(억지로)" : null);
+
+  // web 이 죽어 있으면 Cloudflare 502 화면에서 클릭을 15초씩 기다리다 흩어진 실패만 남깁니다(2026-09-23). 5분 기다립니다.
+  let web = null;
+  if (origin) for (const end = Date.now() + 5 * 60_000; ;) {
+    web = await httpStatus(`${origin}/`);
+    if (web === 200 || Date.now() > end) break;
+    await sleep(5_000);
+  }
+  add("pf:web", web !== 200, web, `pf:web ${origin ?? "공개 주소 없음"} ${web ?? "응답 없음"}`);
+
+  if (seedExit != null) add("pf:seed", seedExit !== 0, seedExit, `pf:seed exit ${seedExit} (seed.log)`);
+
+  // 테스트가 쓸 그 state 로 묻습니다(QA_STATE_A/B 덮어쓰기 포함). 토큰 값은 적지 않고 exp 만 — infra/token 확정의 근거입니다.
+  const tokens = {};
+  for (const who of ["A", "B"]) {
+    const p = resolve(join(ROOT, "qa"), env[`QA_STATE_${who}`] || `state/${envName(slot)}-${who.toLowerCase()}.json`);
+    let c = null, exp = null;
+    try {
+      c = JSON.parse(readFileSync(p, "utf8")).cookies.find((x) => x.name === "access_token");
+      exp = new Date(JSON.parse(Buffer.from(c.value.split(".")[1], "base64url")).exp * 1000).toISOString();
+    } catch { /* 파일·쿠키가 없으면 state 없음 */ }
+    tokens[who] = { status: c && origin ? await httpStatus(`${origin}/v1/users/me`, { Cookie: `${c.name}=${c.value}` }) : null,
+      exp, state: relative(join(ROOT, "qa"), p) };
+  }
+  const badTok = Object.entries(tokens).find(([, t]) => t.status !== 200);
+  add("pf:token", badTok, tokens, badTok ? `pf:token ${badTok[0]} ${badTok[1].status ?? "state 없음"}` : "pf:token A·B 200");
+
+  // 가짜가 아닌 업체의 키가 비었거나 compose 더미 기본값이면 진짜 업체 실행이 첫 요청에서 깨집니다. 이름만 적습니다.
+  const fakes = (envVars.LAB_FAKE ?? "").split(",").filter(Boolean);
+  const bad = [];
+  for (const [vendor, [svc, key]] of Object.entries(KEY_OF)) {
+    if (fakes.includes(vendor)) continue;
+    const val = (inspect(`${proj(slot)}-${svc}-1`)?.Config?.Env ?? []).find((l) => l.startsWith(`${key}=`))?.slice(key.length + 1);
+    if (!val || val === DUMMY_KEYS[key]) bad.push(key);
+  }
+  add("pf:keys", bad.length, bad, `pf:keys ${bad.join(",") || "ok"}`);
+
+  let free = null;
+  try { const st = statfsSync("/"); free = Number(st.bavail) * Number(st.bsize); } catch { /* 모름 */ }
+  add("pf:disk", free != null && free < 3 * GiB, free, `pf:disk 여유 ${free == null ? "모름" : (free / GiB).toFixed(1) + "GiB"}`,
+    free != null && free < 10 * GiB ? `디스크 ${(free / GiB).toFixed(1)}GiB` : null);
+
+  const b = dep ? await behind(db, slot, dep, qr) : null;
+  const tags = b ? Object.values(b).map((x) => x.tag).filter(Boolean) : [];
+  add("pf:behind", false, b, `pf:behind ${tags.join(" · ") || "없음"}`, tags.join(" · ") || null);
+
+  const lab = labSha();
+  add("pf:lab", false, { sha: lab?.replace(/\+dirty$/, "") ?? null, dirty: !!lab?.endsWith("+dirty") }, `pf:lab ${lab?.slice(0, 8) ?? "모름"}`);
+
+  const blocked = items.filter((i) => i.block).map((i) => i.id);
+  const pf = { at: now(), slot: envName(slot), run: runId, blocked, evidence: items.find((i) => i.block)?.ev ?? null, items };
+  if (dir) writeFileSync(join(dir, "preflight.json"), JSON.stringify(pf, null, 1));
+  // 막혔으면 이 실행의 원인은 확정 infra/preflight 입니다. 3단계의 분류(qa-observe)도 같은 값을 씁니다.
+  if (qr && blocked.length) {
+    db.prepare("UPDATE qa_runs SET cause = 'infra/preflight' WHERE id = ?").run(qr.id);
+    qaNote(db, qr.id, pf.evidence);
+  }
+  return pf;
+}
 
 // ── 보관 ────────────────────────────────────────────────────────────────────
 // S3 가 정본이고, 필요한 것만 남깁니다(결정사항 L-「QA 실행 보관」).
@@ -729,8 +885,12 @@ const HELP = `labdb — 관제 DB (${DB_PATH})
   data-reset <slot>                 데이터 세대를 새로 (lab reset)
   web-stale <slot>                  web 소스가 컨테이너보다 새것이면 exit 0, 아니면 1
   qa-start <RUN> <slot> <dir> [--combo C] [--pid P] [--queue q_ID] [spec…]
-                                    running 으로 등록, <dir>/deploy.json. 지금 배포가 failed 면 exit 4
-                                    (그래도 돌리려면 QA_ALLOW_FAILED_DEPLOY=1)
+                                    running 으로 등록, <dir>/deploy.json. 실패 배포여도 등록합니다(막는 것은 preflight)
+  preflight <slot> [<dir>] [--seed-exit N]
+                                    사전 점검 pf:deploy·web·seed·token·keys·disk·behind·lab → <dir>/preflight.json.
+                                    막을 것이 있으면 exit 1 · 실행의 cause=infra/preflight · note=첫 증거
+                                    (실패 배포를 억지로: QA_ALLOW_FAILED_DEPLOY=1 · state 바꾸기: QA_STATE_A/B)
+  qa-note <RUN> <사유>              끊긴·취소 사유. 먼저 쓴 것이 남습니다
   qa-finish <RUN> <exit> <dir>      result.json·transcript.json·events.jsonl 을 읽어 결과를 채웁니다
   qa-windows [<RUN> <dir>]         창(t0·t1)이 빈 옛 실행 행을 result.json 으로 어림해 채웁니다 (다른 열은 그대로)
   qa-observe <RUN> <dir>            report.py 가 쓴 observations.json 을 판정 observations 로 (없으면 지움)
@@ -815,13 +975,8 @@ function main(argv) {
         if (moved.length) observe(db, slot, `lab 을 안 지나고 바뀌었습니다: ${moved.map((k) =>
           `${k} ${short(dep[`act_${k}`])}→${short(act[k])}`).join(", ")}`);
       }
+      // 실패 배포여도 행은 만듭니다 — 막는 것은 preflight 의 pf:deploy 이고, 막힌 실행도 목록·증거가 남습니다.
       dep = db.prepare("SELECT d.* FROM slots s JOIN deployments d ON d.id = s.deployment_id WHERE s.slot = ?").get(slot);
-      if (dep.status === "failed" && process.env.QA_ALLOW_FAILED_DEPLOY !== "1") {
-        console.error(`✗ ${envName(slot)} 의 지금 배포가 실패 상태입니다 — ${dep.id}\n  ${dep.note}\n` +
-          `  다시 띄우세요(./lab up …). 그래도 돌리려면 QA_ALLOW_FAILED_DEPLOY=1`);
-        if (q) qaAbandon(db, queue, `실패 배포 ${dep.id}`);
-        return 4;
-      }
       const gen = ensureDataGen(db, slot);
       // 테스트 코드(qa/tests)의 판. 기준 실행과 견줄 때 「lab a→b」로 씁니다.
       const sha = labSha();
@@ -843,6 +998,20 @@ function main(argv) {
       }, null, 2));
       console.log(`${line(dep)} · 데이터 ${gen ?? "—"}`);
       return 0;
+    }
+    case "qa-note": {
+      if (!a[0] || !a[1]) throw new Error("usage: qa-note <RUN> <사유>");
+      qaNote(db, a[0], a.slice(1).join(" "));
+      return 0;
+    }
+    case "preflight": {
+      const slot = slotArg(a[0]);
+      const dir = a[1] && !a[1].startsWith("--") ? resolve(a[1]) : null;
+      const k = a.indexOf("--seed-exit");
+      return preflight(db, slot, { dir, seedExit: k >= 0 ? Number(a[k + 1]) : null }).then((pf) => {
+        for (const i of pf.items) console.log(`${i.block ? "✗" : i.tag ? "·" : "✓"} ${i.ev}${i.tag && i.id !== "pf:behind" ? ` · ${i.tag}` : ""}`);
+        return pf.blocked.length ? 1 : 0;
+      });
     }
     case "qa-windows": {
       // 인자 없으면 창이 빈 실행 중 로컬에 result.json 이 남은 것 전부. 원자료가 지워진 실행은 비운 채 둡니다.
