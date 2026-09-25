@@ -905,16 +905,16 @@ function main(argv) {
         // 테스트·단계 하나의 업체 모드별 최근 20회 — 가짜와 진짜의 소요를 한 표에 섞지 않습니다.
         // id 가 붙기 전 행은 id 를 뗀 테스트·단계 제목으로 찾습니다(L-150: id 뒤 글자는 옛 제목 그대로).
         const named = db.prepare("SELECT test, title FROM qa_steps WHERE step_id = ? ORDER BY run_id DESC LIMIT 1").get(id);
-        const rows = db.prepare(`SELECT s.run_id, s.status, s.ms, s.rule, ${fakesOf("d")} AS fakes
+        const rows = db.prepare(`SELECT s.run_id, s.status, s.ms, s.rule, d.act_web, ${fakesOf("d")} AS fakes
             FROM qa_steps s JOIN qa_runs r ON r.id = s.run_id LEFT JOIN deployments d ON d.id = r.deployment_id
             WHERE s.step_id = :id OR (s.step_id IS NULL AND s.test = :test AND s.title = :title AND (s.idx < 0) = :whole)
             ORDER BY s.run_id DESC`).all({ id, test: bare(named?.test), title: id.includes(".") ? bare(named?.title) : bare(named?.test), whole: id.includes(".") ? 0 : 1 });
         if (!rows.length) { console.error(`${id} 를 돈 실행이 없습니다`); return 1; }
         const modes = [...new Set(rows.map((r) => r.fakes))];
         for (const m of modes) {
-          console.log(`${m ? `가짜 ${m}` : "진짜"}\nRUN               결과     초     규칙`);
+          console.log(`${m ? `가짜 ${m}` : "진짜"}\nRUN               결과     초     web      규칙`);
           for (const r of rows.filter((x) => x.fakes === m).slice(0, 20))
-            console.log(`${r.run_id}  ${r.status.padEnd(7)} ${r.ms == null ? "    —" : String(Math.round(r.ms / 1000)).padStart(5)}  ${r.rule ?? "—"}`);
+            console.log(`${r.run_id}  ${r.status.padEnd(7)} ${r.ms == null ? "    —" : String(Math.round(r.ms / 1000)).padStart(5)}  ${short(r.act_web).padEnd(8)} ${r.rule ?? "—"}`);
         }
         return 0;
       }
