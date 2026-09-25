@@ -2,7 +2,7 @@
 # usage: qa/run.sh N <조합|스펙...> [playwright 인자...]   예) qa/run.sh 1 smoke · qa/run.sh 1 tests/flow.spec.ts -g 녹음
 #        qa/run.sh --list                                   조합 목록
 #        qa/run.sh N <조합> --list                          고를 테스트만 보여 줍니다 (web·잠금·보고서 없이)
-# 결과: qa/runs/<ID>/ (영상·trace·html·result.json·logs/) → s3://heymoa-lab-audio/qa/runs/<ID>/
+# 결과: qa/runs/<ID>/ (영상·trace·html·result.json·logs/) → s3://heymoa-lab/qa/runs/<ID>/
 set -uo pipefail
 cd "$(dirname "$0")"
 
@@ -101,11 +101,11 @@ finish() {
   # 보관 규칙(결정사항 「QA 실행 보관」): 영상·trace·html 은 실패·끊김에만. 통과는 그 셋을 안 올리고 여기서 지웁니다 —
   # 영상만은 이 조합의 최신 통과라 올립니다(앞 통과의 로컬 영상은 아래 qa-prune 이 지웁니다).
   if [ "$CODE" = 0 ]; then
-    aws s3 sync --quiet "$RUN" "s3://heymoa-lab-audio/qa/runs/$ID/" --exclude "html/*" --exclude "*trace.zip" \
-      && echo "↑ s3://heymoa-lab-audio/qa/runs/$ID/ (통과 — html·trace 는 안 올림)"
+    aws s3 sync --quiet "$RUN" "s3://heymoa-lab/qa/runs/$ID/" --exclude "html/*" --exclude "*trace.zip" \
+      && echo "↑ s3://heymoa-lab/qa/runs/$ID/ (통과 — html·trace 는 안 올림)"
     rm -rf "$RUN/html"; find "$RUN/pw" -name trace.zip -delete 2>/dev/null
   else
-    aws s3 sync --quiet "$RUN" "s3://heymoa-lab-audio/qa/runs/$ID/" && echo "↑ s3://heymoa-lab-audio/qa/runs/$ID/"
+    aws s3 sync --quiet "$RUN" "s3://heymoa-lab/qa/runs/$ID/" && echo "↑ s3://heymoa-lab/qa/runs/$ID/"
   fi
   labdb qa-prune | tail -1   # 로컬은 최근 N건만 — 나머지는 S3 head-object 로 맞춰 본 뒤 지웁니다
   grep -E '^ +[0-9]+ (passed|failed|flaky|skipped|did not run|interrupted)' "$RUN/stdout.log" 2>/dev/null

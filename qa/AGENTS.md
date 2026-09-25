@@ -30,10 +30,10 @@ Playwright 단계 결과(`qa_steps`)·전사 대조와 채팅 담당자 판정(`
 
 돈 들이지 않고 토큰 실패 재현: 서명을 망가뜨린 사본으로 `QA_STATE_B=state/<사본>.json qa/run.sh 2 two-accounts`.
 
-결과는 `qa/runs/<ID>/` → `s3://heymoa-lab-audio/qa/runs/<ID>/` 로 올라가고, 로컬(맥)에서 받습니다:
+결과는 `qa/runs/<ID>/` → `s3://heymoa-lab/qa/runs/<ID>/` 로 올라가고, 로컬(맥)에서 받습니다:
 
 ```bash
-aws s3 sync s3://heymoa-lab-audio/qa/runs/<ID>/ ~/Desktop/heymoa/lab-evidence/qa-runs/<ID>/ --profile heymoa
+aws s3 sync s3://heymoa-lab/qa/runs/<ID>/ ~/Desktop/heymoa/lab-evidence/qa-runs/<ID>/ --profile heymoa
 ```
 
 `qa/runs` 는 prune 과 S3 만료로 사라집니다. 분류 규칙이 읽는 실행 조각은 `qa/fixtures/<RUN>/` 에 **복사해** git 에 둡니다(prune 대상 아님). 무엇이 들었는지는 [`fixtures/README.md`](fixtures/README.md).

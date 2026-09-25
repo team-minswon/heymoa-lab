@@ -773,7 +773,7 @@ export async function preflight(db, slot, { dir = null, seedExit = null, env = p
 //     예외: 조합마다 가장 최근 통과 1건의 영상은 비교 기준으로 남깁니다.
 //   로컬 — 최근 KEEP 건만. 나머지는 파일마다 S3 head-object 로 크기까지 맞춰 본 뒤 폴더째 지웁니다(DB 행은 남습니다).
 export const QA_RUNS = join(ROOT, "qa", "runs");
-export const QA_S3 = process.env.LAB_QA_S3 ?? "s3://heymoa-lab-audio/qa/runs";
+export const QA_S3 = process.env.LAB_QA_S3 ?? "s3://heymoa-lab/qa/runs";
 export const KEEP = Number(process.env.LAB_QA_KEEP ?? 20);
 const RUN_DIR = /^\d{8}T\d{6}Z$/;
 const runTime = (id) => Date.parse(id.replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/, "$1-$2-$3T$4:$5:$6Z"));
