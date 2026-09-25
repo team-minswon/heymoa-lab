@@ -31,9 +31,10 @@ const STATE: Record<QaRun["state"], { t: string; c: string }> = {
 /** 규칙 딱지의 색. 제품 실패(product/·unknown·분류 없음)만 강조색, 인프라·테스트·업체는 흐린 글자입니다. */
 const notProduct = (rule?: string | null) => !!rule && /^(infra|test|vendor)\//.test(rule);
 const ruleTone = (rule?: string | null) => notProduct(rule) ? "text-dim" : "text-bad";
-/** 확정 인프라로 실패한 실행은 「인프라」. 추정 인프라·테스트·업체 실패는 「실패」로 세되 강조색을 쓰지 않습니다. */
+/** 확정 인프라로 실패한 실행은 「인프라」. 추정 인프라·테스트·업체 실패는 「실패」로 세되 제품 실패의 빨강 대신 주의색입니다 —
+ *  흰 글자는 실패로 안 읽힌다(2026-09-26 사용자). */
 const stateOf = (r: QaRun) => r.infra && r.state === "fail" ? { t: "인프라", c: "text-dim" }
-  : r.state === "fail" && notProduct(r.cause) ? { t: "실패", c: "text-body" } : STATE[r.state];
+  : r.state === "fail" && notProduct(r.cause) ? { t: "실패", c: "text-warn" } : STATE[r.state];
 
 function CheckFail({ r, name, v }: { r: QaRun; name: string; v: string | null }) {
   if (v !== "fail") return null;
