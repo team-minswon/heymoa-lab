@@ -1,3 +1,4 @@
+import { HoverTip } from "@/components/HoverTip";
 import * as React from "react";
 import { Shell, type View } from "@/components/Shell";
 import { EnvPending, EnvView } from "@/components/EnvView";
@@ -269,6 +270,7 @@ export default function App() {
 
   return (
     <>
+      <HoverTip />
       <Shell
         envs={state.slots} host={host}
         view={view ?? { kind: "new" }} onView={setView}
