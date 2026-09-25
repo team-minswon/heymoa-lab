@@ -2,6 +2,7 @@ import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Id } from "@/components/Id";
 import { identColor } from "@/lib/palette";
+import { kst } from "@/lib/time";
 import type { AuditRow } from "@/lib/lab";
 import { cn } from "@/lib/utils";
 
@@ -10,15 +11,7 @@ const COLS = "grid-cols-[auto_minmax(0,1fr)_auto] md:grid-cols-[112px_104px_72px
 
 /** `2026-09-16T10:14:47.464Z` → `09-16  19:14:47`. 🔴 **시각만 찍으면 어제 것인지 모릅니다** —
  *  랩은 며칠씩 켜 두는 물건이라 「09:47」이 오늘인지 그제인지가 실제로 헷갈렸습니다. */
-function when(iso: string) {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return { day: iso.slice(0, 10), time: iso.slice(11, 19) };
-  const p = (n: number) => String(n).padStart(2, "0");
-  return {
-    day: `${p(d.getMonth() + 1)}-${p(d.getDate())}`,
-    time: `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`,
-  };
-}
+const when = (iso: string) => kst(iso) ?? { day: iso.slice(0, 10), time: iso.slice(11, 19) };
 
 /** 누가 무엇을 눌렀나. **관제에 DB 를 안 두므로** 정본은 `audit.jsonl` 입니다. */
 export function Activity({ rows, err }: { rows: AuditRow[]; err?: string }) {

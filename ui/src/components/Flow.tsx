@@ -2,15 +2,12 @@ import * as React from "react";
 import { Check, Minus, X } from "lucide-react";
 import type { ComboEntry, Deployment, FlowTest, QaHistory, Sha3 } from "@/lib/api";
 import { identColor } from "@/lib/palette";
+import { when } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
 const p2 = (n: number) => String(n).padStart(2, "0");
 export const fmtDur = (ms: number | null | undefined) => ms == null ? "—"
   : ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))}초` : `${Math.floor(ms / 60_000)}분 ${p2(Math.round(ms / 1000) % 60)}초`;
-export const when = (iso: string) => {
-  const d = new Date(iso);
-  return `${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
-};
 /** `dep_01K…` 은 앞 열 자가 시각이라 한 날 안에서는 거의 같습니다. 뒤를 보여 줍니다. */
 export const shortId = (id: string | null | undefined) => id ? `${id.slice(0, id.indexOf("_") + 1)}…${id.slice(-6)}` : "—";
 export const sha7 = (s: string | null | undefined) => !s ? null : /^[0-9a-f]{40}$/.test(s) ? s.slice(0, 7) : s.slice(0, 14);

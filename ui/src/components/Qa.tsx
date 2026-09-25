@@ -3,7 +3,8 @@ import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { LogPane, type Line } from "@/components/LogPane";
-import { ComboCards, ConfigTable, FlowDiagram, History, Shas, when } from "@/components/Flow";
+import { ComboCards, ConfigTable, FlowDiagram, History, Shas } from "@/components/Flow";
+import { kstLog, when } from "@/lib/time";
 import { Id } from "@/components/Id";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -505,9 +506,12 @@ export function QaRunView({ id, tab: tabParam, onTab, base, onBase, onBack, onId
   const [logPick, setLogPick] = React.useState<string | null>(null);
   const logPath = logPick ?? (tab === "logs" ? logs[0] ?? null : null);
   const logQ = useGetQaFile(id, encPath(logPath ?? ""), { query: { enabled: !!logPath, retry: false,
-    select: (t): Line[] => String(t ?? "").split("\n").filter(Boolean).map((text) => ({
-      text, kind: /ERROR|Exception|✗|❌/.test(text) ? "err" : /WARN|⚠/.test(text) ? "warn" : undefined,
-    })) } });
+    select: (t): Line[] => {
+      const raw = String(t ?? "").split("\n").filter(Boolean);
+      return (logPath?.startsWith("logs/") ? kstLog(raw) : raw).map((text) => ({
+        text, kind: /ERROR|Exception|✗|❌/.test(text) ? "err" : /WARN|⚠/.test(text) ? "warn" : undefined,
+      }));
+    } } });
   const log = logPath ? { path: logPath, lines: logQ.isError ? [{ text: "없음", kind: "meta" as const }] : logQ.data ?? [] } : null;
   const openLog = setLogPick;
 

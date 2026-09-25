@@ -14,7 +14,8 @@ import {
 import { failText } from "@/api/fetcher";
 import type { ComboEntry } from "@/lib/api";
 import { Screen, Skeleton } from "@/components/Boundary";
-import { FlowDiagram, Shas, fmtDur, when } from "@/components/Flow";
+import { FlowDiagram, Shas, fmtDur } from "@/components/Flow";
+import { when } from "@/lib/time";
 import { Id } from "@/components/Id";
 import { type State } from "@/lib/lab";
 import { navigate, parse } from "@/lib/route";

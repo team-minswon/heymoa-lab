@@ -12,7 +12,8 @@ import type { Env, Svc } from "@/lib/lab";
 import { LABEL, done, envState, envUptime, failed, fmtUptime, memPair, parked } from "@/lib/lab";
 import { cn } from "@/lib/utils";
 import { useGetDeploys, useGetIdent } from "@/api/gen";
-import { ConfigTable, deployDiff, when } from "@/components/Flow";
+import { ConfigTable, deployDiff } from "@/components/Flow";
+import { when } from "@/lib/time";
 import { Id } from "@/components/Id";
 import { Result } from "@/components/Qa";
 
