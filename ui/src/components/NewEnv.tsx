@@ -30,7 +30,7 @@ export type Plan = {
  *  목적이고, 가짜는 실패를 만들어 볼 때 고르는 쪽입니다.
  */
 export const emptyPlan = (): Plan => ({
-  refs: { server: "dev", ai: "dev", web: "local" },
+  refs: { server: "dev", ai: "dev", web: "dev" },
   fake: [],
   env: { server: {}, ai: {}, web: {} },
 });
