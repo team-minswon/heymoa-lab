@@ -2,7 +2,7 @@
 # usage: qa/check.sh N NOTE_ID   — 화면이 아니라 DB 로 판정합니다. 한 노트의 회의·세션·오디오·분석·화자·요약·할 일.
 set -euo pipefail
 N="${1:?환경 번호}"; NOTE="${2:?노트 ID}"; PG=$(printf 'heymoa-env-%03d-postgres-1' "$N")
-q() { docker exec -i "$PG" sh -c 'psql -U "$POSTGRES_USER" -d heymoa -P pager=off -v ON_ERROR_STOP=1' ; }
+q() { docker exec -i -e PGTZ=Asia/Seoul "$PG" sh -c 'psql -U "$POSTGRES_USER" -d heymoa -P pager=off -v ON_ERROR_STOP=1' ; }
 q <<SQL
 \echo '== 노트'
 select meeting_status, recording_seal, audio_retained, meeting_started_by_user_id starter, meeting_started_at, meeting_ended_at from notes where id='$NOTE';

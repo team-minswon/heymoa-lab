@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 
 // 특수 시나리오 — 두 계정(A=ADMIN, B=MEMBER)이 같은 회의를 만집니다. 각 테스트가 자기 노트를 만듭니다.
 // 판정의 본체는 DB(qa/check.sh)이고, 화면에서는 「상대의 동작이 새로고침 없이 보이는가」를 봅니다.
-const stamp = () => new Date().toISOString().slice(5, 19).replace("T", " ");
+const stamp = () => new Date().toLocaleString("sv-SE", { timeZone: "Asia/Seoul" }).slice(5, 19);
 const topBar = (p: Page) => p.locator('[data-slot="note-top-bar"]').first();
 const dock = (p: Page) => p.getByLabel("녹음 제어");
 const status = (p: Page, s: string) => expect(topBar(p).getByText(s, { exact: true })).toBeVisible({ timeout: 20_000 });

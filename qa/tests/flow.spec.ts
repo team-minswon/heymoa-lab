@@ -5,7 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 // 뒤만 돌리기: QA_NOTE_URL=$(cat qa/runs/<ID>/note.url) qa/run.sh 1 smoke -g "동선 2"
 // 노트 주소는 실행 폴더에 둡니다 — runs/ 에 하나를 두면 동선 1 이 실패한 실행이나 옆 실행의 노트로 동선 2 가 돕니다.
 const NOTE_FILE = `${RUN}/note.url`;
-const stamp = new Date().toISOString().slice(5, 19).replace("T", " ");
+const stamp = new Date().toLocaleString("sv-SE", { timeZone: "Asia/Seoul" }).slice(5, 19);
 const dock = (p: import("@playwright/test").Page) => p.getByLabel("녹음 제어");
 const topBar = (p: import("@playwright/test").Page) => p.locator('[data-slot="note-top-bar"]').first();
 
