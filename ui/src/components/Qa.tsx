@@ -1023,7 +1023,7 @@ export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, 
       const i = [...sib].sort((x, y) => opened.get(fileName(x.path))!.at - opened.get(fileName(y.path))!.at).indexOf(f);
       return ` · 탭 ${i + 1}/${sib.length}${o.step ? ` · ${o.step} 에서 엶` : ""}`;
     }
-    return f.mtime ? ` · ${new Date(f.mtime).toLocaleTimeString("ko-KR", { timeZone: "Asia/Seoul", hour12: false })} 닫힘` : "";
+    return f.mtime ? ` · ${new Date(f.mtime).toLocaleTimeString("en-GB", { timeZone: "Asia/Seoul" })} 닫힘` : "";
   };
   const syncable = [...new Set(videos.map((f) => vidOf(f.path)).filter((v) => v.test && v.who).map((v) => v.test!))]
     .filter((tid) => new Set(videos.map((f) => vidOf(f.path)).filter((v) => v.test === tid).map((v) => v.who)).size > 1);
