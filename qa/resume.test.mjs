@@ -1,7 +1,8 @@
 // node --test qa/resume.test.mjs — F3.4 이어받기 판정이 잘못된 대역(재질문·처음부터 재생·중복)에 빨간지.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { resumeProblems, endedBeforeReopen } from "./tests/resume.ts";
+import { readFileSync } from "node:fs";
+import { resumeProblems, endedBeforeReopen, reopenState } from "./tests/resume.ts";
 
 const ok = { turnId: "T1", postsAfterReopen: 0, activeTurnId: "T1", cursor: "1727-3", afters: ["1727-3"],
   prefix: "결정 1. 출시일은", final: "결정 1. 출시일은 10월 2일로 정했습니다. 할 일 …", stored: "결정 1. 출시일은 10월 2일로 정했습니다. 할 일 …" };
@@ -25,3 +26,12 @@ test("activeTurn 이 비었는데 턴이 굳지 않았으면 판정 불가가 �
   assert.equal(endedBeforeReopen({ ...done, lastTurnStatus: null, answeredAtReopen: true }), false));
 test("실패로 끝난 턴은 판정 불가가 아니다", () => assert.equal(endedBeforeReopen({ ...done, lastTurnStatus: "FAILED" }), false));
 test("턴이 도는 중이면 판정 불가가 아니다", () => assert.equal(endedBeforeReopen({ ...ok, lastTurnStatus: null }), false));
+
+// 진짜 업체 응답(20260925T152222Z trace 에서 뜬 다시 연 뒤 첫 GET) — flow.spec 이 쓰는 reopenState 로 읽으면 판정 불가 경로를 탑니다.
+test("진짜 GET: 굳은 턴(lastTurn COMPLETED, activeTurn null)은 판정 불가", () => {
+  const f = JSON.parse(readFileSync(new URL("./fixtures/20260925T152222Z/f34-reopen-get.json", import.meta.url)));
+  const s = reopenState(f.data, f.turnId);
+  assert.deepEqual(s, { activeTurnId: null, cursor: null, lastTurnStatus: "COMPLETED" });
+  assert.equal(endedBeforeReopen({ ...ok, turnId: f.turnId, ...s }), true);
+  assert.equal(endedBeforeReopen({ ...ok, ...reopenState(f.data, "다른턴") }), false);
+});

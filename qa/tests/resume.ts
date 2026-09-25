@@ -15,6 +15,11 @@ export type Resume = {
  *  도는 턴의 GET 에도 안 굳은 답이 실리므로(153159Z) 답 유무가 아니라 lastTurn 으로 가립니다. 굳지 않았는데 activeTurn 이 비면 실패입니다. */
 export const endedBeforeReopen = (r: Resume) => r.activeTurnId === null && r.lastTurnStatus === "COMPLETED";
 
+/** 다시 연 뒤 첫 GET /messages 의 data → 판정에 쓰는 셋. lastTurn 은 그 턴일 때만 봅니다. */
+export const reopenState = (d: any, turnId: string) => ({
+  activeTurnId: (d?.activeTurn?.turnId ?? null) as string | null, cursor: (d?.cursor ?? null) as string | null,
+  lastTurnStatus: (d?.lastTurn?.turnId === turnId ? d.lastTurn.status ?? null : null) as string | null });
+
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 
 export function resumeProblems(r: Resume): string[] {

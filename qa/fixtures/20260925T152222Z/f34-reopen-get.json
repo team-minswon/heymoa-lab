@@ -1,0 +1,15 @@
+{
+ "from": "20260925T152222Z F3.4 다시 연 뒤 첫 GET /v1/agent-chats/0RQNHGXJNYRVH/messages 15:26:58.164Z (trace.zip, 진짜 업체) — messages 는 뺌",
+ "turnId": "0RQNHGY9HYRQT",
+ "data": {
+  "activeTurn": null,
+  "lastTurn": {
+   "turnId": "0RQNHGY9HYRQT",
+   "status": "COMPLETED",
+   "failureCode": null,
+   "retryable": false,
+   "pendingApproval": null
+  },
+  "cursor": null
+ }
+}

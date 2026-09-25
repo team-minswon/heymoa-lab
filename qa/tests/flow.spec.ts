@@ -1,5 +1,5 @@
 import { test, expect, snap, note, step, real, waited, watch, WAIT, RUN, WS } from "./kit";
-import { resumeProblems, endedBeforeReopen } from "./resume";
+import { resumeProblems, endedBeforeReopen, reopenState } from "./resume";
 import type { Page } from "@playwright/test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
@@ -384,8 +384,7 @@ test("F3 채팅 이어받기 — 긴 답 도중 탭을 닫았다 다시 연다",
     p.on("response", async (r) => {
       if (got || r.request().method() !== "GET" || !r.url().includes(`/agent-chats/${chatId}/messages`)) return;
       const d = (await r.json().catch(() => null))?.data;
-      if (d) got = { activeTurnId: d.activeTurn?.turnId ?? null, cursor: d.cursor ?? null,
-        lastTurnStatus: d.lastTurn?.turnId === turnId ? d.lastTurn.status ?? null : null };
+      if (d) got = reopenState(d, turnId);
     });
     await p.goto(`${path}?view=full`);
     await agentTab(p);
