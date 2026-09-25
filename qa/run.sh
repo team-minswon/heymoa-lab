@@ -54,6 +54,10 @@ fi
 # 같은 환경에서 둘이 돌면 같은 QA 계정으로 서로의 녹음을 건드립니다. 환경마다 하나만.
 exec 9>"runs/.lock-$ENV"
 flock -n 9 || { echo "✗ $ENV 에서 run.sh 가 이미 돌고 있습니다"; exit 1; }
+# seed 토큰은 12시간짜리이고 refresh 쿠키는 없습니다. 만료되면 첫 화면에서 /?session=expired 로 튕깁니다(2026-09-25).
+# 남은 시간이 1시간 미만이거나 파일이 없으면 여기서 다시 심습니다 — seed 는 몇 번 돌려도 같습니다.
+python3 -c 'import json,base64,sys,time;v=json.load(open(sys.argv[1]))["cookies"][0]["value"].split(".")[1];sys.exit(json.loads(base64.urlsafe_b64decode(v+"=="))["exp"]-time.time()<3600)' "state/$ENV-a.json" 2>/dev/null \
+  || ./seed.sh "$N" || { echo "✗ qa/seed.sh $N 실패"; exit 1; }
 
 ORIGIN="$(grep -m1 '^LAB_ORIGIN=' "../envs/$ENV/.env" | cut -d= -f2-)"
 [ -n "$ORIGIN" ] || { echo "✗ $ENV 에 공개 주소가 없습니다 (./lab up $N --origin public)"; exit 1; }
