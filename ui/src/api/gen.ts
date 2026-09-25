@@ -560,12 +560,30 @@ export interface QaStep {
      * @minimum -1
      */
   idx: number;
+  /**
+     * 제목 머리의 id(F1.8). idx -1 행은 테스트 id(F1). id 가 붙기 전 실행은 null
+     * @nullable
+     * @pattern ^[A-Z]\d+(\.\d+)?$
+     */
+  step_id: string | null;
   title: string;
   status: string;
   /** @nullable */
   ms: number | null;
-  /** @nullable */
+  /**
+     * ANSI 를 뺀 20줄·2,000자까지
+     * @nullable
+     */
   error?: string | null;
+  /**
+     * 부른 자리 tests/flow.spec.ts:98. null 이면 t0·t1 은 result.json 에서 어림한 것
+     * @nullable
+     */
+  loc?: string | null;
+  t0?: NullableTime | null;
+  t1?: NullableTime | null;
+  /** 실행 상세·카탈로그에서만. 기준 실행과 맞추는 열쇠 — step_id, 옛 행은 같은 제목의 id(없으면 ~제목) */
+  key?: string;
 }
 
 export type QaFileWhere = typeof QaFileWhere[keyof typeof QaFileWhere];
@@ -684,7 +702,7 @@ export interface QaHistory {
 }
 
 /**
- * gate = 틀리면 동선이 멈춤 · record = expect.soft
+ * gate ● = 틀리면 동선이 멈춤(스펙 안 도우미의 expect 포함) · record ◐ = expect.soft 만 · note ○ = 기록만
  */
 export type FlowStepKind = typeof FlowStepKind[keyof typeof FlowStepKind];
 
@@ -692,11 +710,14 @@ export type FlowStepKind = typeof FlowStepKind[keyof typeof FlowStepKind];
 export const FlowStepKind = {
   gate: 'gate',
   record: 'record',
+  note: 'note',
 } as const;
 
 export interface FlowStep {
+  /** @pattern ^[A-Z]\d+\.\d+$ */
+  id: string;
   title: string;
-  /** gate = 틀리면 동선이 멈춤 · record = expect.soft */
+  /** gate ● = 틀리면 동선이 멈춤(스펙 안 도우미의 expect 포함) · record ◐ = expect.soft 만 · note ○ = 기록만 */
   kind: FlowStepKind;
   /** 조건부 단계 */
   cond: boolean;
@@ -704,6 +725,8 @@ export interface FlowStep {
 }
 
 export interface FlowTest {
+  /** @pattern ^[A-Z]\d+$ */
+  id: string;
   spec: string;
   title: string;
   accounts: string[];

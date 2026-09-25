@@ -533,14 +533,19 @@ components:
         summary: { type: [object, "null"], additionalProperties: true }
     QaStep:
       type: object
-      required: [test, idx, title, status, ms]
+      required: [test, idx, title, status, ms, step_id]
       properties:
         test: { type: string }
         idx: { type: integer, minimum: -1, description: "-1 은 테스트 자체의 결과" }
+        step_id: { type: [string, "null"], pattern: '^[A-Z]\d+(\.\d+)?$', description: "제목 머리의 id(F1.8). idx -1 행은 테스트 id(F1). id 가 붙기 전 실행은 null" }
         title: { type: string }
         status: { type: string }
         ms: { type: [integer, "null"] }
-        error: { type: [string, "null"] }
+        error: { type: [string, "null"], description: "ANSI 를 뺀 20줄·2,000자까지" }
+        loc: { type: [string, "null"], description: "부른 자리 tests/flow.spec.ts:98. null 이면 t0·t1 은 result.json 에서 어림한 것" }
+        t0: { $ref: "#/components/schemas/NullableTime" }
+        t1: { $ref: "#/components/schemas/NullableTime" }
+        key: { type: string, description: "실행 상세·카탈로그에서만. 기준 실행과 맞추는 열쇠 — step_id, 옛 행은 같은 제목의 id(없으면 ~제목)" }
     QaFile:
       type: object
       required: [path, size, where]
@@ -619,16 +624,18 @@ components:
         wallMs: { type: [integer, "null"] }
     FlowStep:
       type: object
-      required: [title, kind, cond, soft]
+      required: [id, title, kind, cond, soft]
       properties:
+        id: { type: string, pattern: '^[A-Z]\d+\.\d+$' }
         title: { type: string }
-        kind: { enum: [gate, record], description: "gate = 틀리면 동선이 멈춤 · record = expect.soft" }
+        kind: { enum: [gate, record, note], description: "gate ● = 틀리면 동선이 멈춤(스펙 안 도우미의 expect 포함) · record ◐ = expect.soft 만 · note ○ = 기록만" }
         cond: { type: boolean, description: 조건부 단계 }
         soft: { type: array, items: { type: string } }
     FlowTest:
       type: object
-      required: [spec, title, accounts, steps]
+      required: [id, spec, title, accounts, steps]
       properties:
+        id: { type: string, pattern: '^[A-Z]\d+$' }
         spec: { type: string }
         title: { type: string }
         accounts: { type: array, items: { type: string } }

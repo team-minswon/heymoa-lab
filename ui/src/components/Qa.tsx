@@ -358,10 +358,12 @@ function Summary({ run, onOpen, history, base: baseParam, onBase }: {
   run: QaRunDetail; onOpen: (id: string) => void; history: QaHistory[]; base?: string; onBase: (id: string | undefined) => void;
 }) {
   const base = run.baseline;
-  const baseStep = new Map((base?.steps ?? []).map((s) => [`${s.test}\u0000${s.idx}`, s]));
+  // 서버가 두 실행의 단계에 같은 key(step_id, 옛 행은 제목으로 맞춘 id)를 붙입니다 — test+idx 는 단계를 끼우면 어긋납니다.
+  const baseStep = new Map((base?.steps ?? []).map((s) => [s.key, s]));
   const failed = run.steps.filter((s) => s.idx >= 0 && s.status !== "passed" && s.status !== "skipped");
   const failedTests = run.steps.filter((s) => s.idx === -1 && s.status !== "passed" && s.status !== "skipped");
-  const shots = run.files.filter((f) => /test-failed-\d+\.png$/.test(f.path) || /실패지점.*\.png$/.test(f.path));
+  // 실패 캡처: 지금 `steps/F1-실패-A.png`, 옛 실행 `steps/NN-실패지점-A.png`, Playwright `test-failed-N.png`.
+  const shots = run.files.filter((f) => /test-failed-\d+\.png$/.test(f.path) || /실패지점.*\.png$/.test(f.path) || /^steps\/[A-Z]\d+-실패-[AB]\.png$/.test(f.path));
   // summary 는 판정마다 모양이 달라 명세에서는 열어 둔 객체입니다.
   type Loose = { verdict: string; summary: Record<string, any> | null };
   const tr = run.checks.find((c) => c.name.startsWith("transcript") && c.verdict !== "skip") as Loose | undefined;
@@ -385,7 +387,7 @@ function Summary({ run, onOpen, history, base: baseParam, onBase }: {
           {failed.map((s) => (
             <div key={`${s.test}${s.idx}`} className="flex flex-col gap-1">
               <div className="text-[13px]"><span className="text-dim">{s.test} › </span><span className="font-medium text-bad">{s.title}</span>
-                {baseStep.get(`${s.test}\u0000${s.idx}`)?.status === "passed" && <span className="ml-2 text-[12px] text-warn">새 실패</span>}</div>
+                {baseStep.get(s.key)?.status === "passed" && <span className="ml-2 text-[12px] text-warn">새 실패</span>}</div>
               {s.error && <pre className="num whitespace-pre-wrap break-words border-l-2 border-[color:var(--lab-bad)] pl-3 text-[12.5px] leading-relaxed text-body">{s.error}</pre>}
             </div>
           ))}
@@ -466,12 +468,12 @@ function Summary({ run, onOpen, history, base: baseParam, onBase }: {
                       <td className="py-1.5" />
                     </tr>
                     {run.steps.filter((s) => s.test === t && s.idx >= 0).map((s) => {
-                      const b = baseStep.get(`${s.test}\u0000${s.idx}`);
+                      const b = baseStep.get(s.key);
                       const d = b?.ms != null && s.ms != null ? s.ms - b.ms : null;
                       const slow = d != null && d > 5000 && d > (b!.ms ?? 0) * 0.5;
                       return (
                         <tr key={s.idx} className="border-b border-line-soft last:border-b-0">
-                          <td className="w-8 py-1 pl-3 text-dim">{s.idx + 1}</td>
+                          <td className="w-8 py-1 pl-3 text-dim">{s.step_id ?? s.idx + 1}</td>
                           <td className="py-1 pr-2 font-sans text-body">{s.title}</td>
                           <td className={cn("py-1 pr-2 text-right whitespace-nowrap", s.status === "passed" || s.status === "skipped" ? "text-faint" : "text-bad")}>{STEP[s.status] ?? s.status}</td>
                           <td className="py-1 pr-2 text-right whitespace-nowrap text-body">{secs(s.ms)}</td>

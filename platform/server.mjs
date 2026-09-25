@@ -28,7 +28,7 @@ import { dirname, extname, join, resolve, sep, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { request as httpRequest } from "node:http";
-import { KEEP, PERIOD_OF_SLOT, QA_S3, comboRuns, kst, openDb, ulid, prunePlan, qaAbandon, qaCancelQueued, qaDispatch, qaEnqueue, qaReap } from "./labdb.mjs";
+import { KEEP, PERIOD_OF_SLOT, QA_S3, alignSteps, baselineRun, comboRuns, kst, openDb, parseSpec, ulid, prunePlan, qaAbandon, qaCancelQueued, qaDispatch, qaEnqueue, qaReap } from "./labdb.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
@@ -580,77 +580,6 @@ async function qaCombos() {
   return { source: "specs", combos };
 }
 
-// ── 조합 → 동선 → 단계 카탈로그 ─────────────────────────────────────────────
-// 스펙을 **정적으로** 읽습니다 — `test("…")`·`test.step("…")` 제목과 그 몸통의 판정 모양.
-// 코드가 바뀌면 다음 요청에 그대로 따라갑니다(캐시 없음, 파일이 작습니다).
-function strEnd(src, i) {
-  for (let j = i + 1; j < src.length; j++) {
-    if (src[j] === "\\") { j++; continue; }
-    if (src[j] === src[i]) return j;
-  }
-  return src.length;
-}
-/** `from` 의 여는 괄호에 맞는 닫는 괄호. 문자열·템플릿·주석은 건너뜁니다.
- *  ponytail: 정규식 리터럴 안의 따옴표·괄호는 모릅니다 — 스펙에 그런 정규식이 생기면 여기서 어긋납니다. */
-function closeOf(src, from) {
-  const open = src[from], close = { "{": "}", "(": ")" }[open];
-  let depth = 0;
-  for (let i = from; i < src.length; i++) {
-    const c = src[i];
-    if (c === '"' || c === "'" || c === "`") { i = strEnd(src, i); continue; }
-    if (c === "/" && src[i + 1] === "/") { i = src.indexOf("\n", i); if (i < 0) return src.length; continue; }
-    if (c === "/" && src[i + 1] === "*") { i = src.indexOf("*/", i) + 1; continue; }
-    if (c === open) depth++;
-    else if (c === close && --depth === 0) return i;
-  }
-  return src.length;
-}
-const unquote = (s) => {
-  const t = s.trim();
-  if (!/^["'`]/.test(t)) return null;
-  return t.slice(1, strEnd(t, 0)).replace(/\$\{[^}]*\}/g, "…");
-};
-/** `expect.soft(값, "메시지")` 의 메시지들. 메시지가 없으면 값의 식을 냅니다. */
-function softChecks(body) {
-  const out = [];
-  for (const m of body.matchAll(/expect\.soft\(/g)) {
-    const open = m.index + m[0].length - 1, args = body.slice(open + 1, closeOf(body, open));
-    let depth = 0, cut = -1;
-    for (let i = 0; i < args.length && cut < 0; i++) {
-      const c = args[i];
-      if (c === '"' || c === "'" || c === "`") i = strEnd(args, i);
-      else if ("([{".includes(c)) depth++;
-      else if (")]}".includes(c)) depth--;
-      else if (c === "," && depth === 0) cut = i;
-    }
-    out.push((cut >= 0 && unquote(args.slice(cut + 1))) || args.slice(0, cut >= 0 ? cut : undefined).trim());
-  }
-  return out;
-}
-const TEST_RE = /(?<![.\w])test\(\s*(["'`])((?:\\.|(?!\1)[^\\])*)\1\s*,\s*async\s*\(\s*\{([^}]*)\}[^)]*\)\s*=>\s*\{/g;
-const STEP_RE = /(if\s*\([^)]*\)\s*)?await\s+test\.step\(\s*(["'`])((?:\\.|(?!\2)[^\\])*)\2\s*,\s*async\s*\(\s*\)\s*=>\s*\{/g;
-function parseSpec(src, spec) {
-  const tests = [];
-  for (const t of src.matchAll(TEST_RE)) {
-    const open = t.index + t[0].length - 1, end = closeOf(src, open), body = src.slice(open, end);
-    const accounts = t[3].split(",").map((x) => x.split(":")[0].trim()).filter((x) => /^[ab]$/.test(x)).map((x) => x.toUpperCase());
-    const steps = [];
-    for (const s of body.matchAll(STEP_RE)) {
-      const so = s.index + s[0].length - 1, sb = body.slice(so, closeOf(body, so));
-      const soft = softChecks(sb);
-      const hard = /\bexpect(\.poll)?\s*\(|throw new Error/.test(sb.replace(/expect\.soft\(/g, ""));
-      steps.push({ title: s[3], cond: !!s[1], kind: !hard && soft.length ? "record" : "gate", soft });
-    }
-    tests.push({ spec, title: t[2], accounts, steps });
-  }
-  return {
-    tests,
-    // 대표 노트(title 없는 note)를 만드는 스펙이면 run.sh 가 뒤에 전사 대조를, 노트가 있으면 DB 판정을 붙입니다.
-    db: /note\(\s*["']note["']/.test(src),
-    transcript: /note\(\s*["']note["']\s*,\s*\{\s*url/.test(src),
-  };
-}
-
 async function transcriptRule() {
   const src = await readFile(join(QA_DIR, "transcript_check.py"), "utf8").catch(() => "");
   const v = (k) => Number(new RegExp(`^${k}\\s*=\\s*([\\d.]+)`, "m").exec(src)?.[1]);
@@ -690,7 +619,10 @@ async function qaCatalog(slot = null) {
       last: lastRow ? {
         id: lastRow.id, at: lastRow.started_at, status: lastRow.status,
         wallMs: lastRow.ended_at ? Date.parse(lastRow.ended_at) - Date.parse(lastRow.started_at) : null,
-        steps: db.prepare("SELECT test, idx, title, status, ms FROM qa_steps WHERE run_id = ? ORDER BY test, idx").all(lastRow.id),
+        // 흐름도는 스펙의 id 로 찾습니다. id 가 붙기 전 실행은 제목으로 맞춥니다(alignSteps).
+        steps: alignSteps(parsed.flatMap((p) => p.tests).flatMap((t) => [{ test: t.title, idx: -1, title: t.title, step_id: t.id },
+          ...t.steps.map((s, idx) => ({ test: t.title, idx, title: s.title, step_id: s.id }))]),
+          db.prepare("SELECT test, idx, step_id, title, status, ms FROM qa_steps WHERE run_id = ? ORDER BY test, idx").all(lastRow.id)).baseline,
         checks: db.prepare("SELECT name, verdict, summary FROM qa_checks WHERE run_id = ?").all(lastRow.id)
           .map((k) => ({ ...k, summary: k.summary ? JSON.parse(k.summary) : null })),
       } : null,
@@ -929,21 +861,16 @@ async function sendS3File(res, id, rel) {
   res.end();
 }
 
-const qaSteps = (id) => db.prepare("SELECT test, idx, title, status, ms, error FROM qa_steps WHERE run_id = ? ORDER BY test, idx").all(id);
-/** 비교(SHA·단계 소요·새 실패)의 기준. `base` 를 주면 그 실행(A/B), 아니면 같은 조합에서 이 실행 전의 마지막 통과. */
-function qaBaseline(r, base) {
-  const cols = `SELECT r.id, r.started_at, r.ended_at, r.deployment_id, d.act_server, d.act_ai, d.act_web
-      FROM qa_runs r LEFT JOIN deployments d ON d.id = r.deployment_id`;
-  if (!base && !r.combo) return null;
-  const b = base ? db.prepare(`${cols} WHERE r.id = ?`).get(base)
-    // 가짜 업체 실행과 진짜 실행은 서로의 기준이 되지 않습니다 — 소요·새 실패가 섞입니다(fakes 가 같은 배포끼리만).
-    : db.prepare(`${cols} WHERE r.combo = ? AND r.status = 'pass' AND r.started_at < ?
-        AND COALESCE(json_extract(d.config, '$.fakes'), '[]') = COALESCE((SELECT json_extract(config, '$.fakes') FROM deployments WHERE id = ?), '[]')
-        ORDER BY r.started_at DESC LIMIT 1`).get(r.combo, r.started_at, r.deployment_id ?? null);
+const qaSteps = (id) => db.prepare("SELECT test, idx, step_id, title, status, ms, error, loc, t0, t1 FROM qa_steps WHERE run_id = ? ORDER BY test, idx").all(id);
+/** 실행의 단계와 비교 기준(SHA·단계 소요·새 실패). `base` 를 주면 그 실행(A/B), 아니면 같은 조합·같은 업체 모드에서 이 실행 전의 마지막 통과.
+ *  두 쪽 단계에 같은 `key` 를 붙입니다(step_id, 옛 행은 id 뗀 제목) — 화면은 key 로만 맞춥니다. */
+function qaStepsAndBaseline(r, base) {
+  const b = baselineRun(db, r, base);
+  const { steps, baseline } = alignSteps(qaSteps(r.id), b ? qaSteps(b.id) : []);
   // 없으면 null — undefined 면 JSON 에서 키가 빠져 명세(QaRunDetail.baseline 필수)와 어긋납니다.
-  return !b ? null : { id: b.id, at: b.started_at, deploymentId: b.deployment_id,
+  return { steps, baseline: !b ? null : { id: b.id, at: b.started_at, deploymentId: b.deployment_id,
     wallMs: b.ended_at ? Date.parse(b.ended_at) - Date.parse(b.started_at) : null,
-    sha: { server: b.act_server, ai: b.act_ai, web: b.act_web }, steps: qaSteps(b.id) };
+    sha: { server: b.act_server, ai: b.act_ai, web: b.act_web }, steps: baseline } };
 }
 
 /** `/api/qa*` 를 받습니다. 처리했으면 true, 아니면 undefined (아래 404 로 갑니다). */
@@ -1020,8 +947,7 @@ async function qaRoute(req, res, p, actor) {
       checks: db.prepare("SELECT name, verdict, summary FROM qa_checks WHERE run_id = ?").all(m[1])
         .map((k) => ({ ...k, summary: parseJson(k.summary) })),
       files, s3: `${QA_S3}/${m[1]}/`,
-      steps: qaSteps(m[1]),
-      baseline: qaBaseline(r, base),
+      ...qaStepsAndBaseline(r, base),
     });
     return true;
   }

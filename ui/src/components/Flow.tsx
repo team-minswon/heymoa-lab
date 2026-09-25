@@ -132,18 +132,21 @@ function Accounts({ list }: { list: string[] }) {
   );
 }
 
-/** 판정의 모양. 색이 아니라 **모양**으로 가릅니다 — 신호색은 결과(통과·실패) 전용입니다. */
-function Node({ kind }: { kind: "gate" | "record" }) {
-  return kind === "gate"
-    ? <span aria-hidden className="relative z-[1] mt-[5px] size-2.5 shrink-0 rounded-full bg-body" />
-    : <span aria-hidden className="relative z-[1] mt-[5px] size-2.5 shrink-0 rounded-full border-[1.5px] border-dashed border-body bg-panel" />;
+/** 판정의 모양. 색이 아니라 **모양**으로 가릅니다 — 신호색은 결과(통과·실패) 전용입니다.
+ *  ● 틀리면 멈춤 · ◐ expect.soft(판정하고 계속, 틀리면 실행은 실패) · ○ 기록만 */
+type Kind = "gate" | "record" | "note";
+function Node({ kind }: { kind: Kind }) {
+  const base = "relative z-[1] mt-[5px] size-2.5 shrink-0 rounded-full";
+  if (kind === "gate") return <span aria-hidden className={cn(base, "bg-body")} />;
+  if (kind === "record") return <span aria-hidden className={cn(base, "border-[1.5px] border-body bg-[linear-gradient(90deg,var(--lab-body)_50%,var(--lab-panel)_50%)]")} />;
+  return <span aria-hidden className={cn(base, "border-[1.5px] border-dashed border-body bg-panel")} />;
 }
 
-export function Legend() {
+const KIND_LABEL: [Kind, string][] = [["gate", "멈춤"], ["record", "판정·계속"], ["note", "기록"]];
+export function Legend({ kinds }: { kinds: Set<string> }) {
   return (
     <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11.5px] text-faint">
-      <span className="inline-flex items-center gap-1.5"><Node kind="gate" /> 멈춤</span>
-      <span className="inline-flex items-center gap-1.5"><Node kind="record" /> 기록</span>
+      {KIND_LABEL.filter(([k]) => kinds.has(k)).map(([k, l]) => <span key={k} className="inline-flex items-center gap-1.5"><Node kind={k} /> {l}</span>)}
       <span className="inline-flex items-center gap-1"><Check className="size-3.5 text-[color:var(--lab-ok)]" />
         <X className="-ml-1 size-3.5 text-[color:var(--lab-bad)]" /> 지난 실행</span>
     </div>
@@ -153,7 +156,7 @@ export function Legend() {
 type StepLast = Map<string, { status: string; ms: number | null }>;
 
 function Lane({ test, last, compact }: { test: FlowTest; last: StepLast; compact?: boolean }) {
-  const self = last.get(`${test.title}\u0000${test.title}\u0000-1`);
+  const self = last.get(test.id);
   return (
     <li className="border-t border-line">
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 py-1.5">
@@ -163,7 +166,7 @@ function Lane({ test, last, compact }: { test: FlowTest; last: StepLast; compact
       </div>
       <ol className="relative pb-1.5 before:absolute before:top-2 before:bottom-3 before:left-[4.5px] before:w-px before:bg-line">
         {test.steps.map((s, i) => {
-          const r = last.get(`${test.title}\u0000${s.title}`);
+          const r = last.get(s.id);
           return (
             <li key={i} className="flex gap-2.5 py-[3px]">
               <Node kind={s.kind} />
@@ -193,8 +196,8 @@ function Lane({ test, last, compact }: { test: FlowTest; last: StepLast; compact
  */
 export function FlowDiagram({ entry, compact }: { entry: ComboEntry; compact?: boolean }) {
   const last: StepLast = new Map();
-  for (const s of entry.last?.steps ?? [])
-    last.set(s.idx === -1 ? `${s.test}\u0000${s.title}\u0000-1` : `${s.test}\u0000${s.title}`, { status: s.status, ms: s.ms });
+  // 서버가 지난 실행 단계에 스펙 id 를 key 로 붙여 줍니다(옛 실행은 제목으로 맞춘 id).
+  for (const s of entry.last?.steps ?? []) if (s.key) last.set(s.key, { status: s.status, ms: s.ms });
   const check = (name: string) => entry.last?.checks.find((c) => c.name === name || c.name.startsWith(`${name}:`));
   return (
     <div role="group" aria-label={`조합 ${entry.label} 의 흐름`} className="flex flex-col gap-2">
@@ -206,7 +209,7 @@ export function FlowDiagram({ entry, compact }: { entry: ComboEntry; compact?: b
         {entry.last && <span className="num inline-flex items-center gap-1 text-[12px] text-faint"><Mark status={entry.last.status} />
           {when(entry.last.at)} · {fmtDur(entry.last.wallMs)}</span>}
       </div>
-      {!compact && <Legend />}
+      {!compact && <Legend kinds={new Set([...entry.tests.flatMap((t) => t.steps.map((s) => s.kind)), ...entry.post.map((p) => p.kind)])} />}
       <ol className="flex flex-col">
         {entry.tests.map((t) => <Lane key={`${t.spec}:${t.title}`} test={t} last={last} compact={compact} />)}
         {entry.post.length > 0 && (
