@@ -1,0 +1,28 @@
+/** F3.4 이어받기 판정. 문제 목록을 돌려주고 비면 통과입니다. 화면 없이 돌아서 qa/resume.test.mjs 가 잘못된 대역으로 빨강을 봅니다. */
+export type Resume = {
+  turnId: string;               // F3.1 POST 202 의 turnId
+  postsAfterReopen: number;     // 다시 연 뒤 나간 POST /messages 수
+  activeTurnId: string | null;  // 다시 연 뒤 첫 GET /messages 의 activeTurn.turnId
+  cursor: string | null;        // 그 GET 의 cursor
+  afters: (string | null)[];    // 다시 연 뒤 나간 GET …/turns/{turnId}/events 의 after
+  prefix: string;               // 닫기 전 화면에 흐르던 답의 앞부분
+  final: string;                // 다시 연 화면에서 끝난 답
+  stored: string;               // 새로고침 뒤(GET /messages 로만 그린) 같은 답
+};
+
+const flat = (s: string) => s.replace(/\s+/g, " ").trim();
+
+export function resumeProblems(r: Resume): string[] {
+  const out: string[] = [];
+  if (r.postsAfterReopen) out.push(`다시 연 뒤 POST /messages ${r.postsAfterReopen}번 — 재질문`);
+  if (r.activeTurnId !== r.turnId) out.push(`GET /messages 의 activeTurn ${r.activeTurnId} ≠ ${r.turnId}`);
+  if (!r.afters.length) out.push("다시 연 뒤 events 요청이 없음");
+  else if (!r.afters[0]) out.push("events 요청에 after 가 없음 — 처음부터 재생");
+  else if (r.cursor && r.afters[0] !== r.cursor) out.push(`events after ${r.afters[0]} ≠ GET 의 cursor ${r.cursor}`);
+  const final = flat(r.final), head = flat(r.prefix).slice(0, 20);
+  if (!final.startsWith(head)) out.push("끝난 답이 닫기 전 앞부분으로 시작하지 않음");
+  else if (final.indexOf(head, 1) > 0) out.push("앞부분이 두 번 나옴 — 중복");
+  if (final.length <= flat(r.prefix).length) out.push("다시 연 뒤 답이 늘지 않음");
+  if (final !== flat(r.stored)) out.push("화면 답 ≠ 새로고침 뒤 저장된 답(누락·중복)");
+  return out;
+}

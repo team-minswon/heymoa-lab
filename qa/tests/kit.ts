@@ -53,8 +53,31 @@ export async function snap(page: Page, name: string, id = current ?? testId() ??
   note("snap", { file });
 }
 
+// 대기값은 여기 한 곳. 줄마다 출처(원고 길이·실측 RUN)를 답니다. 다시 잴 때는 `./lab db show <단계>` 의 초 칸.
+export const WAIT = {
+  record: 150_000,        // 녹음: 원고 마지막 어절까지. 원고 111.6초, 실측 117–125초(115초 고정이던 131958Z 는 끝 두 줄 누락)
+  recordFake: 120_000,    // 가짜 soniox 는 원고를 안 흘려 마지막 어절이 오지 않음 — 원고 111.6초 + 8초 고정(L-149)
+  speakersSame: 90_000,   // F1.8 종료한 화면 화자: 실측 20–60초(가짜 38초)
+  speakersNew: 60_000,    // F2.1 새로 연 화면 화자: 실측 4–6초
+  speakersReload: 180_000,// F2.1 새로고침 뒤
+  state: 30_000,          // 상태 전이(기록 중·중지됨·종료됨)
+  analysis: 3 * 60_000,   // 분석 자동 요청 — 그대로(실측 3–21초)
+  analysisDone: 10 * 60_000,
+  chat: 3 * 60_000,       // 채팅 답 — 그대로
+  lateLine: 30_000,       // F1.9 늦게 연 탭에 새 전사 줄: 가짜 soniox 는 몇 초마다 한 줄, 진짜는 원고 한 줄이 3–9초
+  tabClosed: 5_000,       // F3.3 탭을 닫은 사이 ai 가 스트림에 계속 쓰게 두는 시간(답이 끝나기 전에 돌아와야 이어받기를 봄)
+} as const;
+
+/** 이름 있는 대기. 결과와 걸린 시간을 `wait` 줄로 남깁니다 — 대기값을 다시 잴 근거. 시간이 다 되면 false. */
+export async function waited(id: keyof typeof WAIT, until: (ms: number) => Promise<unknown>, reason?: string) {
+  const ms = WAIT[id], t = Date.now();
+  const ok = await until(ms).then(() => true, () => false);
+  note("wait", { id, ms, ok, took: Date.now() - t, ...(reason ? { reason } : {}) });
+  return ok;
+}
+
 /** 가짜 업체(env 의 LAB_FAKE → QA_FAKE)면 그 업체 결과에 기댄 단언을 건너뜁니다. 건너뛴 사실은 annotation 으로 남습니다. */
-const FAKE = (process.env.QA_FAKE ?? "").split(",").filter(Boolean);
+export const FAKE = (process.env.QA_FAKE ?? "").split(",").filter(Boolean);
 export function real(vendor: "soniox" | "pyannote" | "llm", why: string) {
   if (!FAKE.includes(vendor)) return true;
   base.info().annotations.push({ type: "가짜-제외", description: `${vendor} — ${why}` });
