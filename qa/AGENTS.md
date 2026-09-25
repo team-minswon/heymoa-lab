@@ -9,7 +9,7 @@
 
 ```bash
 ./lab up 1 server=<40자 SHA> ai=<40자 SHA> web=<40자 SHA> --origin public   # 저장소 루트에서
-qa/seed.sh 1                  # QA 계정 A·B + 워크스페이스 + 토큰(12시간). `./lab reset` 뒤나 12시간이 지나면 다시
+qa/seed.sh 1                  # QA 계정 A·B + 워크스페이스 + 토큰(12시간). run.sh 가 남은 시간 1시간 미만이면 알아서 다시 돌립니다
 qa/run.sh 1 smoke             # 조합 이름 또는 스펙 경로
 ```
 
