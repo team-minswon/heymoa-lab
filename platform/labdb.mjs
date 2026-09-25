@@ -16,7 +16,7 @@ import { DatabaseSync } from "node:sqlite";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -116,6 +116,18 @@ const MIGRATIONS = [`
   UPDATE deployments SET period = (SELECT s.id FROM s WHERE s.slot = deployments.slot AND s.started_at <= deployments.started_at
     ORDER BY s.started_at DESC LIMIT 1);
   CREATE INDEX deployments_period ON deployments(period);
+`, `
+  -- 테스트·단계 id(F1.8)와 실패 해석. 1–5단계(명세 2026-09-25)가 쓰는 열을 한 덩어리로. 인덱스는 두지 않습니다(행이 적음).
+  -- step_id: 제목 머리의 id(idx -1 행은 테스트 id). 옛 행은 NULL 이고 제목으로 맞춥니다(alignSteps).
+  -- loc·t0·t1: kit 의 step() 이 남긴 호출 위치와 시각 창. loc 가 NULL 이면 t0·t1 은 result.json 에서 어림한 것입니다.
+  ALTER TABLE qa_steps ADD COLUMN step_id TEXT;
+  ALTER TABLE qa_steps ADD COLUMN rule TEXT;
+  ALTER TABLE qa_steps ADD COLUMN loc TEXT;
+  ALTER TABLE qa_steps ADD COLUMN t0 TEXT;
+  ALTER TABLE qa_steps ADD COLUMN t1 TEXT;
+  ALTER TABLE qa_runs ADD COLUMN cause TEXT;
+  ALTER TABLE qa_runs ADD COLUMN lab_sha TEXT;
+  ALTER TABLE qa_runs ADD COLUMN digest TEXT;
 `];
 
 export function openDb(path = DB_PATH) {
@@ -326,29 +338,183 @@ const short = (s) => (s ? (SHA.test(s) ? s.slice(0, 8) : s) : "—");
 const line = (d) => `배포 ${d.id} ${d.status} · server ${short(d.act?.server ?? d.act_server)} · ai ${short(d.act?.ai ?? d.act_ai)} · web ${short(d.act?.web ?? d.act_web)}`;
 
 // ── QA ──────────────────────────────────────────────────────────────────────
+// 스펙을 **정적으로** 읽습니다 — `test("…")`·`test.step("…")` 제목과 그 몸통의 판정 모양.
+// 코드가 바뀌면 다음 요청에 그대로 따라갑니다(캐시 없음, 파일이 작습니다).
+function strEnd(src, i) {
+  for (let j = i + 1; j < src.length; j++) {
+    if (src[j] === "\\") { j++; continue; }
+    if (src[j] === src[i]) return j;
+  }
+  return src.length;
+}
+/** `from` 의 여는 괄호에 맞는 닫는 괄호. 문자열·템플릿·주석은 건너뜁니다.
+ *  ponytail: 정규식 리터럴 안의 따옴표·괄호는 모릅니다 — 스펙에 그런 정규식이 생기면 여기서 어긋납니다. */
+function closeOf(src, from) {
+  const open = src[from], close = { "{": "}", "(": ")" }[open];
+  let depth = 0;
+  for (let i = from; i < src.length; i++) {
+    const c = src[i];
+    if (c === '"' || c === "'" || c === "`") { i = strEnd(src, i); continue; }
+    if (c === "/" && src[i + 1] === "/") { i = src.indexOf("\n", i); if (i < 0) return src.length; continue; }
+    if (c === "/" && src[i + 1] === "*") { i = src.indexOf("*/", i) + 1; continue; }
+    if (c === open) depth++;
+    else if (c === close && --depth === 0) return i;
+  }
+  return src.length;
+}
+const unquote = (s) => {
+  const t = s.trim();
+  if (!/^["'`]/.test(t)) return null;
+  return t.slice(1, strEnd(t, 0)).replace(/\$\{[^}]*\}/g, "…");
+};
+/** `expect.soft(값, "메시지")` 의 메시지들. 메시지가 없으면 값의 식을 냅니다. */
+function softChecks(body) {
+  const out = [];
+  for (const m of body.matchAll(/expect\.soft\(/g)) {
+    const open = m.index + m[0].length - 1, args = body.slice(open + 1, closeOf(body, open));
+    let depth = 0, cut = -1;
+    for (let i = 0; i < args.length && cut < 0; i++) {
+      const c = args[i];
+      if (c === '"' || c === "'" || c === "`") i = strEnd(args, i);
+      else if ("([{".includes(c)) depth++;
+      else if (")]}".includes(c)) depth--;
+      else if (c === "," && depth === 0) cut = i;
+    }
+    out.push((cut >= 0 && unquote(args.slice(cut + 1))) || args.slice(0, cut >= 0 ? cut : undefined).trim());
+  }
+  return out;
+}
+const TEST_RE = /(?<![.\w])test\(\s*(["'`])((?:\\.|(?!\1)[^\\])*)\1\s*,\s*async\s*\(\s*\{([^}]*)\}[^)]*\)\s*=>\s*\{/g;
+export const STEP_RE = /(if\s*\([^)]*\)\s*)?await\s+(?:test\.)?step\(\s*(["'`])((?:\\.|(?!\2)[^\\])*)\2\s*,\s*async\s*\(\s*\)\s*=>\s*\{/g;
+/** 테스트·단계 제목의 id 머리(`F1 `·`F1.8 `). qa/tests/kit.ts 의 ID_RE 와 같은 모양입니다. */
+export const ID_RE = /^([A-Z]\d+(?:\.\d+)?) /;
+export const stepId = (title) => ID_RE.exec(title ?? "")?.[1] ?? null;
+const bare = (title) => String(title ?? "").replace(ID_RE, "");
+/** 스펙 한 파일의 테스트·단계. id 가 없거나 겹치면 던집니다 — 번호가 기준 비교·이력의 열쇠라서입니다. */
+export function parseSpec(src, spec) {
+  const tests = [], seen = new Set();
+  const HARD = /\bexpect(\.poll)?\s*\(|throw new Error/;
+  const hardIn = (body) => HARD.test(body.replace(/expect\.soft\(/g, ""));
+  // 단계가 부르는 스펙 안 도우미(newMeeting·status·ask …)에 hard 판정이 있으면 그 단계도 ● 입니다.
+  const helpers = new Map();
+  for (const m of src.matchAll(/(?:function\s+(\w+)\s*\(|const\s+(\w+)\s*=\s*(?:async\s*)?\([^)]*\)\s*(?::[^=]+)?=>\s*)/g)) {
+    const at = m.index + m[0].length, brace = m[1] ? src.indexOf("{", at) : src[at] === "{" ? at : -1;
+    helpers.set(m[1] ?? m[2], brace >= 0 ? src.slice(brace, closeOf(src, brace)) : src.slice(at, src.indexOf("\n", at)));
+  }
+  const hardHelpers = new Set();
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [name, body] of helpers)
+      if (!hardHelpers.has(name) && (hardIn(body) || [...hardHelpers].some((h) => new RegExp(`\\b${h}\\(`).test(body)))) { hardHelpers.add(name); grew = true; }
+  }
+  const calls = (body) => [...hardHelpers].some((h) => new RegExp(`\\b${h}\\(`).test(body));
+  const own = (title, what) => {
+    const id = stepId(title);
+    if (!id) throw new Error(`${spec}: ${what} 제목에 id 가 없습니다 — 「${title}」`);
+    if (seen.has(id)) throw new Error(`${spec}: id ${id} 가 겹칩니다 — 「${title}」`);
+    seen.add(id);
+    return id;
+  };
+  for (const t of src.matchAll(TEST_RE)) {
+    const open = t.index + t[0].length - 1, end = closeOf(src, open), body = src.slice(open, end);
+    const accounts = t[3].split(",").map((x) => x.split(":")[0].trim()).filter((x) => /^[ab]$/.test(x)).map((x) => x.toUpperCase());
+    const id = own(t[2], "테스트");
+    if (id.includes(".")) throw new Error(`${spec}: 테스트 id 에 점이 있습니다 — 「${t[2]}」`);
+    const steps = [];
+    for (const s of body.matchAll(STEP_RE)) {
+      const so = s.index + s[0].length - 1, sb = body.slice(so, closeOf(body, so));
+      const sid = own(s[3], "단계");
+      if (!sid.startsWith(`${id}.`)) throw new Error(`${spec}: 단계 ${sid} 가 테스트 ${id} 밖의 번호입니다`);
+      const soft = softChecks(sb);
+      const hard = hardIn(sb) || calls(sb);
+      // ● 틀리면 멈춤 · ◐ expect.soft(판정하고 계속) · ○ note 만
+      steps.push({ id: sid, title: s[3], cond: !!s[1], kind: hard ? "gate" : soft.length ? "record" : "note", soft });
+    }
+    tests.push({ id, spec, title: t[2], accounts, steps });
+  }
+  return {
+    tests,
+    // 대표 노트(title 없는 note)를 만드는 스펙이면 run.sh 가 뒤에 전사 대조를, 노트가 있으면 DB 판정을 붙입니다.
+    db: /note\(\s*["']note["']/.test(src),
+    transcript: /note\(\s*["']note["']\s*,\s*\{\s*url/.test(src),
+  };
+}
+
+/** 두 실행의 단계를 맞춥니다. 둘 다 step_id 가 있으면 id, 한쪽이 옛 행(id 없음)이면 id 머리를 뗀 테스트·단계 제목으로.
+ *  test+idx 로는 맞추지 않습니다 — 단계를 끼우거나 조건부 단계가 빠지면 어긋납니다. 행마다 `key` 를 붙여 돌려줍니다. */
+export function alignSteps(steps, base = []) {
+  const text = (s) => s.idx < 0 ? bare(s.test) : `${bare(s.test)} › ${bare(s.title)}`;
+  const idOf = new Map();
+  for (const s of [...steps, ...base]) if (s.step_id) idOf.set(text(s), s.step_id);
+  const key = (s) => ({ ...s, key: s.step_id ?? idOf.get(text(s)) ?? `~${text(s)}` });
+  return { steps: steps.map(key), baseline: base.map(key) };
+}
+
+/** 비교의 기준 실행. `base` 를 주면 그 실행, 아니면 같은 조합에서 이 실행 전의 마지막 통과.
+ *  가짜 업체 실행과 진짜 실행은 서로의 기준이 되지 않습니다 — 소요·새 실패가 섞입니다(fakes 가 같은 배포끼리만). */
+export function baselineRun(db, r, base) {
+  const cols = `SELECT r.id, r.started_at, r.ended_at, r.deployment_id, d.act_server, d.act_ai, d.act_web
+      FROM qa_runs r LEFT JOIN deployments d ON d.id = r.deployment_id`;
+  if (base) return db.prepare(`${cols} WHERE r.id = ?`).get(base) ?? null;
+  if (!r.combo) return null;
+  return db.prepare(`${cols} WHERE r.combo = ? AND r.status = 'pass' AND r.started_at < ?
+      AND COALESCE(json_extract(d.config, '$.fakes'), '[]') = COALESCE((SELECT json_extract(config, '$.fakes') FROM deployments WHERE id = ?), '[]')
+      ORDER BY r.started_at DESC LIMIT 1`).get(r.combo, r.started_at, r.deployment_id ?? null) ?? null;
+}
+
 function walkSteps(suite, out = []) {
   for (const s of suite.suites ?? []) walkSteps(s, out);
   for (const spec of suite.specs ?? [])
     for (const t of spec.tests ?? [])
       for (const r of (t.results ?? []).slice(-1))
-        out.push({ test: spec.title, status: r.status, ms: r.duration, steps: (r.steps ?? []).filter((st) => (st.category ?? "test.step") === "test.step") });
+        out.push({ test: spec.title, status: r.status, ms: r.duration, start: r.startTime, errors: r.errors ?? [], errorLocation: r.errorLocation,
+          steps: (r.steps ?? []).filter((st) => (st.category ?? "test.step") === "test.step") });
   return out;
 }
+/** 저장하는 에러: ANSI 를 빼고 20줄·2,000자까지. 첫 줄만 두면 `?session=expired`(넷째 줄) 같은 증거가 사라집니다. */
+export const clipError = (msg) => msg == null ? null
+  : msg.replace(/\x1b\[[0-9;]*m/g, "").split("\n").slice(0, 20).join("\n").replace(/\s+$/, "").slice(0, 2000);
+const plus = (iso, ms) => (iso && ms != null ? new Date(Date.parse(iso) + ms).toISOString() : null);
+/** events.jsonl 의 `step` 줄 → `<test>\0<step>` 마다 { t0, t1, loc }. 끝 줄이 없으면(시간 초과) t1 은 비웁니다. */
+function stepWindows(lines) {
+  const w = new Map();
+  for (const raw of lines) {
+    let e; try { e = JSON.parse(raw); } catch { continue; }
+    if (e.kind !== "step" || !e.step) continue;
+    const k = `${e.test}\u0000${e.step}`;
+    if (e.phase === "start") w.set(k, { t0: e.at, t1: null, loc: e.loc ?? null });
+    else if (w.has(k) && !w.get(k).t1) w.get(k).t1 = e.at;
+  }
+  return w;
+}
 
-function qaFinish(db, id, exitCode, dir) {
+export function qaFinish(db, id, exitCode, dir) {
   const read = (f) => { try { return JSON.parse(readFileSync(join(dir, f), "utf8")); } catch { return null; } };
   const result = read("result.json");
   const st = result?.stats;
+  const ev = existsSync(join(dir, "events.jsonl")) ? readFileSync(join(dir, "events.jsonl"), "utf8").split("\n") : [];
+  const win = stepWindows(ev);
   db.exec("BEGIN IMMEDIATE");
   try {
     db.prepare("DELETE FROM qa_steps WHERE run_id = ?").run(id);
     db.prepare("DELETE FROM qa_checks WHERE run_id = ?").run(id);
-    const ins = db.prepare("INSERT OR REPLACE INTO qa_steps (run_id, test, idx, title, status, ms, error) VALUES (?,?,?,?,?,?,?)");
+    const ins = db.prepare(`INSERT OR REPLACE INTO qa_steps (run_id, test, idx, title, status, ms, error, step_id, loc, t0, t1)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)`);
     for (const t of result ? (result.suites ?? []).flatMap((s) => walkSteps(s)) : []) {
-      t.steps.forEach((s, i) => ins.run(id, t.test, i, s.title, s.error ? "failed" : "passed", s.duration ?? null,
-        s.error?.message?.replace(/\x1b\[[0-9;]*m/g, "").split("\n")[0].slice(0, 300) ?? null));
-      // 테스트 자체의 결과는 idx -1 로 — 단계가 다 통과해도 soft 실패로 테스트가 실패할 수 있습니다.
-      ins.run(id, t.test, -1, t.test, t.status, t.ms ?? null, null);
+      const tid = stepId(t.test);
+      // 단계 기록(kit 의 step())이 없는 옛 실행은 테스트 시작 + 앞 단계 소요의 합으로 어림합니다.
+      let cursor = t.start ?? null;
+      t.steps.forEach((s, i) => {
+        const sid = stepId(s.title), w = win.get(`${tid}\u0000${sid}`);
+        const t0 = w?.t0 ?? cursor, t1 = w?.t1 ?? plus(t0, s.duration);
+        cursor = plus(cursor, s.duration);
+        ins.run(id, t.test, i, s.title, s.error ? "failed" : "passed", s.duration ?? null, clipError(s.error?.message),
+          sid, w?.loc ?? null, t0, t1);
+      });
+      // 테스트 자체의 결과는 idx -1 로 — 단계가 다 통과해도 soft 실패로 테스트가 실패할 수 있고, 단계 밖 throw 는 여기에만 남습니다.
+      const loc = t.errorLocation?.file ? `${relative("/qa", t.errorLocation.file)}:${t.errorLocation.line}` : null;
+      ins.run(id, t.test, -1, t.test, t.status, t.ms ?? null, clipError(t.errors.map((e) => e.message ?? "").filter(Boolean).join("\n\n") || null),
+        tid, loc, t.start ?? null, plus(t.start, t.ms));
     }
     const tj = read("transcript.json");
     const txt = existsSync(join(dir, "transcript.txt")) ? readFileSync(join(dir, "transcript.txt"), "utf8") : "";
@@ -359,7 +525,6 @@ function qaFinish(db, id, exitCode, dir) {
         misassigned: t.misassigned, voice_label: t.voice_label, reasons: t.reasons }));
     else if (txt.startsWith("SKIP")) chk.run(id, "transcript", "skip", JSON.stringify({ reason: txt.split("\n")[0].slice(5) }));
     // 동선이 브라우저에서 내린 판정(events.jsonl 의 verdict 가 있는 줄). 지금은 채팅 담당자 하나입니다.
-    const ev = existsSync(join(dir, "events.jsonl")) ? readFileSync(join(dir, "events.jsonl"), "utf8").split("\n") : [];
     for (const raw of ev) {
       let e; try { e = JSON.parse(raw); } catch { continue; }
       if (e.kind === "chat-assignee") chk.run(id, e.kind, e.verdict, JSON.stringify({ q: e.q, a: e.a, names: e.names, bad: e.bad }));
@@ -546,6 +711,7 @@ const HELP = `labdb — 관제 DB (${DB_PATH})
   deploys [slot] [n]                배포 이력 (최신순)
   runs [n]                          QA 실행 (최신순)
   show <dep_…|data_…|RUN ID>        한 줄 전부 (JSON · 저장값 그대로라 시각은 UTC)
+  show <F1.8|F1>                    그 단계·테스트의 최근 20회 (결과 · 초 · 규칙 · 업체 모드)
   id <접두>                         <접두>_<ULID> 하나 (DB 안 씀 · 활동 기록 act_)
 
 실행자: LAB_ACTOR (관제가 이메일을 넣습니다) → 없으면 $USER`;
@@ -625,14 +791,16 @@ function main(argv) {
         return 4;
       }
       const gen = ensureDataGen(db, slot);
+      // 테스트 코드(qa/tests)의 판. 기준 실행과 견줄 때 「lab a→b」로 씁니다.
+      const labSha = run("git", ["-C", ROOT, "rev-parse", "HEAD"]);
       if (q) {
         // 대기열에서 온 것: 같은 줄을 RUN ID 로 바꿔 씁니다 — 넣은 사람·넣은 시각이 남습니다.
-        db.prepare(`UPDATE qa_runs SET id = ?, deployment_id = ?, data_gen_id = ?, specs = ?, pid = ?, status = 'running', started_at = ?
-            WHERE id = ?`).run(id, dep.id, gen, JSON.stringify(specs), pid, now(), queue);
+        db.prepare(`UPDATE qa_runs SET id = ?, deployment_id = ?, data_gen_id = ?, specs = ?, pid = ?, status = 'running', started_at = ?, lab_sha = ?
+            WHERE id = ?`).run(id, dep.id, gen, JSON.stringify(specs), pid, now(), labSha, queue);
       } else {
-        db.prepare(`INSERT INTO qa_runs (id, slot, deployment_id, data_gen_id, combo, specs, actor, source, pid, status, started_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
-          .run(id, slot, dep.id, gen, combo, JSON.stringify(specs), actorNow(), process.env.QA_SOURCE || "cli", pid, "running", now());
+        db.prepare(`INSERT INTO qa_runs (id, slot, deployment_id, data_gen_id, combo, specs, actor, source, pid, status, started_at, lab_sha)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
+          .run(id, slot, dep.id, gen, combo, JSON.stringify(specs), actorNow(), process.env.QA_SOURCE || "cli", pid, "running", now(), labSha);
       }
       mkdirSync(dir, { recursive: true });
       const parse = (v) => { try { return JSON.parse(v); } catch { return v; } };
@@ -695,13 +863,26 @@ function main(argv) {
     }
     case "show": {
       const id = a[0] ?? "";
+      if (/^[A-Z]\d+(\.\d+)?$/.test(id)) {
+        // 테스트·단계 하나의 최근 20회. 가짜 업체 실행은 표시만 — 소요를 견줄 때 섞지 마세요.
+        const rows = db.prepare(`SELECT s.run_id, s.status, s.ms, s.rule, s.loc, s.t0, r.combo, json_extract(d.config, '$.fakes') AS fakes
+            FROM qa_steps s JOIN qa_runs r ON r.id = s.run_id LEFT JOIN deployments d ON d.id = r.deployment_id
+            WHERE s.step_id = ? ORDER BY s.run_id DESC LIMIT 20`).all(id);
+        if (!rows.length) { console.error(`${id} 를 돈 실행이 없습니다 (id 가 붙기 전 실행은 제목으로만 남아 있습니다)`); return 1; }
+        console.log("RUN               결과     초     규칙              업체");
+        for (const r of rows) {
+          const f = JSON.parse(r.fakes ?? "[]");
+          console.log(`${r.run_id}  ${r.status.padEnd(7)} ${r.ms == null ? "    —" : String(Math.round(r.ms / 1000)).padStart(5)}  ${(r.rule ?? "—").padEnd(16)}  ${f.length ? `가짜 ${f.join(",")}` : "진짜"}`);
+        }
+        return 0;
+      }
       const row = id.startsWith("dep_") ? db.prepare("SELECT * FROM deployments WHERE id = ?").get(id)
         : id.startsWith("data_") ? db.prepare("SELECT * FROM data_generations WHERE id = ?").get(id)
         : db.prepare("SELECT * FROM qa_runs WHERE id = ?").get(id);
       if (!row) { console.error(`없습니다: ${id}`); return 1; }
       if (!id.startsWith("dep_") && !id.startsWith("data_")) {
         row.checks = db.prepare("SELECT name, verdict, summary FROM qa_checks WHERE run_id = ?").all(id);
-        row.steps = db.prepare("SELECT test, idx, title, status, ms FROM qa_steps WHERE run_id = ? ORDER BY test, idx").all(id);
+        row.steps = db.prepare("SELECT test, idx, step_id, title, status, ms, t0, t1, loc, rule, error FROM qa_steps WHERE run_id = ? ORDER BY test, idx").all(id);
       }
       console.log(JSON.stringify(row, null, 2));
       return 0;
