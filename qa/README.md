@@ -8,8 +8,8 @@
 
 ```bash
 ./lab up 1 server=<40자 SHA> ai=<SHA> web=<SHA> --origin public   # 박스는 server·ai 를 fetch 못 해 SHA 로
-qa/seed.sh 1                     # QA 계정 A(ADMIN)·B(MEMBER) + 워크스페이스를 DB 에 넣고 토큰을 만듭니다
 qa/run.sh 1 all                  # 조합 이름. 스펙 경로를 직접 줘도 됩니다: qa/run.sh 1 tests/flow.spec.ts -g 녹음
+                                 # 매번 seed(QA 계정 A(ADMIN)·B(MEMBER)·워크스페이스·토큰) 뒤 사전 점검 — qa/AGENTS.md
 ```
 
 | 조합 | 스펙 | 무엇 |
@@ -48,7 +48,7 @@ aws s3 sync s3://heymoa-lab-audio/qa/runs/<RUN ID>/ ~/Desktop/heymoa/lab-evidenc
 1. 프로젝트·노트·참여자(추가→빼기→다시 추가)·녹음 시작·중지·재개·종료 (약 3분)
 2. 화자 분리 → 분석 → 요약 수정 → 검토 완료 → 할 일 수정·완료·다시 열기 → 채팅 질의·연속 질의·새 대화 (분석 대기 포함 5~10분)
    2만 다시: `QA_NOTE_URL=$(cat qa/runs/<ID>/note.url) qa/run.sh 1 smoke -g " F2 "` (이미 확정이면 검토를 건너뜁니다)
-   동선 2 는 **같은 실행**의 `note.url` 만 씁니다 — 동선 1 이 노트를 못 만들었으면 바로 실패합니다.
+   동선 2 는 **같은 실행**의 `note.url` 만 씁니다 — 동선 1 이 회의를 끝내지 못했으면 「F1 을 따름」으로 건너뜁니다.
 
 **특수** `tests/special.spec.ts` — 두 계정이 같은 회의를 만집니다.
 - A 녹음 중에 B 가 종료 → A 의 ACTIVE 세션이 서버에서 끊긴다 (`MEETING_ENDED`·`TRUNCATED`·오디오 정산)

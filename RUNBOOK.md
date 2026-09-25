@@ -28,7 +28,7 @@ cd heymoa-lab && ./lab up 1
 
 ```bash
 ./lab safety 1     # 안전장치 열하나가 닫혀 있나 — 돌고 있는 컨테이너에 직접 묻습니다
-qa/seed.sh 1 && qa/run.sh 1 smoke   # 이 버전 조합이 맞물리나 — 회의 하나를 끝까지 (공개 주소 필요, qa/AGENTS.md)
+qa/run.sh 1 smoke                  # 이 버전 조합이 맞물리나 — 회의 하나를 끝까지 (공개 주소 필요, qa/AGENTS.md)
 ```
 
 ⚠️ **여러 벌은 한 번에 하나씩 띄웁니다.** 서버 하나 기동이 정점에서 **3.5 코어**를 쓰는데
@@ -120,7 +120,7 @@ export LAB_INSTANCE_ID=i-025c1d73572dd98d1   # safety 가 IMDS hop 을 볼 수 �
 
 ```bash
 ./lab safety 1     # IMDS hop 항목이 이제 skip 이 아니라 ✓ 여야 합니다
-qa/seed.sh 1 && qa/run.sh 1 smoke
+qa/run.sh 1 smoke
 ```
 
 ### 잊기 쉬운 것 넷
@@ -294,7 +294,7 @@ cat qa/runs/<RUN ID>/deploy.json
 
 `env-00N` 은 이름일 뿐이고 **배포 `dep_…` 와 데이터 세대 `data_…` 가 실체**입니다(루트 AGENTS 「식별자」).
 `up`·`restart` 가 요청한 SHA 와 도는 SHA 가 다르면 배포를 `failed` 로 남기고 비0 으로 끝나며,
-그 환경에서는 `qa/run.sh` 가 안 돕니다. 다시 띄우면 풀립니다. 사유는 `./lab deploys N` 의 ✗ 줄 —
+그 환경에서는 `qa/run.sh` 가 사전 점검 `pf:deploy` 에서 막힙니다(실행은 `infra/preflight` 로 목록에 남음). 다시 띄우면 풀립니다. 사유는 `./lab deploys N` 의 ✗ 줄 —
 `web 요청 … ≠ 실제 없음 (소스 HEAD … 가 컨테이너 기동 뒤에 바뀜)` 이면 워크트리만 옮겨지고 web 이 옛 빌드인 것입니다.
 
 ### 노브 조합을 저장해 두고 재사용

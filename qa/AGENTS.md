@@ -9,14 +9,26 @@
 
 ```bash
 ./lab up 1 server=<40자 SHA> ai=<40자 SHA> web=<40자 SHA> --origin public   # 저장소 루트에서
-qa/seed.sh 1                  # QA 계정 A·B + 워크스페이스 + 토큰(12시간). run.sh 가 남은 시간 1시간 미만이면 알아서 다시 돌립니다
-qa/run.sh 1 smoke             # 조합 이름 또는 스펙 경로
+qa/run.sh 1 smoke             # 조합 이름 또는 스펙 경로. 첫 줄 RUN=<ID>, Playwright 출력은 runs/<ID>/stdout.log
 ```
 
 `run.sh` 는 시작할 때 **관제 DB 에 running 으로 들어가고**(터미널 실행도 관제에 「도는 중」으로 보입니다), 끝나면 pass·fail·cut 과
 Playwright 단계 결과(`qa_steps`)·전사 대조와 채팅 담당자 판정(`qa_checks`)을 채웁니다. 실행은 시작 때의 **배포(`dep_…`)·데이터 세대(`data_…`)** 에 묶이고,
 실행 폴더에 `deploy.json`(그 배포 스냅샷), `report.md` 맨 위에 도는 SHA 셋이 적힙니다. 식별자 모델은 [루트 AGENTS](../AGENTS.md#식별자--무엇-위에서-돌았나).
-🔴 지금 배포가 `failed` 면 돌지 않고 멈춥니다 — 다시 띄우세요(억지로: `QA_ALLOW_FAILED_DEPLOY=1`).
+`run.sh` 는 행을 만든 뒤 매번 `seed.sh`(QA 계정 A·B·워크스페이스·토큰 12시간, 출력은 `seed.log`)를 돌리고 **사전 점검**(`preflight.json`)을 봅니다.
+막으면 Playwright 없이 `exit 1` 로 끝나고, 실행은 `cause=infra/preflight` 와 note(첫 증거, 예: `pf:token B 401`)로 목록에 남습니다. 따로 보기: `./lab qa preflight N`.
+
+| 항목 | 막음 |
+|---|---|
+| `pf:deploy` | 지금 배포가 `failed` (억지로: `QA_ALLOW_FAILED_DEPLOY=1` — 딱지만) |
+| `pf:web` | 공개 주소 `/` 가 5분 안에 200 이 아님 — `docker logs heymoa-env-00N-web-1` |
+| `pf:seed` | `seed.sh` 가 비0 — `runs/<ID>/seed.log` |
+| `pf:token` | A·B 가 테스트가 쓸 state(`QA_STATE_A/B`)로 `/v1/users/me` 200 이 아님. 토큰마다 exp 를 적습니다(값은 안 적음) |
+| `pf:keys` | 가짜가 아닌 업체의 키가 비었거나 compose 더미 기본값 (이름만 적음) |
+| `pf:disk` | `/` 여유 3GiB 미만 (10GiB 미만은 딱지) |
+| `pf:behind` · `pf:lab` | 막지 않음. SHA 가 dev·기준 통과보다 뒤인지(`web ↓17`, 지정했으면 `옛 버전(지정)`), 모르면 null · lab HEAD |
+
+돈 들이지 않고 토큰 실패 재현: 서명을 망가뜨린 사본으로 `QA_STATE_B=state/<사본>.json qa/run.sh 2 two-accounts`.
 
 결과는 `qa/runs/<ID>/` → `s3://heymoa-lab-audio/qa/runs/<ID>/` 로 올라가고, 로컬(맥)에서 받습니다:
 
@@ -61,15 +73,15 @@ aws s3 sync s3://heymoa-lab-audio/qa/runs/<ID>/ ~/Desktop/heymoa/lab-evidence/qa
 
 - 테스트·단계 제목 머리의 id(`F1`·`F1.8`)가 기준 비교·이력·`./lab db show F1.8` 의 열쇠입니다. **한 번 쓴 번호는 다시 쓰지 않습니다** — 단계를 빼면 번호를 비워 두고, 새 단계는 그 테스트의 다음 빈 번호를 받습니다. 없거나 겹치면 `/api/qa/catalog` 와 `platform/qa-ids.test.mjs` 가 빨갛습니다. 단계는 kit 의 `step()` 으로 씁니다(`test.step` 직접 쓰지 않음).
 
-- 동선 2 는 **같은 실행**의 `runs/<ID>/note.url` 만 씁니다. 동선 1 이 노트를 못 만들면 바로 실패합니다.
+- 동선 2 는 **같은 실행**의 `runs/<ID>/note.url` 만 씁니다. 동선 1 이 회의를 끝내지 못하면(F1.7 의 `note.ready` 가 없음) 동선 2 는 실패가 아니라 「F1 을 따름」으로 **건너뜁니다**.
   동선 2 만 다시: `QA_NOTE_URL=$(cat qa/runs/<ID>/note.url) qa/run.sh 1 smoke -g " F2 "`. `-g` 는 「파일 이름 + 제목」에 걸려서 `^F2` 는 아무것도 안 고릅니다.
 - 같은 환경에서 `run.sh` 둘은 못 돕니다(`runs/.lock-env-00N`, flock). 다른 환경끼리는 됩니다.
-- web 이 200 이 아니면 5분 기다리다 멈춥니다 — `docker logs heymoa-env-00N-web-1`.
+- 끊으려면 그룹째: `kill -TERM -<pgid>`(bash 는 앞에서 도는 자식이 끝날 때까지 덫을 미룹니다). 실행 note 에 `SIGTERM <UTC>` 가 남고 exit 143. 관제 취소는 `취소 · <누구>` 를 먼저 써서 덮이지 않습니다.
 - 워치독(하트비트 끊김)은 브라우저로 못 만듭니다. 소리는 영상에 안 담깁니다.
 
 ## 하지 말 것
 
-- `./lab down` — 볼륨까지 지웁니다. 다시 돌리려면 `./lab reset N` 후 `qa/seed.sh N`.
+- `./lab down` — 볼륨까지 지웁니다. 다시 돌리려면 `./lab reset N` (seed 는 run.sh 가 합니다).
 - 구글 로그인 자동화 — seed 가 대신합니다. 운영 전 Google 로그인은 사람이 손으로 한 번.
 - 원인 모를 ERROR·WARN 을 「무해」로 넘기기.
 

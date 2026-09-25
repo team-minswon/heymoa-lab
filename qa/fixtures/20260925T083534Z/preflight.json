@@ -1,0 +1,108 @@
+{
+ "at": "2026-09-25T08:35:38.735Z",
+ "slot": "env-002",
+ "run": "20260925T083534Z",
+ "blocked": [
+  "pf:token"
+ ],
+ "evidence": "pf:token B 401",
+ "items": [
+  {
+   "id": "pf:deploy",
+   "block": false,
+   "tag": null,
+   "value": "dep_01M3BFN61RYMCQ7T2G5BTY70EF ok",
+   "ev": "pf:deploy dep_01M3BFN61RYMCQ7T2G5BTY70EF"
+  },
+  {
+   "id": "pf:web",
+   "block": false,
+   "tag": null,
+   "value": 200,
+   "ev": "pf:web https://env-002.realillust.com 200"
+  },
+  {
+   "id": "pf:seed",
+   "block": false,
+   "tag": null,
+   "value": 0,
+   "ev": "pf:seed exit 0 (seed.log)"
+  },
+  {
+   "id": "pf:token",
+   "block": true,
+   "tag": null,
+   "value": {
+    "A": {
+     "status": 200,
+     "exp": "2026-09-25T20:35:35.000Z",
+     "state": "state/env-002-a.json"
+    },
+    "B": {
+     "status": 401,
+     "exp": "2026-09-25T19:24:56.000Z",
+     "state": "state/env-002-b.bad.json"
+    }
+   },
+   "ev": "pf:token B 401"
+  },
+  {
+   "id": "pf:keys",
+   "block": false,
+   "tag": null,
+   "value": [],
+   "ev": "pf:keys ok"
+  },
+  {
+   "id": "pf:disk",
+   "block": false,
+   "tag": null,
+   "value": 34509680640,
+   "ev": "pf:disk 여유 32.1GiB"
+  },
+  {
+   "id": "pf:behind",
+   "block": false,
+   "tag": "web 옛 버전(지정)",
+   "value": {
+    "web": {
+     "act": "8d7196350b3164db476a6c83f8c10db4e21e280a",
+     "req": "8d7196350b3164db476a6c83f8c10db4e21e280a",
+     "dev": 2,
+     "base": null,
+     "baseRun": null,
+     "older": null,
+     "fetchedAt": "2026-09-25T08:35:38.686Z",
+     "tag": "web 옛 버전(지정)"
+    },
+    "server": {
+     "act": "74e0848462ad8377b368c960dac33b39c5825468",
+     "req": "74e0848462ad8377b368c960dac33b39c5825468",
+     "dev": 0,
+     "base": null,
+     "baseRun": null,
+     "older": null
+    },
+    "ai": {
+     "act": "f632f60a9f3740b92f4b34c6457fe03c58ea6209",
+     "req": "f632f60a9f3740b92f4b34c6457fe03c58ea6209",
+     "dev": 0,
+     "base": null,
+     "baseRun": null,
+     "older": null
+    }
+   },
+   "ev": "pf:behind web 옛 버전(지정)"
+  },
+  {
+   "id": "pf:lab",
+   "block": false,
+   "tag": null,
+   "value": {
+    "sha": "17ddfaf19f9feaf2df82b6ed5a38de1196dc0797",
+    "dirty": true
+   },
+   "ev": "pf:lab 17ddfaf1"
+  }
+ ]
+}

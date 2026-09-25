@@ -12,10 +12,13 @@
 | `20260925T025221Z` | 동선 1 `infra/token` 추정(`?session=expired`), 동선 2 `test/dependency` |
 | `20260923T233858Z` | 통과 기준. `meeting_analysis_requests` requests=1·callbacks=1 |
 | `20260925T025638Z` | 통과. 할 일 거짓 통과, 담당 aria(`steps/15-할일-목록.aria.yml`) |
+| `20260925T083534Z` | `infra/preflight` 확정, 증거 `pf:token B 401` (2단계 (a): 서명을 망가뜨린 B state 로 two-accounts) |
+| `20260925T082749Z` | `infra/preflight` 확정, 증거 `pf:deploy dep_01M3BFN61RYMCQ7T2G5BTY70EF` (2단계 (f): 사본 DB 에서 배포를 failed 로 둠. `qa_runs.json` 의 배포 행은 되돌린 뒤 읽어 ok, 돌 때의 failed 는 `deploy.json`) |
 
 | 파일 | 내용 |
 |---|---|
 | `result.json` `events.jsonl` `deploy.json` `exit` `db.txt` `transcript.*` `checks.json` `observations.json` | 원본 그대로(있는 것만) |
+| `preflight.json` `seed.log` | 사전 점검 기록(2단계 뒤 실행만). 토큰 값은 없고 exp 만 |
 | `pw/<테스트>/error-context.md` | `# Error details` 절만 |
 | `logs/{server,ai,web}.log` | 실패 단계 창 ±60초의 줄만. 원래 줄 번호·창은 `logs/range.json` |
 | `steps/*.aria.yml` | 실패 캡처(`실패지점`)의 접근성 트리 |
