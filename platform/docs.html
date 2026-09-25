@@ -95,7 +95,12 @@ td code { overflow-wrap: anywhere }
     <tr><td class="n">옛 배포 · 그때 설정</td><td>식별자 ↗ → 배포 상세. QA 실행 상세의 배포 ↗ 도 같은 곳</td><td><code>/ident/dep_…</code></td></tr>
     <tr><td class="n">로그</td><td>환경 → 서비스</td><td><code>/env/N</code></td></tr>
     <tr><td class="n">QA 돌리기</td><td>QA → 환경 · 조합 → 실행 → 확인(과금) → 도는 중의 「열기」</td><td><code>/qa</code> → <code>/qa/run/ID</code></td></tr>
-    <tr><td class="n">실패 원인</td><td>실행 상세 요약: 깨진 단계 · 에러 · 실패 캡처 → 캡처 · 영상 · 로그 탭</td><td><code>/qa/run/ID?tab=…</code></td></tr>
+    <tr><td class="n">실패 원인</td><td>실행 상세 첫 화면의 원인 카드: 규칙 id · 확정/추정 · 새/알려진 · 한 줄 · 증거(파일:줄). 단계 ref 를 누르면 그 행이 펴짐(에러 20줄 · 그 단계 캡처 · 로그 창 · trace). 에이전트에게는 [why 복사] 한 줄</td><td><code>/qa/run/ID?at=F1.8</code></td></tr>
+    <tr><td class="n">같은 원인 모아 보기</td><td>기록 줄의 규칙 딱지를 누름. 머리의 딱지 ✕ 로 끔</td><td><code>/qa?cause=infra/token</code></td></tr>
+    <tr><td class="n">조합의 흐름도</td><td>카드에 마우스를 올리면 미리 보기, 「흐름」을 누르면 목록 위에 고정</td><td><code>/qa?flow=smoke</code></td></tr>
+    <tr><td class="n">실패 시각의 로그</td><td>펼친 단계의 「로그 창」: 단계 시각 ±5초의 server·ai·web·브라우저를 합쳐 경고 이상·노트·세션 줄. 「전체」로 창 안 전부. 옛 실행은 창이 「추정」</td><td><code>/qa/run/ID?tab=logs&amp;at=F1.8</code></td></tr>
+    <tr><td class="n">캡처·영상 크게</td><td>누르면 같은 페이지에서 크게. ←/→ · 스와이프 · Esc · 뒤로가기</td><td><code>/qa/run/ID?shot=steps/F1.8-….png</code></td></tr>
+    <tr><td class="n">두 계정 동시 보기</td><td>영상 탭의 「S1 동시 보기」: A·B 를 한 막대로. 막대 눈금 = 단계(빨강 = 실패). 시작은 <code>events.jsonl</code> 의 <code>video-start</code>, 없는 옛 실행은 파일 시각으로 어림(「추정」)</td><td><code>/qa/run/ID?sync=S1&amp;t=53</code></td></tr>
     <tr><td class="n">지난 기간 기록</td><td>QA → 기록의 「지금 기간」을 「지난 기간 포함」으로. 줄마다 「지난」 표시</td><td><code>/qa?env=N&amp;period=all</code></td></tr>
     <tr><td class="n">두 버전 비교</td><td>두 배포에서 같은 조합을 돌린 뒤, 한쪽 실행 상세 → 요약의 「기준」에서 다른 쪽 실행. SHA 차이 · 단계별 소요 · 새 실패</td><td><code>/qa/run/ID?base=ID</code></td></tr>
     <tr><td class="n">누가 무엇을</td><td>활동 — 관제에서 누른 것과 터미널 <code>lab</code> 이 한 줄씩</td><td><code>/activity</code></td></tr>
@@ -104,12 +109,11 @@ td code { overflow-wrap: anywhere }
   </table></div>
   <div class="scroll"><table>
     <tr><th>무엇</th><th>범위</th></tr>
-    <tr><td class="n">조합 카드 막대 · 흐름도의 지난 결과</td><td>고른 환경의 지금 기간. 막대는 배포가 바뀌는 자리에 틈, 통과 수(3/4)는 지금 배포만</td></tr>
+    <tr><td class="n">조합 카드 통과 · 실패 · 인프라 · 막대 · 흐름도의 지난 결과</td><td>고른 환경의 지금 기간. 인프라는 확정 인프라(끊김 · 사전 점검 막힘 · exp 로 증명된 토큰)뿐이고 추정은 실패에 남음. 막대는 배포가 바뀌는 자리에 틈</td></tr>
     <tr><td class="n">기록 목록</td><td>기본 지금 기간. 「지난 기간 포함」으로 그 환경 전체</td></tr>
     <tr><td class="n">직전 대비 · 이 배포의 QA</td><td>지금 기간. 기간의 첫 배포면 직전 대비가 없음</td></tr>
     <tr><td class="n">예상 시간</td><td>전체 — 기록이 아니라 예측(조합의 최근 끝난 실행 5건 중앙값)</td></tr>
     <tr><td class="n">「기준」(A/B)</td><td>전체 — 버전 비교라 기간·환경을 넘음. 목록에 같은 기간 · 다른 기간</td></tr>
-    <tr><td class="n">재시도 통과</td><td>실행 하나(Playwright 재시도)</td></tr>
     <tr><td class="n">흔들림</td><td>막대와 같음 — 지금 기간</td></tr>
     <tr><td class="n">식별자 링크(배포 · 데이터 · 실행 · 활동)</td><td>전체 — 기간과 무관하게 열림. 지난 기간이면 「지난 기간 · 내려감」</td></tr>
   </table></div>
@@ -214,13 +218,14 @@ td code { overflow-wrap: anywhere }
   <h2>실행 상세</h2>
   <div class="scroll"><table>
     <tr><th>탭</th><th>내용</th></tr>
-    <tr><td class="n">요약</td><td>관찰 · 실패 단계 · 에러 · 실패 캡처 → 전사·채팅 판정 한 줄씩 → 단계 표(기준 대비 소요, 「새 실패」). 기준은 직전 통과, 「기준」에서 다른 실행을 고르면 <code>?base=</code></td></tr>
-    <tr><td class="n">캡처 · 영상</td><td><code>steps/</code> · <code>pw/*/video-{A,B}</code></td></tr>
-    <tr><td class="n">로그 · 파일</td><td>컨테이너 로그 · 실행 폴더 전체(<code>report.md</code> 원문 포함)</td></tr>
+    <tr><td class="n">요약</td><td>관찰 → 원인 카드(묶음마다, <code>qa_runs.digest</code> 라 폴더·S3 가 지워져도 보임) → 실패 판정 한 줄씩과 「판정 통과 N」 → 단계 표(실패 행은 펼쳐 둠, 기준 대비 소요, 「새 실패」). 통과면 「통과 · 판정 N · 소요」. 기준은 직전 통과, 「기준」에서 다른 실행을 고르면 <code>?base=</code></td></tr>
+    <tr><td class="n">캡처 · 영상</td><td><code>steps/</code> · <code>pw/*/video-{A,B}</code>. 누르면 크게 보기(<code>?shot=</code>), 두 계정이면 동시 보기(<code>?sync=</code>). 없으면 탭을 두지 않음</td></tr>
+    <tr><td class="n">로그 · 파일</td><td>컨테이너 로그 · 실행 폴더 전체(<code>report.md</code> 원문 포함). 파일은 원문 그대로라 09-25 KST 전환 전 실행의 <code>report.md</code> · <code>db.txt</code> 시각은 UTC</td></tr>
   </table></div>
   <div class="scroll"><table>
     <tr><th>요소</th><th>동작</th></tr>
-    <tr><td class="n">이력 띠</td><td>조합별 최근 끝난 실행. 왼쪽이 오래된 것. 결과가 두 번 이상 뒤집히면 「흔들림」</td></tr>
+    <tr><td class="n">이력 띠</td><td>조합 카드. 조합별 최근 끝난 실행. 왼쪽이 오래된 것. 결과가 두 번 이상 뒤집히면 「흔들림」</td></tr>
+    <tr><td class="n">이동과 뒤로가기</td><td>목록→상세 · 탭 · 원인 거르기 · 흐름 · 크게 보기 · 동시 보기는 쌓임(뒤로가기 한 번에 앞 화면). 단계 펼침 <code>?at=</code> · 넘기기 · 재생 위치는 바꿔 끼움(새로고침·링크에는 남음)</td></tr>
     <tr><td class="n">느려짐 표시</td><td>단계 소요가 직전 통과보다 크게 늘면 표시 — 기준은 <code>Qa.tsx</code> 의 <code>Summary</code></td></tr>
     <tr><td class="n">다시 돌리기</td><td>같은 env · 조합을 대기열로. 확인 창에 지금 배포</td></tr>
   </table></div>
