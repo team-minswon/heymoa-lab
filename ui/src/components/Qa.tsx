@@ -667,12 +667,16 @@ function SoundLanes({ run, test, start, T, total, playing, onSeek }: {
   });
   if (!sess.length) return null;
   const pct = (x: number) => `${Math.max(0, Math.min(100, (x / (total || 1)) * 100))}%`;
-  const w = (a: number, b: number) => `${Math.max(0.2, ((b - a) / (total || 1)) * 100)}%`;
+  // 영상보다 먼저 시작했거나 늦게 끝난 구간(늦게 연 둘째 탭 영상 등)은 영상 범위로 자릅니다 — 안 자르면 막대가 줄 밖으로 넘칩니다.
+  const w = (a: number, b: number) => {
+    const x0 = Math.max(0, a), x1 = Math.min(total, b);
+    return x1 <= x0 ? "0%" : `${Math.max(0.2, ((x1 - x0) / (total || 1)) * 100)}%`;
+  };
   const fake = run.fakes.includes("soniox");
   const row = (label: React.ReactNode, children: React.ReactNode, hint: string) => (
     <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
       <span className="cursor-help text-[11px] text-white/60" title={hint}>{label}</span>
-      <div className="relative h-3.5 rounded-[2px] bg-white/5">{children}
+      <div className="relative h-3.5 overflow-hidden rounded-[2px] bg-white/5">{children}
         <span className="pointer-events-none absolute top-0 h-full w-px bg-white" style={{ left: pct(T) }} /></div>
     </div>
   );
