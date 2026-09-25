@@ -26,10 +26,10 @@ qa/run.sh 1 all                  # 조합 이름. 스펙 경로를 직접 줘도
 고를 테스트만 보려면 `qa/run.sh 1 smoke --list` — web·잠금·보고서 없이 끝납니다.
 같은 환경에서 둘을 동시에 돌리면 뒤엣것이 멈춥니다(`runs/.lock-env-00N`).
 
-`qa/runs/<시각>/` 에 남고 `s3://heymoa-lab-audio/qa/runs/<시각>/` 로 올라갑니다. 로컬로 받기:
+`qa/runs/<RUN ID>/` 에 남고 `s3://heymoa-lab-audio/qa/runs/<RUN ID>/` 로 올라갑니다. 로컬로 받기:
 
 ```bash
-aws s3 sync s3://heymoa-lab-audio/qa/runs/<시각>/ ~/Desktop/heymoa/lab-evidence/qa-runs/<시각>/ --profile heymoa
+aws s3 sync s3://heymoa-lab-audio/qa/runs/<RUN ID>/ ~/Desktop/heymoa/lab-evidence/qa-runs/<RUN ID>/ --profile heymoa
 ```
 
 | 파일 | 무엇 |

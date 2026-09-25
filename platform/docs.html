@@ -246,13 +246,14 @@ td code { overflow-wrap: anywhere }
     <tr><td class="n"><code>env-00N</code></td><td>슬롯</td><td>안 바뀜 — 같은 이름 아래 SHA · 설정 · DB 가 바뀜</td></tr>
     <tr><td class="n"><code>dep_</code></td><td>배포</td><td><code>lab up</code> · <code>lab restart</code> 마다. 컨테이너에서 읽은 SHA · 설정 스냅샷</td></tr>
     <tr><td class="n"><code>data_</code></td><td>데이터 세대</td><td>postgres 볼륨 생성 · <code>lab reset</code></td></tr>
-    <tr><td class="n"><code>run_</code></td><td>QA 실행</td><td><code>qa/run.sh</code> 한 번. 폴더 이름은 시각. 시작 때의 <code>dep_</code> · <code>data_</code> 에 묶임</td></tr>
+    <tr><td class="n"><code>run_</code></td><td>QA 실행</td><td><code>qa/run.sh</code> 한 번. 폴더 이름은 UTC 시각(<code>YYYYMMDDTHHMMSSZ</code>). 시작 때의 <code>dep_</code> · <code>data_</code> 에 묶임</td></tr>
     <tr><td class="n"><code>q_</code></td><td>대기열 항목</td><td>대기열에 넣을 때</td></tr>
     <tr><td class="n"><code>act_</code></td><td>활동 기록 줄</td><td>관제 조작마다(<code>audit.jsonl</code>)</td></tr>
   </table></div>
   <div class="scroll"><table>
     <tr><th>항목</th><th>값</th></tr>
     <tr><td class="n">화면 표기</td><td>접두 + 짧은 꼬리. hover 전체 · 클릭 복사 — <code>ui/src/components/Id.tsx</code></td></tr>
+    <tr><td class="n">시각</td><td>lab 의 시각 표시는 한국 시간. 저장·식별자(ISO · RUN ID · ULID · S3 경로)는 UTC</td></tr>
     <tr><td class="n">정본</td><td>관제 DB <code>platform/data/lab.db</code>. 쓰는 길은 <code>platform/labdb.mjs</code> 하나</td></tr>
     <tr><td class="n">조회</td><td><code>./lab deploys N</code> · <code>./lab db show &lt;id&gt;</code></td></tr>
     <tr><td class="n">요청 ≠ 실제</td><td>배포 <code>failed</code>, 비0 종료. 그 위에서 QA 안 돔</td></tr>
