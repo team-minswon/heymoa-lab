@@ -251,7 +251,7 @@ components:
 
     # ── 식별자 ── ULID 는 Crockford base32 26자. 화면은 접두 + 끝 6~8자로 줄여 보입니다.
     Ulid: { type: string, pattern: "^[0-9A-HJKMNP-TV-Z]{26}$" }
-    RunId: { type: string, pattern: "^\\d{8}T\\d{6}Z$", description: "QA 실행. 화면 표기 run_MMDDHHMM", examples: ["20260923T141030Z"] }
+    RunId: { type: string, pattern: "^\\d{8}T\\d{6}Z$", description: "QA 실행. 화면에도 그대로 보입니다. 숫자는 UTC 시각", examples: ["20260923T141030Z"] }
     QueueId: { type: string, pattern: "^q_[0-9A-HJKMNP-TV-Z]{26}$", description: 대기열에 있는 동안의 QA 실행 }
     DeploymentId: { type: string, pattern: "^dep_[0-9A-HJKMNP-TV-Z]{26}$" }
     DataGenId: { type: string, pattern: "^data_[0-9A-HJKMNP-TV-Z]{26}$", description: postgres 볼륨 세대 }
@@ -259,8 +259,8 @@ components:
     JobId: { type: string, pattern: "^[0-9a-f]{8}$", description: 관제 메모리의 작업(30분) }
     Slot: { type: integer, minimum: 1, maximum: 9 }
     Sha: { type: [string, "null"], pattern: "^[0-9a-f]{7,40}$" }
-    Time: { type: string, format: date-time }
-    NullableTime: { type: [string, "null"], format: date-time }
+    Time: { type: string, format: date-time, description: "UTC ISO 8601(Z). 화면이 Asia/Seoul 로 바꿔 보입니다" }
+    NullableTime: { type: [string, "null"], format: date-time, description: "UTC ISO 8601(Z). 화면이 Asia/Seoul 로 바꿔 보입니다" }
 
     Sha3:
       type: object
@@ -368,7 +368,7 @@ components:
             items:
               type: object
               required: [sha, subject, when]
-              properties: { sha: { type: string }, subject: { type: string }, when: { type: string } }
+              properties: { sha: { type: string }, subject: { type: string }, when: { type: string, description: "ECR 에 올린 시각. Asia/Seoul MM-DD HH:mm (표시용)" } }
           error: { type: string }
     Host:
       type: object

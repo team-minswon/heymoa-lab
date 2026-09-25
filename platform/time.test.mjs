@@ -26,3 +26,12 @@ test("QA 로그 탭의 docker 접두", () => {
     "Error response from daemon: No such container",
   ]);
 });
+
+test("관제 서버 · CLI 의 kst", async () => {
+  const { kst: box } = await import("./labdb.mjs");
+  assert.equal(box("2026-09-25T02:56:38.754Z"), "09-25 11:56");
+  assert.equal(box("2026-09-23T16:00:49.771000+00:00"), "09-24 01:00");
+  assert.equal(box("2026-09-24T15:00:00.000Z"), "09-25 00:00");
+  assert.equal(box(null), "—");
+  assert.equal(box("x"), "—");
+});

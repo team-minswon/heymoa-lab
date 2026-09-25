@@ -145,6 +145,16 @@ export function ulid(t = Date.now()) {
   return time + [...r].map((b) => CROCK[b % 32]).join("");
 }
 const now = () => new Date().toISOString();
+const SEOUL = new Intl.DateTimeFormat("en-US", {
+  timeZone: "Asia/Seoul", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+/** 사람이 볼 시각 `MM-DD HH:mm`(Asia/Seoul). 저장·비교는 `now()` 의 UTC ISO 그대로 합니다. */
+export function kst(iso) {
+  const d = new Date(iso);
+  if (!iso || Number.isNaN(d.getTime())) return "—";
+  const p = Object.fromEntries(SEOUL.formatToParts(d).map((x) => [x.type, x.value]));
+  return `${p.month}-${p.day} ${p.hour}:${p.minute}`;
+}
 const envName = (slot) => `env-${String(slot).padStart(3, "0")}`;
 const proj = (slot) => `heymoa-${envName(slot)}`;
 const SHA = /^[0-9a-f]{40}$/;
@@ -673,14 +683,14 @@ function main(argv) {
         ? db.prepare("SELECT * FROM deployments WHERE slot = ? ORDER BY started_at DESC LIMIT ?").all(slotArg(a[0]), Number(a[1] ?? 20))
         : db.prepare("SELECT * FROM deployments ORDER BY started_at DESC LIMIT ?").all(Number(a[1] ?? 20));
       for (const d of rows)
-        console.log(`${d.started_at.slice(0, 19)} ${envName(d.slot)} ${d.id} ${d.action.padEnd(7)} ${d.status.padEnd(8)} ` +
+        console.log(`${kst(d.started_at)} ${envName(d.slot)} ${d.id} ${d.action.padEnd(7)} ${d.status.padEnd(8)} ` +
           `server ${short(d.act_server)} · ai ${short(d.act_ai)} · web ${short(d.act_web)} · ${d.actor ?? "—"}` +
           `${d.ended_at ? "" : " ← 지금"}${d.note ? `\n    ${d.status === "failed" ? "✗" : "·"} ${d.note}` : ""}`);
       return 0;
     }
     case "runs": {
       for (const r of db.prepare("SELECT * FROM qa_runs ORDER BY started_at DESC LIMIT ?").all(Number(a[0] ?? 20)))
-        console.log(`${r.id} ${envName(r.slot)} ${(r.combo ?? JSON.parse(r.specs).join("+")).padEnd(13)} ${r.status.padEnd(7)} ${r.deployment_id ?? "—"} ${r.actor ?? "—"}`);
+        console.log(`${kst(r.started_at)} ${r.id} ${envName(r.slot)} ${(r.combo ?? JSON.parse(r.specs).join("+")).padEnd(13)} ${r.status.padEnd(7)} ${r.deployment_id ?? "—"} ${r.actor ?? "—"}`);
       return 0;
     }
     case "show": {

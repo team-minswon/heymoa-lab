@@ -28,7 +28,7 @@ import { dirname, extname, join, resolve, sep, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { request as httpRequest } from "node:http";
-import { KEEP, PERIOD_OF_SLOT, QA_S3, comboRuns, openDb, ulid, prunePlan, qaAbandon, qaCancelQueued, qaDispatch, qaEnqueue, qaReap } from "./labdb.mjs";
+import { KEEP, PERIOD_OF_SLOT, QA_S3, comboRuns, kst, openDb, ulid, prunePlan, qaAbandon, qaCancelQueued, qaDispatch, qaEnqueue, qaReap } from "./labdb.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
@@ -336,7 +336,7 @@ async function refs() {
     const past = [];
     for (const { sha, at } of (ecrCache.order[svc] ?? []).slice(0, 5)) {
       const subject = (await sh("git", ["-C", dir, "log", "-1", "--format=%s", sha])).trim();
-      past.push({ sha, subject, when: at.slice(5, 16).replace("T", " ") });
+      past.push({ sha, subject, when: kst(at) });
     }
     out[svc] = { branches, past };
   }

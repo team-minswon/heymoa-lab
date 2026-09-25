@@ -57,7 +57,7 @@ export interface ErrorBody {
 export type Ulid = string;
 
 /**
- * QA 실행. 화면 표기 run_MMDDHHMM
+ * QA 실행. 화면에도 그대로 보입니다. 숫자는 UTC 시각
  * @pattern ^\d{8}T\d{6}Z$
  */
 export type RunId = string;
@@ -96,9 +96,13 @@ export type Slot = number;
  */
 export type Sha = string | null;
 
+/**
+ * UTC ISO 8601(Z). 화면이 Asia/Seoul 로 바꿔 보입니다
+ */
 export type Time = string;
 
 /**
+ * UTC ISO 8601(Z). 화면이 Asia/Seoul 로 바꿔 보입니다
  * @nullable
  */
 export type NullableTime = string | null;
@@ -237,6 +241,7 @@ export type RefsBranchesItem = {
 export type RefsPastItem = {
   sha: string;
   subject: string;
+  /** ECR 에 올린 시각. Asia/Seoul MM-DD HH:mm (표시용) */
   when: string;
 };
 
