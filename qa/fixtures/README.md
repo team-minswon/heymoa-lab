@@ -14,6 +14,8 @@
 | `20260925T025638Z` | 통과. 할 일 거짓 통과, 담당 aria(`steps/15-할일-목록.aria.yml`) |
 | `20260925T083534Z` | `infra/preflight` 확정, 증거 `pf:token B 401` (2단계 (a): 서명을 망가뜨린 B state 로 two-accounts) |
 | `20260925T082749Z` | `infra/preflight` 확정, 증거 `pf:deploy dep_01M3BFN61RYMCQ7T2G5BTY70EF` (2단계 (f): 사본 DB 에서 배포를 failed 로 둠. `qa_runs.json` 의 배포 행은 되돌린 뒤 읽어 ok, 돌 때의 failed 는 `deploy.json`) |
+| `20260925T152222Z` | F2.6·F3.4 `test/fixed` 추정(L-160). `f34-reopen-get.json` 은 F3.4 다시 연 뒤 첫 GET 의 진짜 응답(messages 뺌) — `resume.test.mjs` |
+| `20260925T153159Z` | 통과. 152222Z 와 제품 SHA 같고 lab 만 다름(644dd67→4efd9b4) |
 
 | 파일 | 내용 |
 |---|---|

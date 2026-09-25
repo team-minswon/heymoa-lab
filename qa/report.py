@@ -6,6 +6,7 @@ usage: python3 qa/report.py qa/runs/<ID> [NOTE_ID...]      report.md · digest.j
        python3 qa/report.py why <RUN>[#<ref>] [--log [N]] [--full]   읽기만 (./lab qa why)
        python3 qa/report.py why last [slot]
        python3 qa/report.py reclassify [<RUN>|all]          RULES 를 고친 뒤 옛 실행의 rule·cause·digest 를 다시 씀 (./lab qa reclassify)
+       python3 qa/report.py reclassify --after <RUN>        그 통과보다 앞선, 제품이 같고 lab 이 다른 실패만 (run.sh 가 통과 뒤 부름 — test/fixed)
 로그는 run.sh 가 --since 로 잘라 둔 logs/{server,ai,web}.log 입니다. 판정(checks)은 qa-finish 가 먼저 만든 것을 읽습니다.
 """
 from __future__ import annotations
@@ -48,15 +49,17 @@ RULES = [
     (5, "vendor/quality",   "확정", "./lab qa why {ref} --log"),                               # 합성 [업체]
     (6, "infra/stale",      "추정", "./lab up {slot} {svc}={dev} && qa/run.sh {slot} {combo}"), # 043522Z
     (7, "test/input",       "추정", "./lab qa why {ref} --full"),                              # 합성 [입력]
-    (8, "product/assert",   "추정", "./lab qa why {ref} --full"),                              # 130548Z
-    (9, "unknown",          None,   "report.md → npx playwright show-trace {trace}"),         # 합성 TypeError
+    (8, "test/fixed",       "추정", "git log -p {fix} -- qa/tests"),                             # 152222Z (뒤 통과 153159Z)
+    (9, "product/assert",   "추정", "./lab qa why {ref} --full"),                              # 130548Z
+    (10, "unknown",         None,   "report.md → npx playwright show-trace {trace}"),         # 합성 TypeError
     # 판정(chk)
-    (10, "test/dependency", "확정", "./lab qa why {dep}"),                                     # 합성 F1 실패 + chk:db-tasks:F1
-    (11, "test/wait",       "추정", "./lab db show {test}"),                                   # 131958Z 원고 끝 두 줄
-    (12, "vendor/quality",  "추정", "./lab qa why {run}#F1.4 --log"),                          # 합성 가운데 줄
-    (13, "product/assert",  "확정", "./lab db show {run}"),                                    # 합성 chk:db-tasks (4단계)
-    (14, "product/assert",  "추정", "./lab qa why {run}#F2.8 --full"),                         # chk:chat-assignee
+    (11, "test/dependency", "확정", "./lab qa why {dep}"),                                     # 합성 F1 실패 + chk:db-tasks:F1
+    (12, "test/wait",       "추정", "./lab db show {test}"),                                   # 131958Z 원고 끝 두 줄
+    (13, "vendor/quality",  "추정", "./lab qa why {run}#F1.4 --log"),                          # 합성 가운데 줄
+    (14, "product/assert",  "확정", "./lab db show {run}"),                                    # 합성 chk:db-tasks (4단계)
+    (15, "product/assert",  "추정", "./lab qa why {run}#F2.8 --full"),                         # chk:chat-assignee
 ]
+CHK_FROM = 11
 INFRA_SURE = ("infra/cut", "infra/preflight")
 OLD_DEP = "이번 실행에서 동선 1 이 노트를 만들지 못했습니다"
 # 테스트가 통과해도 판정을 못 한 단계가 있다는 annotation(flow.spec F3.2). 통과로 읽지 않게 보고서·digest 에 「판정 불가」로 올립니다.
@@ -401,6 +404,33 @@ def token_exp(R: Run, who: str) -> tuple:
     return (exp, "fixtures/token.json") if exp else (None, None)
 
 
+def lab_of(r) -> str:
+    return ((r or {}).get("lab_sha") or (r or {}).get("dep_lab") or "").split("+")[0]
+
+
+def fixed_later(R: Run, ref: str):
+    """같은 조합·업체 모드·server·ai·web SHA 에서 qa/tests 가 바뀐 뒤 이 단계가 (판정 불가 없이) 통과한 첫 실행 → (RUN, lab, 고친 커밋들).
+    제품이 같으니 달라진 것은 테스트뿐입니다. 한 번 통과는 흔들림일 수도 있어 추정입니다."""
+    mine = lab_of(R.row)
+    if not (R.con and mine and R.status == "fail"):
+        return None
+    for p in map(dict, R.con.execute(f"SELECT {RUN_COLS} WHERE r.combo IS ? AND r.started_at > ? AND r.status IN ('pass','fail') ORDER BY r.started_at",
+                                     (R.row["combo"], R.row["started_at"]))):
+        lab = lab_of(p)
+        if (not lab or lab == mine or fakes_of(p["config"]) != R.fakes or infra_run(p)
+                or any(p[f"act_{s}"] != R.dep.get(f"act_{s}") for s in ("server", "ai", "web"))):
+            continue
+        st = R.con.execute("SELECT status FROM qa_steps WHERE run_id = ? AND step_id = ?", (p["id"], ref)).fetchone()
+        try:
+            und = ((json.loads(p["digest"] or "{}").get("tests") or {}).get(ref.split(".")[0]) or {}).get("undecided")
+        except ValueError:
+            und = None
+        log = st and st[0] == "passed" and not und and git(ROOT, "log", "--format=%h %s", f"{mine}..{lab}", "--", "qa/tests")
+        if log:
+            return p["id"], lab, [cap(x, 150) for x in log.splitlines()]
+    return None
+
+
 def classify(u: dict, R: Run, ctx: dict) -> dict:
     """처음 맞는 규칙 → {rule, sure, ev[], key, line}"""
     msg, one = u.get("msg") or "", first_line(u.get("msg"))
@@ -454,6 +484,12 @@ def classify(u: dict, R: Run, ctx: dict) -> dict:
                 "line": f"지정 안 한 {s['svc']} {s['act'][:7]} 가 마지막 통과 {(s['base'] or '?')[:7]} 보다 옛 커밋 — 옛 {s['svc']} 위에서 돈 실행"}
     if one.startswith("[입력]"):
         return {"rule": "test/input", "sure": "추정", "ev": err1, "key": norm(one), "line": one}
+    fx = fixed_later(R, u["ref"])
+    if fx:
+        run, lab, commits = fx
+        ev = [evline("qa_steps", f"{run}#{u['ref']} 통과 · server·ai·web 같음 · lab {lab_of(R.row)[:7]}→{lab[:7]}")] + [evline("git", c) for c in commits[-2:]]
+        return {"rule": "test/fixed", "sure": "추정", "ev": ev, "key": f"fixed {run}", "fix": f"{lab_of(R.row)[:7]}..{lab[:7]}",
+                "line": f"같은 제품에서 테스트(qa/tests)만 고친 {run} 이 이 단계를 통과 — 테스트 결함으로 봄 · {one}"}
     if "expect(" in msg:
         return {"rule": "product/assert", "sure": "추정", "ev": err1, "key": norm(one), "line": one}
     return {"rule": "unknown", "sure": None, "ev": err1, "key": norm(one), "line": one or "에러 문구 없음"}
@@ -667,15 +703,15 @@ def unit_md(R: Run, u: dict, c: dict, ctx: dict, budget=2048, foot=True) -> str:
 
 
 def next_cmd(R: Run, u, c) -> str:
-    """규칙 행의 문장틀에 슬롯·조합·SHA 를 채웁니다. 판정(chk)은 10–14행, 나머지는 1–9행."""
-    rows = [r for r in RULES if r[1] == c["rule"] and (r[0] >= 10) == (u["kind"] == "chk")]
-    tmpl = next((r for r in rows if r[2] in (None, c["sure"])), rows[0] if rows else RULES[8])[3]
+    """규칙 행의 문장틀에 슬롯·조합·SHA 를 채웁니다. 판정(chk)은 CHK_FROM 행부터, 나머지는 그 앞."""
+    rows = [r for r in RULES if r[1] == c["rule"] and (r[0] >= CHK_FROM) == (u["kind"] == "chk")]
+    tmpl = next((r for r in rows if r[2] in (None, c["sure"])), rows[0] if rows else next(r for r in RULES if r[1] == "unknown"))[3]
     tmpl = PF_NEXT.get(u["ref"], tmpl)
     trace = ((u.get("test") or {}).get("att") or {}).get("trace") or "pw/<테스트>/trace.zip"
     dev = None
     if c.get("svc") == "web":
         dev = git(R.web_src(), "rev-parse", "origin/dev") or "<origin/dev 40자>"
-    return tmpl.format(slot=R.slot, combo=R.combo or "<조합>", env=R.env, run=R.id, ref=f"{R.id}#{u['ref']}", dep=c.get("dep", ""),
+    return tmpl.format(slot=R.slot, combo=R.combo or "<조합>", env=R.env, run=R.id, ref=f"{R.id}#{u['ref']}", dep=c.get("dep", ""), fix=c.get("fix", ""),
                        trace=f"qa/runs/{R.id}/{trace}", svc=c.get("svc", "web"), dev=dev or "<SHA>",
                        test=("F1.4" if u["ref"].startswith("chk:transcript") else u["ref"]))
 
@@ -1021,9 +1057,10 @@ def build(d: Path, rid=None, note_ids=None, con=None, write=True) -> dict:
 
 # ── 원자료: 로컬 → S3 ────────────────────────────────────────────────────────
 def raw_dir(rid: str, only=None):
-    """(폴더, 임시인가). 로컬에 없으면 S3 에서 작은 파일만(영상·trace·html·png 빼고) 받습니다."""
+    """(폴더, 임시인가). 로컬에 없으면 S3 에서 작은 파일만(영상·trace·html·png 빼고) 받습니다.
+    prune 이 남긴 digest·report·pruned.json 만 있는 폴더는 원자료가 아닙니다 — exit·result·preflight 중 하나가 있어야 로컬을 씁니다."""
     local = RUNS / rid
-    if local.exists() and any(local.iterdir()):
+    if any((local / f).exists() for f in ("exit", "result.json", "preflight.json")):
         return local, False
     if not S3:
         return None, False
@@ -1204,13 +1241,19 @@ def cmd_reclassify(args) -> int:
     if not con:
         print(f"관제 DB 가 없습니다: {DB_PATH}")
         return 1
-    ids = [args[0]] if args and args[0] != "all" else \
-        [r[0] for r in con.execute("SELECT id FROM qa_runs WHERE status IN ('pass','fail','cut') ORDER BY started_at")]
+    if args[:1] == ["--after"]:   # 통과한 실행이 앞 실패를 test/fixed 로 바꿀 수 있습니다(run.sh 가 통과 뒤 부름)
+        a = run_row(con, args[1]) if len(args) > 1 else None
+        ids = [r["id"] for r in map(dict, con.execute(f"SELECT {RUN_COLS} WHERE r.status = 'fail' AND r.combo IS ? AND r.started_at < ? ORDER BY r.started_at",
+                                                      (a["combo"], a["started_at"])))
+               if lab_of(r) != lab_of(a) and all(r[f"act_{s}"] == a[f"act_{s}"] for s in ("server", "ai", "web"))] if a else []
+    else:
+        ids = [args[0]] if args and args[0] != "all" else \
+            [r[0] for r in con.execute("SELECT id FROM qa_runs WHERE status IN ('pass','fail','cut') ORDER BY started_at")]
     bad = 0
     for rid in ids:   # 앞 실행의 rule 을 뒤 실행의 새/알려진이 읽으므로 시각순입니다
         row = run_row(con, rid)
         d, tmp = raw_dir(rid)
-        if d is None and row and (row["status"] == "cut" or row.get("cause") == "infra/preflight"):
+        if d is None and row and row["status"] == "cut":   # 끊김은 행만으로 분류됩니다. 막힘은 preflight.json 이 없으면 그대로 둡니다
             d, tmp = Path(tempfile.mkdtemp(prefix=f"why-{rid}-")), True
         if d is None:
             print(f"{rid} 원자료 없음 — 그대로 둠")

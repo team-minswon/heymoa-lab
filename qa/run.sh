@@ -134,6 +134,8 @@ PY
   curl -fsS -o /dev/null -H "cf-access-authenticated-user-email: run.sh@local" "http://127.0.0.1:${LAB_PORT:-7070}/api/qa/run/$ID/sound" || true
   python3 report.py "$RUN" "$NOTE" >/dev/null && echo "📄 $RUN/report.md"
   labdb qa-observe "$ID" "$RUN" >/dev/null   # 관찰·분류(report.py 의 observations.json·digest.json) → 목록 뱃지·원인 칸·qa_runs.digest
+  # 통과는 같은 제품에서 테스트만 달랐던 앞 실패를 test/fixed 로 다시 씁니다(20260925T152222Z).
+  [ "$CODE" = 0 ] && { python3 report.py reclassify --after "$ID" >/dev/null || true; }
   # 보관 규칙(결정사항 「QA 실행 보관」): 영상·trace·html 은 실패·끊김에만. 통과는 그 셋을 안 올리고 여기서 지웁니다 —
   # 영상만은 이 조합의 최신 통과라 올립니다(앞 통과의 로컬 영상은 아래 qa-prune 이 지웁니다).
   if [ "$CODE" = 0 ]; then

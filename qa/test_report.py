@@ -363,4 +363,23 @@ for ref, extra in (("20260101T000005Z#chk:transcript", ()), ("20260923T130548Z#F
 assert re.search(r"^다음  \./lab qa why 20260101T000002Z#F1\.1 --full$", why("20260101T000002Z#F1.1"), re.M)   # 한 걸음 더는 남습니다
 assert "옛 버전(지정)" not in why("20260925T082749Z") and "web ↓2" in DIG("20260925T082749Z")["tags"], DIG("20260925T082749Z")["tags"]
 
+# 7단계 넘김 — 152222Z 는 테스트 결함 둘(F2.6 로케이터 a155612, F3.4 타이밍 4efd9b4)로 실패했고, 같은 제품에서 테스트만 고친 153159Z 가 통과했습니다.
+t = why("20260925T152222Z")
+assert t.splitlines()[0].endswith("test/fixed 추정"), t
+assert {DIG("20260925T152222Z")["units"][r]["rule"] for r in ("F2.6", "F3.4")} == {"test/fixed"}, DIG("20260925T152222Z")["units"]
+assert CAUSE("20260925T152222Z") == "test/fixed"
+t = why("20260925T152222Z#F2.6")
+assert "20260925T153159Z" in t and "a155612" in t and "product/assert" not in t, t
+out = subprocess.run([sys.executable, report, "reclassify", "--after", "20260925T153159Z"], env=ENV, capture_output=True, text=True)
+assert out.returncode == 0 and [l.split()[0] for l in out.stdout.splitlines()] == ["20260925T152222Z"], out.stdout + out.stderr
+
+# prune 이 원자료를 S3 로 보내고 digest·report 만 남긴 폴더는 원자료가 아닙니다 — 그걸로 다시 쓰면 막힘이 원인 없는 실패가 됐습니다(09-26 reclassify all).
+stub = RUNS / "20260925T083534Z"
+for f in stub.iterdir():
+    if f.name not in ("digest.json", "report.md"):
+        shutil.rmtree(f) if f.is_dir() else f.unlink()
+(stub / "pruned.json").write_text("{}")
+out = subprocess.run([sys.executable, report, "reclassify", "20260925T083534Z"], env=ENV, capture_output=True, text=True)
+assert "원자료 없음" in out.stdout and CAUSE("20260925T083534Z") == "infra/preflight", (out.stdout, CAUSE("20260925T083534Z"))
+
 shutil.rmtree(TMP)

@@ -1,0 +1,322 @@
+{
+  "config": {
+    "argv": [
+      "/usr/bin/node",
+      "/qa/node_modules/.bin/playwright",
+      "test",
+      "tests/flow.spec.ts"
+    ],
+    "configFile": "/qa/playwright.config.ts",
+    "rootDir": "/qa/tests",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/qa/runs/20260925T153159Z/pw",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "/qa/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 1200000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "runs/20260925T153159Z/result.json"
+        }
+      ],
+      [
+        "html",
+        {
+          "outputFolder": "runs/20260925T153159Z/html",
+          "open": "never"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.61.1",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "flow.spec.ts",
+      "file": "flow.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "F1 대표 동선 1 — 프로젝트·노트·참여자·녹음",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 1200000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 221452,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "F1.1 프로젝트 생성",
+                      "duration": 3069
+                    },
+                    {
+                      "title": "F1.2 노트 생성",
+                      "duration": 7188
+                    },
+                    {
+                      "title": "F1.3 참여자 추가·수정",
+                      "duration": 5703
+                    },
+                    {
+                      "title": "F1.4 녹음 시작 — 원고 전체를 한 번 흘린다",
+                      "duration": 114565
+                    },
+                    {
+                      "title": "F1.9 늦게 연 두 번째 탭에도 전사 줄이 이어 들어오는가",
+                      "duration": 6
+                    },
+                    {
+                      "title": "F1.5 중지",
+                      "duration": 7167
+                    },
+                    {
+                      "title": "F1.6 재개",
+                      "duration": 12517
+                    },
+                    {
+                      "title": "F1.7 종료 — 응답 원문과 직후 GET 을 남깁니다",
+                      "duration": 3348
+                    },
+                    {
+                      "title": "F1.8 종료한 그 화면에 화자 분리 결과가 스스로 들어오는가",
+                      "duration": 57919
+                    }
+                  ],
+                  "startTime": "2026-09-25T15:32:06.993Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/qa/runs/20260925T153159Z/pw/flow-F1-대표-동선-1-—-프로젝트·노트·참여자·녹음/test-finished-1.png"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/qa/runs/20260925T153159Z/pw/flow-F1-대표-동선-1-—-프로젝트·노트·참여자·녹음/trace.zip"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "f353db48c569834dc22b-c373ec424bbc583c0455",
+          "file": "flow.spec.ts",
+          "line": 14,
+          "column": 5
+        },
+        {
+          "title": "F2 대표 동선 2 — 분석 이후",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 1200000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 76451,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "F2.1 화자 분리 결과",
+                      "duration": 3965
+                    },
+                    {
+                      "title": "F2.2 화자 지정 — 두 화자에 참여자를 붙인다",
+                      "duration": 3610
+                    },
+                    {
+                      "title": "F2.3 분석 → 요약 검토 화면",
+                      "duration": 26857
+                    },
+                    {
+                      "title": "F2.4 요약 수정",
+                      "duration": 1896
+                    },
+                    {
+                      "title": "F2.5 검토 완료",
+                      "duration": 1997
+                    },
+                    {
+                      "title": "F2.6 할 일 확인·수정",
+                      "duration": 7037
+                    },
+                    {
+                      "title": "F2.7 에이전트 채팅 — 질의·연속 질의·새 대화",
+                      "duration": 19810
+                    },
+                    {
+                      "title": "F2.8 에이전트 채팅 — 담당자를 참여자 이름으로 답하는가",
+                      "duration": 5736
+                    }
+                  ],
+                  "startTime": "2026-09-25T15:35:56.649Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/qa/runs/20260925T153159Z/pw/flow-F2-대표-동선-2-—-분석-이후/test-finished-1.png"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/qa/runs/20260925T153159Z/pw/flow-F2-대표-동선-2-—-분석-이후/trace.zip"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "f353db48c569834dc22b-40a88dc5fecae7108d2a",
+          "file": "flow.spec.ts",
+          "line": 125,
+          "column": 5
+        },
+        {
+          "title": "F3 채팅 이어받기 — 긴 답 도중 탭을 닫았다 다시 연다",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 1200000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 42395,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "F3.1 긴 답을 부르는 질문",
+                      "duration": 6750
+                    },
+                    {
+                      "title": "F3.2 답이 흐르는 도중",
+                      "duration": 3475
+                    },
+                    {
+                      "title": "F3.3 탭 닫기",
+                      "duration": 5993
+                    },
+                    {
+                      "title": "F3.4 다시 열면 그 턴을 이어 받는다 — 재질문도, 처음부터 재생도 아님",
+                      "duration": 15315
+                    },
+                    {
+                      "title": "F3.5 턴이 끝난 뒤 다시 열어도 답 전체가 보인다",
+                      "duration": 6499
+                    }
+                  ],
+                  "startTime": "2026-09-25T15:37:17.144Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/qa/runs/20260925T153159Z/pw/flow-F3-채팅-이어받기-—-긴-답-도중-탭을-닫았다-다시-연다/test-finished-1.png"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/qa/runs/20260925T153159Z/pw/flow-F3-채팅-이어받기-—-긴-답-도중-탭을-닫았다-다시-연다/trace.zip"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "f353db48c569834dc22b-97fc30b47a8a5fde838f",
+          "file": "flow.spec.ts",
+          "line": 319,
+          "column": 5
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-09-25T15:32:05.814Z",
+    "duration": 355903.238,
+    "expected": 3,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

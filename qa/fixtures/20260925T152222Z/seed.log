@@ -1,0 +1,3 @@
+exp A=2026-09-26T03:22:23Z
+exp B=2026-09-26T03:22:23Z
+✓ env-002 QA 계정 A·B · 토큰 12시간 → qa/state/env-002-{a,b}.json (먹는지는 run.sh 의 pf:token 이 봅니다)

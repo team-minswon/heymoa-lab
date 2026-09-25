@@ -1,0 +1,47 @@
+[
+ {
+  "name": "db-analysis-once:F1",
+  "verdict": "pass",
+  "summary": {
+   "line": "requests=1 callbacks=1"
+  }
+ },
+ {
+  "name": "db-closed:F1",
+  "verdict": "pass",
+  "summary": {
+   "line": "ENDED · 열린 세션 0 · 오디오 2/2"
+  }
+ },
+ {
+  "name": "db-segments:F1",
+  "verdict": "pass",
+  "summary": {
+   "line": "전사 조각 37"
+  }
+ },
+ {
+  "name": "db-tasks:F1",
+  "verdict": "skip",
+  "summary": {
+   "line": "F2.6 기록 없음"
+  }
+ },
+ {
+  "name": "transcript",
+  "verdict": "pass",
+  "summary": {
+   "note": "0RQNGKFS9YRNW",
+   "heard": 13,
+   "total": 13,
+   "mean": 0.973,
+   "labeled": 13,
+   "misassigned": 0,
+   "voice_label": {
+    "Reed": "B",
+    "Yuna": "A"
+   },
+   "reasons": []
+  }
+ }
+]

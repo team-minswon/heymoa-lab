@@ -1,0 +1,388 @@
+{
+  "config": {
+    "argv": [
+      "/usr/bin/node",
+      "/qa/node_modules/.bin/playwright",
+      "test",
+      "tests/flow.spec.ts"
+    ],
+    "configFile": "/qa/playwright.config.ts",
+    "rootDir": "/qa/tests",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/qa/runs/20260925T152222Z/pw",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "/qa/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 1200000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "runs/20260925T152222Z/result.json"
+        }
+      ],
+      [
+        "html",
+        {
+          "outputFolder": "runs/20260925T152222Z/html",
+          "open": "never"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.61.1",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "flow.spec.ts",
+      "file": "flow.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "F1 대표 동선 1 — 프로젝트·노트·참여자·녹음",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 1200000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 196129,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "F1.1 프로젝트 생성",
+                      "duration": 4945
+                    },
+                    {
+                      "title": "F1.2 노트 생성",
+                      "duration": 7048
+                    },
+                    {
+                      "title": "F1.3 참여자 추가·수정",
+                      "duration": 5334
+                    },
+                    {
+                      "title": "F1.4 녹음 시작 — 원고 전체를 한 번 흘린다",
+                      "duration": 115125
+                    },
+                    {
+                      "title": "F1.9 늦게 연 두 번째 탭에도 전사 줄이 이어 들어오는가",
+                      "duration": 8
+                    },
+                    {
+                      "title": "F1.5 중지",
+                      "duration": 7131
+                    },
+                    {
+                      "title": "F1.6 재개",
+                      "duration": 12753
+                    },
+                    {
+                      "title": "F1.7 종료 — 응답 원문과 직후 GET 을 남깁니다",
+                      "duration": 3672
+                    },
+                    {
+                      "title": "F1.8 종료한 그 화면에 화자 분리 결과가 스스로 들어오는가",
+                      "duration": 30764
+                    }
+                  ],
+                  "startTime": "2026-09-25T15:22:29.887Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/qa/runs/20260925T152222Z/pw/flow-F1-대표-동선-1-—-프로젝트·노트·참여자·녹음/test-finished-1.png"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/qa/runs/20260925T152222Z/pw/flow-F1-대표-동선-1-—-프로젝트·노트·참여자·녹음/trace.zip"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "f353db48c569834dc22b-c373ec424bbc583c0455",
+          "file": "flow.spec.ts",
+          "line": 14,
+          "column": 5
+        },
+        {
+          "title": "F2 대표 동선 2 — 분석 이후",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 1200000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 38408,
+                  "error": {
+                    "message": "Error: 이번 회의의 할 일에 참여자 이름(박지훈·이서연) 담당이 하나도 없습니다\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThan\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: > \u001b[32m0\u001b[39m\nReceived:   \u001b[31m0\u001b[39m",
+                    "stack": "Error: 이번 회의의 할 일에 참여자 이름(박지훈·이서연) 담당이 하나도 없습니다\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThan\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: > \u001b[32m0\u001b[39m\nReceived:   \u001b[31m0\u001b[39m\n    at /qa/tests/flow.spec.ts:235:63\n    at step (/qa/tests/kit.ts:37:15)\n    at /qa/tests/flow.spec.ts:216:3",
+                    "location": {
+                      "file": "/qa/tests/flow.spec.ts",
+                      "column": 63,
+                      "line": 235
+                    },
+                    "snippet": "  233 |     if (!real(\"llm\", \"가짜 모델은 할 일을 만들지 않습니다(L-149)\")) return void await page.goto(back);\n  234 |     expect(items.length, `이번 회의 프로젝트 「${project}」에 할 일이 없습니다`).toBeGreaterThan(0);\n> 235 |     expect(named, \"이번 회의의 할 일에 참여자 이름(박지훈·이서연) 담당이 하나도 없습니다\").toBeGreaterThan(0);\n      |                                                               ^\n  236 |     expect.soft(labeled, `[업체] 담당이 화자 라벨(화자 A·B)로 남은 할 일 ${labeled}개`).toBe(0);\n  237 |     // 고칠 행을 고르는 것이지 단언이 아닙니다 — 같은 노트로 다시 돌면 이미 고친 행이 있습니다.\n  238 |     const content = items.find((c) => !c.includes(\"(QA 수정)\"));"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/qa/tests/flow.spec.ts",
+                        "column": 63,
+                        "line": 235
+                      },
+                      "message": "Error: 이번 회의의 할 일에 참여자 이름(박지훈·이서연) 담당이 하나도 없습니다\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThan\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: > \u001b[32m0\u001b[39m\nReceived:   \u001b[31m0\u001b[39m\n\n  233 |     if (!real(\"llm\", \"가짜 모델은 할 일을 만들지 않습니다(L-149)\")) return void await page.goto(back);\n  234 |     expect(items.length, `이번 회의 프로젝트 「${project}」에 할 일이 없습니다`).toBeGreaterThan(0);\n> 235 |     expect(named, \"이번 회의의 할 일에 참여자 이름(박지훈·이서연) 담당이 하나도 없습니다\").toBeGreaterThan(0);\n      |                                                               ^\n  236 |     expect.soft(labeled, `[업체] 담당이 화자 라벨(화자 A·B)로 남은 할 일 ${labeled}개`).toBe(0);\n  237 |     // 고칠 행을 고르는 것이지 단언이 아닙니다 — 같은 노트로 다시 돌면 이미 고친 행이 있습니다.\n  238 |     const content = items.find((c) => !c.includes(\"(QA 수정)\"));\n    at /qa/tests/flow.spec.ts:235:63\n    at step (/qa/tests/kit.ts:37:15)\n    at /qa/tests/flow.spec.ts:216:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "F2.1 화자 분리 결과",
+                      "duration": 3783
+                    },
+                    {
+                      "title": "F2.2 화자 지정 — 두 화자에 참여자를 붙인다",
+                      "duration": 3606
+                    },
+                    {
+                      "title": "F2.3 분석 → 요약 검토 화면",
+                      "duration": 21704
+                    },
+                    {
+                      "title": "F2.4 요약 수정",
+                      "duration": 1737
+                    },
+                    {
+                      "title": "F2.5 검토 완료",
+                      "duration": 2116
+                    },
+                    {
+                      "title": "F2.6 할 일 확인·수정",
+                      "duration": 3122,
+                      "error": {
+                        "message": "Error: 이번 회의의 할 일에 참여자 이름(박지훈·이서연) 담당이 하나도 없습니다\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThan\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: > \u001b[32m0\u001b[39m\nReceived:   \u001b[31m0\u001b[39m",
+                        "stack": "Error: 이번 회의의 할 일에 참여자 이름(박지훈·이서연) 담당이 하나도 없습니다\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThan\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: > \u001b[32m0\u001b[39m\nReceived:   \u001b[31m0\u001b[39m\n    at /qa/tests/flow.spec.ts:235:63\n    at step (/qa/tests/kit.ts:37:15)\n    at /qa/tests/flow.spec.ts:216:3",
+                        "location": {
+                          "file": "/qa/tests/flow.spec.ts",
+                          "column": 63,
+                          "line": 235
+                        },
+                        "snippet": "  233 |     if (!real(\"llm\", \"가짜 모델은 할 일을 만들지 않습니다(L-149)\")) return void await page.goto(back);\n  234 |     expect(items.length, `이번 회의 프로젝트 「${project}」에 할 일이 없습니다`).toBeGreaterThan(0);\n> 235 |     expect(named, \"이번 회의의 할 일에 참여자 이름(박지훈·이서연) 담당이 하나도 없습니다\").toBeGreaterThan(0);\n      |                                                               ^\n  236 |     expect.soft(labeled, `[업체] 담당이 화자 라벨(화자 A·B)로 남은 할 일 ${labeled}개`).toBe(0);\n  237 |     // 고칠 행을 고르는 것이지 단언이 아닙니다 — 같은 노트로 다시 돌면 이미 고친 행이 있습니다.\n  238 |     const content = items.find((c) => !c.includes(\"(QA 수정)\"));"
+                      }
+                    }
+                  ],
+                  "startTime": "2026-09-25T15:25:54.012Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/qa/runs/20260925T152222Z/pw/flow-F2-대표-동선-2-—-분석-이후/test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/qa/runs/20260925T152222Z/pw/flow-F2-대표-동선-2-—-분석-이후/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/qa/runs/20260925T152222Z/pw/flow-F2-대표-동선-2-—-분석-이후/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/qa/tests/flow.spec.ts",
+                    "column": 63,
+                    "line": 235
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "f353db48c569834dc22b-40a88dc5fecae7108d2a",
+          "file": "flow.spec.ts",
+          "line": 125,
+          "column": 5
+        },
+        {
+          "title": "F3 채팅 이어받기 — 긴 답 도중 탭을 닫았다 다시 연다",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 1200000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 29560,
+                  "error": {
+                    "message": "Error: 이어받기\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // deep equality\u001b[22m\n\n\u001b[32m- Expected  - 1\u001b[39m\n\u001b[31m+ Received  + 4\u001b[39m\n\n\u001b[32m- Array []\u001b[39m\n\u001b[31m+ Array [\u001b[39m\n\u001b[31m+   \"GET /messages 의 activeTurn null ≠ 0RQNHGY9HYRQT\",\u001b[39m\n\u001b[31m+   \"다시 연 뒤 events 요청이 없음\",\u001b[39m\n\u001b[31m+ ]\u001b[39m",
+                    "stack": "Error: 이어받기\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // deep equality\u001b[22m\n\n\u001b[32m- Expected  - 1\u001b[39m\n\u001b[31m+ Received  + 4\u001b[39m\n\n\u001b[32m- Array []\u001b[39m\n\u001b[31m+ Array [\u001b[39m\n\u001b[31m+   \"GET /messages 의 activeTurn null ≠ 0RQNHGY9HYRQT\",\u001b[39m\n\u001b[31m+   \"다시 연 뒤 events 요청이 없음\",\u001b[39m\n\u001b[31m+ ]\u001b[39m\n    at /qa/tests/flow.spec.ts:400:30\n    at step (/qa/tests/kit.ts:37:15)\n    at /qa/tests/flow.spec.ts:374:15",
+                    "location": {
+                      "file": "/qa/tests/flow.spec.ts",
+                      "column": 30,
+                      "line": 400
+                    },
+                    "snippet": "  398 |     note(\"chat-resume\", { ...r, final: final.slice(0, 300), stored: stored.slice(0, 300), finalChars: final.length, problems });\n  399 |     await snap(p, \"이어받기\");\n> 400 |     expect(problems, \"이어받기\").toEqual([]);\n      |                              ^\n  401 |   });\n  402 |\n  403 |   await step(\"F3.5 턴이 끝난 뒤 다시 열어도 답 전체가 보인다\", async () => {"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/qa/tests/flow.spec.ts",
+                        "column": 30,
+                        "line": 400
+                      },
+                      "message": "Error: 이어받기\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // deep equality\u001b[22m\n\n\u001b[32m- Expected  - 1\u001b[39m\n\u001b[31m+ Received  + 4\u001b[39m\n\n\u001b[32m- Array []\u001b[39m\n\u001b[31m+ Array [\u001b[39m\n\u001b[31m+   \"GET /messages 의 activeTurn null ≠ 0RQNHGY9HYRQT\",\u001b[39m\n\u001b[31m+   \"다시 연 뒤 events 요청이 없음\",\u001b[39m\n\u001b[31m+ ]\u001b[39m\n\n  398 |     note(\"chat-resume\", { ...r, final: final.slice(0, 300), stored: stored.slice(0, 300), finalChars: final.length, problems });\n  399 |     await snap(p, \"이어받기\");\n> 400 |     expect(problems, \"이어받기\").toEqual([]);\n      |                              ^\n  401 |   });\n  402 |\n  403 |   await step(\"F3.5 턴이 끝난 뒤 다시 열어도 답 전체가 보인다\", async () => {\n    at /qa/tests/flow.spec.ts:400:30\n    at step (/qa/tests/kit.ts:37:15)\n    at /qa/tests/flow.spec.ts:374:15"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "F3.1 긴 답을 부르는 질문",
+                      "duration": 6932
+                    },
+                    {
+                      "title": "F3.2 답이 흐르는 도중",
+                      "duration": 4605
+                    },
+                    {
+                      "title": "F3.3 탭 닫기",
+                      "duration": 5938
+                    },
+                    {
+                      "title": "F3.4 다시 열면 그 턴을 이어 받는다 — 재질문도, 처음부터 재생도 아님",
+                      "duration": 9795,
+                      "error": {
+                        "message": "Error: 이어받기\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // deep equality\u001b[22m\n\n\u001b[32m- Expected  - 1\u001b[39m\n\u001b[31m+ Received  + 4\u001b[39m\n\n\u001b[32m- Array []\u001b[39m\n\u001b[31m+ Array [\u001b[39m\n\u001b[31m+   \"GET /messages 의 activeTurn null ≠ 0RQNHGY9HYRQT\",\u001b[39m\n\u001b[31m+   \"다시 연 뒤 events 요청이 없음\",\u001b[39m\n\u001b[31m+ ]\u001b[39m",
+                        "stack": "Error: 이어받기\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // deep equality\u001b[22m\n\n\u001b[32m- Expected  - 1\u001b[39m\n\u001b[31m+ Received  + 4\u001b[39m\n\n\u001b[32m- Array []\u001b[39m\n\u001b[31m+ Array [\u001b[39m\n\u001b[31m+   \"GET /messages 의 activeTurn null ≠ 0RQNHGY9HYRQT\",\u001b[39m\n\u001b[31m+   \"다시 연 뒤 events 요청이 없음\",\u001b[39m\n\u001b[31m+ ]\u001b[39m\n    at /qa/tests/flow.spec.ts:400:30\n    at step (/qa/tests/kit.ts:37:15)\n    at /qa/tests/flow.spec.ts:374:15",
+                        "location": {
+                          "file": "/qa/tests/flow.spec.ts",
+                          "column": 30,
+                          "line": 400
+                        },
+                        "snippet": "  398 |     note(\"chat-resume\", { ...r, final: final.slice(0, 300), stored: stored.slice(0, 300), finalChars: final.length, problems });\n  399 |     await snap(p, \"이어받기\");\n> 400 |     expect(problems, \"이어받기\").toEqual([]);\n      |                              ^\n  401 |   });\n  402 |\n  403 |   await step(\"F3.5 턴이 끝난 뒤 다시 열어도 답 전체가 보인다\", async () => {"
+                      }
+                    }
+                  ],
+                  "startTime": "2026-09-25T15:26:34.957Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/qa/runs/20260925T152222Z/pw/flow-F3-채팅-이어받기-—-긴-답-도중-탭을-닫았다-다시-연다/test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/qa/runs/20260925T152222Z/pw/flow-F3-채팅-이어받기-—-긴-답-도중-탭을-닫았다-다시-연다/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/qa/runs/20260925T152222Z/pw/flow-F3-채팅-이어받기-—-긴-답-도중-탭을-닫았다-다시-연다/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/qa/tests/flow.spec.ts",
+                    "column": 30,
+                    "line": 400
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "f353db48c569834dc22b-97fc30b47a8a5fde838f",
+          "file": "flow.spec.ts",
+          "line": 318,
+          "column": 5
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-09-25T15:22:28.814Z",
+    "duration": 277325.625,
+    "expected": 1,
+    "skipped": 0,
+    "unexpected": 2,
+    "flaky": 0
+  }
+}
