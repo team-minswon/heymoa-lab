@@ -13,7 +13,7 @@ qa/run.sh 1 smoke             # 조합 이름 또는 스펙 경로. 첫 줄 RUN=
 ```
 
 `run.sh` 는 시작할 때 **관제 DB 에 running 으로 들어가고**(터미널 실행도 관제에 「도는 중」으로 보입니다), 끝나면 pass·fail·cut 과
-Playwright 단계 결과(`qa_steps`)·전사 대조와 채팅 담당자 판정(`qa_checks`)을 채웁니다. 실행은 시작 때의 **배포(`dep_…`)·데이터 세대(`data_…`)** 에 묶이고,
+Playwright 단계 결과(`qa_steps`)·전사 대조·채팅 담당자·DB 판정(`qa_checks`)을 채웁니다. 실행은 시작 때의 **배포(`dep_…`)·데이터 세대(`data_…`)** 에 묶이고,
 실행 폴더에 `deploy.json`(그 배포 스냅샷), `report.md` 맨 위에 도는 SHA 셋이 적힙니다. 식별자 모델은 [루트 AGENTS](../AGENTS.md#식별자--무엇-위에서-돌았나).
 `run.sh` 는 행을 만든 뒤 매번 `seed.sh`(QA 계정 A·B·워크스페이스·토큰 12시간, 출력은 `seed.log`)를 돌리고 **사전 점검**(`preflight.json`)을 봅니다.
 막으면 Playwright 없이 `exit 1` 로 끝나고, 실행은 `cause=infra/preflight` 와 note(첫 증거, 예: `pf:token B 401`)로 목록에 남습니다. 따로 보기: `./lab qa preflight N`.
@@ -69,19 +69,26 @@ ref 는 테스트 `F1` · 단계 `F1.8` · 판정 `chk:transcript` · 관찰 `ob
 ## 결과를 읽는 순서
 
 0. `./lab qa why <RUN>` — 규칙 id · 한 줄 · 증거(파일:줄) · 다음(= `digest.md`). 직접 `run.sh` 를 돌렸으면 첫 줄 `RUN=` 을 잡고, 끝나면 마지막에 찍힌 요약과 `./lab qa why <RUN>` 줄을 봅니다
-1. `report.md` — 배포·SHA · 단계 결과 · DB 판정 · 로그와 브라우저 이벤트 시각순 · 전사 대조 · 채팅 담당자 판정 · 사람이 할 일
+1. `report.md` — 배포·SHA · 단계 결과 · DB 판정(`CHECK`) · 로그와 브라우저 이벤트 시각순 · 전사 대조 · 채팅 담당자 판정 · 사람이 할 일
 2. `db.txt` — 노트마다 `check.sh` 원문
 3. `logs/{server,ai,web}.log` · `events.jsonl` — `web.log` 0줄은 정상(`next start` 는 요청을 안 찍습니다)
 4. `pw/<테스트>/video-{A,B}/*.webm` · `trace.zip`(`npx playwright show-trace`) · `steps/`
 
-## 판정 둘 — 흐름 밖에서 보는 것
+## 흐름 밖의 판정 — `chk:<이름>`
 
 | 이름 | 어디서 | 통과 |
 |---|---|---|
-| 전사 대조 `transcript` | `run.sh` 뒤 `transcript_check.py` — 원고(`audio/lines.txt`)와 실시간 전사 | 기준(파일 맨 위 상수) 미달이면 **실행 실패** |
-| 채팅 담당자 `chat-assignee` | 동선 2 의 마지막 단계 — 현재 회의 범위 채팅에 「누가 무슨 할 일을 맡았어? 담당자 이름으로 알려줘」 | 답에 「박지훈」이나 「이서연」이 있고 「확인되지 않」·「발화자」가 없음. `expect.soft` 라 멈추지 않고 실패로 셉니다 |
+| 전사 대조 `transcript` | `run.sh` 뒤 `transcript_check.py` — 원고(`audio/lines.txt`)와 실시간 전사 | 기준(파일 맨 위 상수) 미달이면 **실행 실패**. 가짜 soniox 면 `SKIP 가짜 soniox` |
+| 채팅 담당자 `chat-assignee` | F2.8 — 현재 회의 범위 채팅에 「누가 무슨 할 일을 맡았어? 담당자 이름으로 알려줘」 | 답에 「박지훈」이나 「이서연」이 있고 「확인되지 않」·「발화자」가 없음. `expect.soft` 라 멈추지 않고 실패로 셉니다. 가짜 llm 이면 `skip` |
+| DB `db-closed:<T>` (F1·S1·S4) | `check.sh N 노트 <T>` 끝의 `CHECK` 줄(판정 본체는 `report.py checks`) | 회의 ENDED · 열린 세션 0 · 오디오가 있는 세션마다 COMMITTED bytes>0 |
+| `db-segments:F1` | 〃 | 전사 조각 > 0 |
+| `db-analysis-once:F1` | 〃 | `meeting_analysis_requests` requests=1·callbacks=1 (`analysis_jobs` 는 통과 실행에서도 0행이라 안 봄) |
+| `db-tasks:F1` | 〃 — F2.6 이 events 의 `tasks` 줄에 남긴 그 할 일 id | 이 프로젝트 할 일 ≥ 1, 그 할 일에 `(QA 수정)`. 가짜 llm 이면 `skip 가짜 llm`, F2.6 기록이 없으면 `skip` |
+| `db-s1-end:S1` | 〃 | A 세션 `end_reason=MEETING_ENDED`, 노트 `recording_seal=TRUNCATED` |
+| `db-s4-turns:S4` | 〃 | 세션 소유가 A→B 로 교대, 시간이 겹치지 않음, `note_offset_ms` 가 늘어남 |
 
-둘 다 `report.md` 에 절이 있고 `./lab db show <RUN ID>` 의 `checks` 에 한 줄씩 들어갑니다.
+모두 `report.md` 와 `./lab db show <RUN ID>` 의 `checks` 에 한 줄씩 들어갑니다. `CHECK … fail` 이 하나라도 있으면 실행 실패입니다(`run.sh`).
+대기값은 `qa/tests/kit.ts` 의 `WAIT` 한 곳(줄마다 출처)이고, 실측은 events 의 `wait` 줄입니다. 다시 잴 때는 `./lab db show <단계>` 의 초 칸을 봅니다.
 
 ## 함정
 
