@@ -1,4 +1,4 @@
-import { test, expect, snap, note, step, RUN, WS } from "./kit";
+import { test, expect, snap, note, step, WAIT, RUN, WS } from "./kit";
 import { writeFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 
@@ -7,7 +7,7 @@ import type { Page } from "@playwright/test";
 const stamp = () => new Date().toLocaleString("sv-SE", { timeZone: "Asia/Seoul" }).slice(5, 19);
 const topBar = (p: Page) => p.locator('[data-slot="note-top-bar"]').first();
 const dock = (p: Page) => p.getByLabel("녹음 제어");
-const status = (p: Page, s: string) => expect(topBar(p).getByText(s, { exact: true })).toBeVisible({ timeout: 20_000 });
+const status = (p: Page, s: string) => expect(topBar(p).getByText(s, { exact: true })).toBeVisible({ timeout: WAIT.state });
 
 async function newMeeting(a: Page, title: string) {
   await a.goto(`/w/${WS}`);
@@ -33,7 +33,7 @@ async function newMeeting(a: Page, title: string) {
 }
 
 async function endMeeting(p: Page, file: string) {
-  const resp = p.waitForResponse((r) => r.request().method() === "POST" && /\/v1\/.*(end|meeting)/.test(r.url()), { timeout: 30_000 });
+  const resp = p.waitForResponse((r) => r.request().method() === "POST" && /\/v1\/.*(end|meeting)/.test(r.url()), { timeout: WAIT.state });
   await p.getByRole("group", { name: "회의 상태 및 제어" }).getByRole("button", { name: "회의 종료" }).click();
   await p.getByRole("alertdialog").getByRole("button", { name: "회의 종료" }).click();
   const r = await resp;
@@ -44,6 +44,9 @@ async function endMeeting(p: Page, file: string) {
 }
 
 test("S1 A 가 녹음하는 중에 B 가 회의를 종료한다", async ({ a, b }) => {
+  // A 가 보내는 오디오(이진 프레임) 시각. 종료 뒤에도 이어지면 마이크가 켜진 채입니다.
+  const audioAt: number[] = [];
+  a.on("websocket", (ws) => ws.on("framesent", (f) => { if (typeof f.payload !== "string") audioAt.push(Date.now()); }));
   const path = await step("S1.1 회의 준비", async () => {
     const path = await newMeeting(a, "상대 종료");
     await b.goto(`${path}?view=full`);
@@ -77,8 +80,15 @@ test("S1 A 가 녹음하는 중에 B 가 회의를 종료한다", async ({ a, b 
     await status(b, "종료됨");
     // A 는 아무것도 누르지 않았습니다. 정지 이벤트로 화면이 스스로 종료됨이 되어야 합니다.
     await status(a, "종료됨");
-    await expect(dock(a).getByRole("button", { name: "중지" })).toBeHidden({ timeout: 20_000 });
-    await a.waitForTimeout(20_000); // 뒤늦은 오디오 정산을 기다립니다 — DB 판정은 check.sh
+    await expect(dock(a).getByRole("button", { name: "중지" })).toBeHidden({ timeout: WAIT.state });
+    const endedAt = Date.now();
+    // 뒤늦은 오디오 정산을 기다립니다(DB 판정은 check.sh). 그 20초 안에 A 에 「네트워크가 불안정」 토스트가 뜨면 안 됩니다 —
+    // web 이 completed 에서 녹음 세션을 닫지 않아 마이크가 켜진 채 정체 감시가 터지던 자리(053644Z, web d313497 이 고침).
+    const unstable = await a.getByText(/네트워크가 불안정/).first().waitFor({ timeout: 20_000 }).then(() => true, () => false);
+    const late = audioAt.filter((t) => t > endedAt + 3_000).length;
+    note("s1-a-after-end", { unstable, audioFramesAfterEnd: late });
+    expect(unstable, "상대가 끝낸 뒤 A 에 「네트워크가 불안정」 알림이 떴습니다").toBe(false);
+    expect(late, "상대가 끝낸 뒤에도 A 가 오디오 프레임을 보냈습니다").toBe(0);
     await snap(a, "상대종료-A-종료후");
     await snap(b, "상대종료-B-종료후");
   });
@@ -94,11 +104,19 @@ test("S4 A·B 교대: 거부 → A 중지 → B 재개 → B 중지 → A 종료
     await dock(a).getByRole("button", { name: "회의 시작" }).click();
     await status(a, "기록 중");
     await status(b, "기록 중");
-    // B 화면에 시작·재개 버튼이 없거나, 눌러도 거부되어야 합니다.
+    // B 화면에 시작·재개 버튼이 없어야 합니다. 있으면 눌렀을 때 거부되고, 5초 뒤에도 A 가 기록 중이어야 합니다.
     const bStart = dock(b).getByRole("button", { name: /^(회의 시작|재개)$/ });
-    note("s4-b-controls-while-a-records", { visible: await bStart.isVisible().catch(() => false), dock: await dock(b).innerText().catch(() => "") });
+    const visible = await bStart.isVisible().catch(() => false);
+    note("s4-b-controls-while-a-records", { visible, dock: await dock(b).innerText().catch(() => "") });
     await snap(b, "교대-B-A녹음중");
-    await a.waitForTimeout(20_000);
+    if (visible) {
+      await bStart.click();
+      await b.waitForTimeout(5_000);
+      await snap(b, "교대-B-시작시도");
+    }
+    await expect(topBar(a).getByText("기록 중", { exact: true }), "B 가 A 녹음 중에 시작을 누른 뒤에도 A 는 기록 중").toBeVisible();
+    await expect(dock(a).getByRole("button", { name: "중지" }), "A 가 녹음 제어를 쥐고 있음").toBeVisible();
+    await a.waitForTimeout(visible ? 15_000 : 20_000);
   });
 
   await step("S4.3 A 중지 → B 화면 중지됨", async () => {
