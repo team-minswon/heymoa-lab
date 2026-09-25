@@ -471,7 +471,7 @@ export function baselineRun(db, r, base) {
       ORDER BY r.started_at DESC LIMIT 1`).get(r.combo, r.started_at, r.deployment_id ?? null) ?? null;
 }
 /** 배포 `alias` 의 가짜 업체 집합을 정렬한 글자(`llm,soniox`). 진짜면 ''. 적은 순서가 달라도 같은 모드입니다. */
-const fakesOf = (alias) =>
+export const fakesOf = (alias) =>
   `COALESCE((SELECT group_concat(value, ',') FROM (SELECT value FROM json_each(${alias}.config, '$.fakes') ORDER BY value)), '')`;
 
 function walkSteps(suite, out = []) {
@@ -593,6 +593,13 @@ export function comboInfra(db, combo, { slot = null } = {}) {
   return db.prepare(`SELECT count(*) AS n FROM qa_runs r LEFT JOIN deployments d ON d.id = r.deployment_id
       WHERE r.combo = :combo AND r.status IN ('pass','fail','cut') AND ${INFRA} AND (:slot IS NULL OR d.period = (${PERIOD_OF_SLOT}))`).get({ combo, slot }).n;
 }
+/** 조합 카드의 통과·실패·인프라 수. 인프라는 확정 인프라(INFRA)뿐이고 추정은 실패에 남습니다. slot 을 주면 그 환경의 지금 기간만. */
+export function comboCounts(db, combo, { slot = null } = {}) {
+  const r = db.prepare(`SELECT sum(r.status = 'pass' AND NOT ${INFRA}) AS pass, sum(r.status = 'fail' AND NOT ${INFRA}) AS fail, sum(${INFRA}) AS infra
+      FROM qa_runs r LEFT JOIN deployments d ON d.id = r.deployment_id
+      WHERE r.combo = :combo AND r.status IN ('pass','fail','cut') AND (:slot IS NULL OR d.period = (${PERIOD_OF_SLOT}))`).get({ combo, slot });
+  return { pass: r.pass ?? 0, fail: r.fail ?? 0, infra: r.infra ?? 0 };
+}
 /** report.py 의 digest.json → 단계마다 rule, 실행의 cause·digest. digest 는 DB 에 두어 prune·S3 만료 뒤에도 why·원인 카드가 열립니다. */
 export function qaClassify(db, id, dg) {
   db.exec("BEGIN IMMEDIATE");
@@ -690,14 +697,15 @@ function behindBase(db, qr, dep, svc, src = null) {
   return rows.find((r) => r.sha && (r.req == null || (svc === "web" && src && gitYes(src, ["merge-base", "--is-ancestor", r.req, "origin/dev"])))) ?? null;
 }
 
-async function behind(db, slot, dep, qr) {
+/** `fetch: false` 는 관제 화면용 — 마지막으로 받은 origin/dev 로만 셉니다(4초 폴링에 git fetch 를 걸지 않습니다). */
+export async function behind(db, slot, dep, qr, { fetch = true } = {}) {
   const out = {};
   const { order } = await ecrImages();
   for (const svc of ["web", "server", "ai"]) {
     const act = dep[`act_${svc}`];
     const src = svc === "web" ? webSource(inspect(`${proj(slot)}-web-1`))?.src : null;
     // 10초 안에 못 받으면 마지막으로 받은 origin/dev 로 셉니다 — 그 시각을 같이 적습니다.
-    if (src && SHA.test(act ?? "")) run("git", ["-C", src, "fetch", "-q", "origin", "dev"], { timeout: 10_000 });
+    if (fetch && src && SHA.test(act ?? "")) run("git", ["-C", src, "fetch", "-q", "origin", "dev"], { timeout: 10_000 });
     const base = behindBase(db, qr, dep, svc, src);
     const o = { act, req: dep[`req_${svc}`] ?? null, asked: null, dev: null, base: base?.sha ?? null, baseRun: base?.id ?? null, older: null };
     // 「지정」 = 사람이 SHA 를 골랐다. lab up 은 안 댄 서비스도 dev 최신을 SHA 로 풀어 req 에 적으므로(L-151) req 만으로는 못 가릅니다.

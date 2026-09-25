@@ -188,6 +188,18 @@ export type EnvDeployment = {
   data_gen_id?: DataGenId | null;
 } | null;
 
+/**
+ * 도는 SHA 가 dev 최신보다 몇 뒤인가. web 은 마지막 fetch 한 origin/dev, server·ai 는 ECR 에 뒤에 올라간 수. 모르면 null(0 이 아님)
+ */
+export type EnvBehind = {
+  /** @nullable */
+  server: number | null;
+  /** @nullable */
+  ai: number | null;
+  /** @nullable */
+  web: number | null;
+};
+
 export interface Env {
   slot: Slot;
   /** @pattern ^env-\d{3}$ */
@@ -205,6 +217,8 @@ export interface Env {
   custom?: EnvCustom;
   deployment?: EnvDeployment;
   dataGen?: DataGenId | null;
+  /** 도는 SHA 가 dev 최신보다 몇 뒤인가. web 은 마지막 fetch 한 origin/dev, server·ai 는 ECR 에 뒤에 올라간 수. 모르면 null(0 이 아님) */
+  behind: EnvBehind;
 }
 
 export interface State {
@@ -234,6 +248,10 @@ export type RefsBranchesItem = {
   name: string;
   /** @pattern ^[0-9a-f]{7,40}$ */
   sha: string;
+  /**
+     * 마지막 커밋 시각. Asia/Seoul MM-DD HH:mm (표시용)
+     * @pattern ^\d\d-\d\d \d\d:\d\d$
+     */
   when: string;
   /** @nullable */
   ecr: boolean | null;
@@ -465,6 +483,14 @@ export const QaRunChat = {
   skip: 'skip',
 } as const;
 
+export type QaRunSure = typeof QaRunSure[keyof typeof QaRunSure] | null;
+
+
+export const QaRunSure = {
+  확정: '확정',
+  추정: '추정',
+} as const;
+
 export interface QaRun {
   id: RunId | QueueId;
   at: Time;
@@ -521,6 +547,28 @@ export interface QaRun {
   period: DeploymentId | null;
   /** 그 환경의 지금 기간이면 true. 내려갔거나 다시 띄웠으면 false */
   currentPeriod: boolean;
+  /**
+     * 시각상 첫 실패의 분류 규칙 id(infra/token). digest 가 없으면 null
+     * @nullable
+     */
+  cause: string | null;
+  sure: QaRunSure;
+  /**
+     * 첫 실패 ref(F1.8 · pf:web). why 의 #ref
+     * @nullable
+     */
+  ref: string | null;
+  /**
+     * 첫 원인 묶음의 한 줄
+     * @nullable
+     */
+  line: string | null;
+  /** 사전 점검 딱지(web ↓17 · 옛 버전(지정)) */
+  tags: string[];
+  /** 확정 인프라(끊김·사전 점검 막힘·exp 로 증명된 토큰). 카드에서 인프라로 셈 */
+  infra: boolean;
+  /** 가짜로 세운 업체. 빈 배열이면 진짜 */
+  fakes: string[];
 }
 
 export type Ident = {
@@ -584,6 +632,11 @@ export interface QaStep {
   loc?: string | null;
   t0?: NullableTime | null;
   t1?: NullableTime | null;
+  /**
+     * 실패 단계의 분류 규칙 id(qa-observe 가 digest 에서 씀)
+     * @nullable
+     */
+  rule?: string | null;
   /** 실행 상세·카탈로그에서만. 기준 실행과 맞추는 열쇠 — step_id, 옛 행은 같은 제목의 id(없으면 ~제목) */
   key?: string;
 }
@@ -600,6 +653,8 @@ export interface QaFile {
   path: string;
   size: number;
   where: QaFileWhere;
+  /** 로컬 파일만. 옛 실행 영상의 시작 어림에 씁니다 */
+  mtime?: NullableTime | null;
 }
 
 export interface QaBaseline {
@@ -612,7 +667,18 @@ export interface QaBaseline {
   steps: QaStep[];
 }
 
+/**
+ * qa_runs.digest(report.py 의 digest.json). 원인 카드의 자료 — 폴더·S3 가 없어도 있습니다
+ * @nullable
+ */
+export type QaRunDetailDigest = { [key: string]: unknown } | null;
+
 export type QaRunDetail = QaRun & ({
+  /**
+     * qa_runs.digest(report.py 의 digest.json). 원인 카드의 자료 — 폴더·S3 가 없어도 있습니다
+     * @nullable
+     */
+  digest: QaRunDetailDigest;
   files: QaFile[];
   checks: QaCheck[];
   deployment: Deployment | null;
@@ -760,6 +826,15 @@ export interface PostCheck {
   detail: string;
 }
 
+/**
+ * 조합 카드의 통과·실패·인프라 수. slot 을 주면 그 환경의 지금 기간만. 인프라는 확정 인프라뿐이고 추정은 실패에 남습니다
+ */
+export type ComboEntryCounts = {
+  pass: number;
+  fail: number;
+  infra: number;
+};
+
 export type ComboEntryLastStatus = typeof ComboEntryLastStatus[keyof typeof ComboEntryLastStatus];
 
 
@@ -799,6 +874,8 @@ export interface ComboEntry {
   samples: number;
   /** 확정 인프라 실행 수(끊김·사전 점검 막힘·exp 로 증명된 토큰). history·estimateMs 에서 빠진 것. slot 을 주면 지금 기간만 */
   infra: number;
+  /** 조합 카드의 통과·실패·인프라 수. slot 을 주면 그 환경의 지금 기간만. 인프라는 확정 인프라뿐이고 추정은 실패에 남습니다 */
+  counts: ComboEntryCounts;
   last: ComboEntryLast;
 }
 
@@ -854,6 +931,10 @@ limit?: number;
 state?: QaState;
 combo?: string;
 actor?: string;
+/**
+ * 분류 규칙 id(infra/token)
+ */
+cause?: string;
 /**
  * 이 환경의 실행만
  */

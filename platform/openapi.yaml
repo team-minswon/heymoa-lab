@@ -127,6 +127,7 @@ paths:
         - { name: state, in: query, schema: { $ref: "#/components/schemas/QaState" } }
         - { name: combo, in: query, schema: { type: string } }
         - { name: actor, in: query, schema: { type: string } }
+        - { name: cause, in: query, description: 분류 규칙 id(infra/token), schema: { type: string } }
         - { name: slot, in: query, description: 이 환경의 실행만, schema: { $ref: "#/components/schemas/Slot" } }
         - { name: period, in: query, description: "current = 지금 기간(환경이 떠 있는 동안)의 실행만 · all = 지난 기간 포함", schema: { enum: [current, all], default: all } }
       responses:
@@ -279,7 +280,7 @@ components:
         auditErr: { type: [string, "null"] }
     Env:
       type: object
-      required: [slot, name, host, ports, knobs, stale, services, running, total]
+      required: [slot, name, host, ports, knobs, stale, services, running, total, behind]
       properties:
         slot: { $ref: "#/components/schemas/Slot" }
         name: { type: string, pattern: "^env-\\d{3}$" }
@@ -315,6 +316,11 @@ components:
                 started_at: { $ref: "#/components/schemas/Time" }
                 data_gen_id: { anyOf: [{ $ref: "#/components/schemas/DataGenId" }, { type: "null" }] }
         dataGen: { anyOf: [{ $ref: "#/components/schemas/DataGenId" }, { type: "null" }] }
+        behind:
+          type: object
+          description: "도는 SHA 가 dev 최신보다 몇 뒤인가. web 은 마지막 fetch 한 origin/dev, server·ai 는 ECR 에 뒤에 올라간 수. 모르면 null(0 이 아님)"
+          required: [server, ai, web]
+          properties: { server: { type: [integer, "null"] }, ai: { type: [integer, "null"] }, web: { type: [integer, "null"] } }
     Svc:
       type: object
       required: [name, state, status, health, oneShot, optional, exitCode, image, mem, startedAt]
@@ -361,7 +367,7 @@ components:
               properties:
                 name: { type: string }
                 sha: { type: string, pattern: "^[0-9a-f]{7,40}$" }
-                when: { type: string }
+                when: { type: string, description: "마지막 커밋 시각. Asia/Seoul MM-DD HH:mm (표시용)", pattern: '^\d\d-\d\d \d\d:\d\d$' }
                 ecr: { type: [boolean, "null"] }
           past:
             type: array
@@ -494,7 +500,8 @@ components:
     QaRun:
       type: object
       required: [id, at, endedAt, slot, specs, combo, actor, source, state, exit, passed, failed, flaky, skipped, ms, wallMs,
-        deploymentId, dataGenId, depStatus, sha, transcript, chat, note, prunedAt, failedStep, observations, period, currentPeriod]
+        deploymentId, dataGenId, depStatus, sha, transcript, chat, note, prunedAt, failedStep, observations, period, currentPeriod,
+        cause, sure, ref, line, tags, infra, fakes]
       properties:
         id: { anyOf: [{ $ref: "#/components/schemas/RunId" }, { $ref: "#/components/schemas/QueueId" }] }
         at: { $ref: "#/components/schemas/Time" }
@@ -524,6 +531,13 @@ components:
         observations: { type: [integer, "null"], minimum: 1, description: "report.py 가 잡은 관찰 수(qa_checks observations). 없으면 null" }
         period: { anyOf: [{ $ref: "#/components/schemas/Period" }, { type: "null" }], description: "배포로 묶인 기간. 배포 기록 전 실행은 null(이전 기간)" }
         currentPeriod: { type: boolean, description: 그 환경의 지금 기간이면 true. 내려갔거나 다시 띄웠으면 false }
+        cause: { type: [string, "null"], description: "시각상 첫 실패의 분류 규칙 id(infra/token). digest 가 없으면 null" }
+        sure: { enum: [확정, 추정, null] }
+        ref: { type: [string, "null"], description: "첫 실패 ref(F1.8 · pf:web). why 의 #ref" }
+        line: { type: [string, "null"], description: 첫 원인 묶음의 한 줄 }
+        tags: { type: array, items: { type: string }, description: "사전 점검 딱지(web ↓17 · 옛 버전(지정))" }
+        infra: { type: boolean, description: "확정 인프라(끊김·사전 점검 막힘·exp 로 증명된 토큰). 카드에서 인프라로 셈" }
+        fakes: { type: array, items: { type: string }, description: 가짜로 세운 업체. 빈 배열이면 진짜 }
     QaCheck:
       type: object
       required: [name, verdict, summary]
@@ -545,11 +559,13 @@ components:
         loc: { type: [string, "null"], description: "부른 자리 tests/flow.spec.ts:98. null 이면 t0·t1 은 result.json 에서 어림한 것" }
         t0: { $ref: "#/components/schemas/NullableTime" }
         t1: { $ref: "#/components/schemas/NullableTime" }
+        rule: { type: [string, "null"], description: "실패 단계의 분류 규칙 id(qa-observe 가 digest 에서 씀)" }
         key: { type: string, description: "실행 상세·카탈로그에서만. 기준 실행과 맞추는 열쇠 — step_id, 옛 행은 같은 제목의 id(없으면 ~제목)" }
     QaFile:
       type: object
       required: [path, size, where]
-      properties: { path: { type: string }, size: { type: integer }, where: { enum: [local, s3] } }
+      properties: { path: { type: string }, size: { type: integer }, where: { enum: [local, s3] },
+        mtime: { $ref: "#/components/schemas/NullableTime", description: 로컬 파일만. 옛 실행 영상의 시작 어림에 씁니다 } }
     QaBaseline:
       type: object
       required: [id, at, deploymentId, wallMs, sha, steps]
@@ -564,8 +580,9 @@ components:
       allOf:
         - $ref: "#/components/schemas/QaRun"
         - type: object
-          required: [files, checks, deployment, s3, steps, baseline]
+          required: [files, checks, deployment, s3, steps, baseline, digest]
           properties:
+            digest: { type: [object, "null"], additionalProperties: true, description: "qa_runs.digest(report.py 의 digest.json). 원인 카드의 자료 — 폴더·S3 가 없어도 있습니다" }
             files: { type: array, items: { $ref: "#/components/schemas/QaFile" } }
             checks: { type: array, items: { $ref: "#/components/schemas/QaCheck" } }
             deployment: { anyOf: [{ $ref: "#/components/schemas/Deployment" }, { type: "null" }] }
@@ -651,7 +668,7 @@ components:
         detail: { type: string }
     ComboEntry:
       type: object
-      required: [name, label, desc, specs, needsSet, history, tests, post, estimateMs, samples, infra, last]
+      required: [name, label, desc, specs, needsSet, history, tests, post, estimateMs, samples, infra, counts, last]
       properties:
         name: { type: string, description: 실행 인자·주소·DB 값 (smoke·two-accounts·all) }
         label: { type: string, description: "화면에 보이는 이름 (qa/run.sh COMBOS 넷째 칸). 없으면 name" }
@@ -664,6 +681,11 @@ components:
         estimateMs: { type: [integer, "null"], description: 최근 끝난 실행(최대 5)의 시작~끝 중앙값 }
         samples: { type: integer }
         infra: { type: integer, description: "확정 인프라 실행 수(끊김·사전 점검 막힘·exp 로 증명된 토큰). history·estimateMs 에서 빠진 것. slot 을 주면 지금 기간만" }
+        counts:
+          type: object
+          description: "조합 카드의 통과·실패·인프라 수. slot 을 주면 그 환경의 지금 기간만. 인프라는 확정 인프라뿐이고 추정은 실패에 남습니다"
+          required: [pass, fail, infra]
+          properties: { pass: { type: integer }, fail: { type: integer }, infra: { type: integer } }
         last:
           anyOf:
             - type: "null"
