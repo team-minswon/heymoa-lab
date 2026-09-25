@@ -198,7 +198,11 @@ export function FlowDiagram({ entry, compact }: { entry: ComboEntry; compact?: b
   const last: StepLast = new Map();
   // 서버가 지난 실행 단계에 스펙 id 를 key 로 붙여 줍니다(옛 실행은 제목으로 맞춘 id).
   for (const s of entry.last?.steps ?? []) if (s.key) last.set(s.key, { status: s.status, ms: s.ms });
-  const check = (name: string) => entry.last?.checks.find((c) => c.name === name || c.name.startsWith(`${name}:`));
+  // 같은 이름의 판정이 여럿(db-closed:F1 · db-tasks:F1 …, 노트마다 transcript:…)이면 하나라도 fail 이면 fail.
+  const check = (name: string) => {
+    const cs = entry.last?.checks.filter((c) => c.name === name || c.name.startsWith(`${name}:`) || c.name.startsWith(`${name}-`)) ?? [];
+    return cs.find((c) => c.verdict === "fail") ?? cs.find((c) => c.verdict === "pass") ?? cs[0];
+  };
   return (
     <div role="group" aria-label={`조합 ${entry.label} 의 흐름`} className="flex flex-col gap-2">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">

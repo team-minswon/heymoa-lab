@@ -128,6 +128,10 @@ const MIGRATIONS = [`
   ALTER TABLE qa_runs ADD COLUMN cause TEXT;
   ALTER TABLE qa_runs ADD COLUMN lab_sha TEXT;
   ALTER TABLE qa_runs ADD COLUMN digest TEXT;
+`, `
+  -- DB 판정(db-*) 요약을 글자 그대로 넣던 4단계 첫 판의 행 → 명세(openapi QaCheck.summary)의 객체 {line}.
+  UPDATE qa_checks SET summary = json_object('line', json_extract(summary, '$'))
+    WHERE name LIKE 'db-%' AND json_valid(summary) AND json_type(summary) = 'text';
 `];
 
 export function openDb(path = DB_PATH) {
@@ -552,7 +556,7 @@ export function qaFinish(db, id, exitCode, dir) {
     else if (txt.startsWith("SKIP")) chk.run(id, "transcript", "skip", JSON.stringify({ reason: txt.split("\n")[0].slice(5) }));
     // DB 판정 — check.sh 가 db.txt 끝에 남긴 `CHECK <이름>:<테스트> <pass|fail|skip> <요약>` 줄.
     const dbTxt = existsSync(join(dir, "db.txt")) ? readFileSync(join(dir, "db.txt"), "utf8") : "";
-    for (const m of dbTxt.matchAll(/^CHECK (\S+) (pass|fail|skip) ?(.*)$/gm)) chk.run(id, m[1], m[2], JSON.stringify(m[3]));
+    for (const m of dbTxt.matchAll(/^CHECK (\S+) (pass|fail|skip) ?(.*)$/gm)) chk.run(id, m[1], m[2], m[3] ? JSON.stringify({ line: m[3] }) : null);
     // 동선이 브라우저에서 내린 판정(events.jsonl 의 verdict 가 있는 줄). 지금은 채팅 담당자 하나입니다.
     for (const raw of ev) {
       let e; try { e = JSON.parse(raw); } catch { continue; }

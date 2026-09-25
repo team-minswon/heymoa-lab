@@ -193,12 +193,12 @@ test("12 조합 이력은 업체 모드로 거를 수 있고, 행마다 모드�
   assert.deepEqual(L.comboRuns(db, "smoke", { fakes: "llm,soniox" }).map((r) => r.id), ["20260925T020000Z"]);
 });
 
-test("13 check.sh 의 CHECK 줄이 qa_checks 에 들어간다 (이름:테스트 · 요약)", () => {
+test("13 check.sh 의 CHECK 줄이 qa_checks 에 들어간다 (이름:테스트 · 요약은 명세의 객체 {line})", () => {
   const db = freshDb(), dir = tmp(), id = "20260925T030000Z";
   writeFileSync(join(dir, "result.json"), JSON.stringify(result([["F1 대표 동선 1", [["F1.1 프로젝트 생성"]]]])));
   writeFileSync(join(dir, "db.txt"), "######## 0RQX\n== 노트\nCHECK db-closed:F1 pass ENDED · 열린 세션 0\nCHECK db-tasks:F1 skip 가짜 llm\nCHECK db-s4-turns:S4 fail 소유 A→A\n");
   db.prepare("INSERT INTO qa_runs (id, slot, combo, specs, status, started_at) VALUES (?,1,'smoke','[]','running',?)").run(id, "2026-09-25T03:00:00Z");
   L.qaFinish(db, id, 1, dir);
   const got = db.prepare("SELECT name, verdict, summary FROM qa_checks WHERE run_id = ? ORDER BY name").all(id).map((c) => [c.name, c.verdict, JSON.parse(c.summary)]);
-  assert.deepEqual(got, [["db-closed:F1", "pass", "ENDED · 열린 세션 0"], ["db-s4-turns:S4", "fail", "소유 A→A"], ["db-tasks:F1", "skip", "가짜 llm"]]);
+  assert.deepEqual(got, [["db-closed:F1", "pass", { line: "ENDED · 열린 세션 0" }], ["db-s4-turns:S4", "fail", { line: "소유 A→A" }], ["db-tasks:F1", "skip", { line: "가짜 llm" }]]);
 });

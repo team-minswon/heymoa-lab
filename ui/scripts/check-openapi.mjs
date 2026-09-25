@@ -23,6 +23,8 @@ const get = async (path) => {
 
 // 경로 인자 채우기: 목록에서 실제 식별자를 꺼냅니다.
 const qa = (await get("/api/qa")).body;
+// base 는 RUN id 만 받습니다 — 대기열에서 끝난 줄(q_…)은 기준 짝에서 뺍니다.
+const ran = (qa.runs ?? []).filter((r) => /^\d{8}T\d{6}Z$/.test(r.id));
 const state = (await get("/api/state")).body;
 const slot = state.slots?.[0]?.slot;
 const deps = slot ? (await get(`/api/deploys?slot=${slot}&limit=5`)).body : [];
@@ -35,7 +37,7 @@ const fill = {
 const extra = [
   ["/api/ident/{id}", state.slots?.[0]?.dataGen && `/api/ident/${state.slots[0].dataGen}`],
   ["/api/qa", "/api/qa?state=fail&page=1&limit=3"],
-  ["/api/qa/run/{id}", qa.runs?.[1] && `/api/qa/run/${qa.runs[0].id}?base=${qa.runs[1].id}`],
+  ["/api/qa/run/{id}", ran[1] && `/api/qa/run/${ran[0].id}?base=${ran[1].id}`],
   ["/api/qa", slot && `/api/qa?slot=${slot}&period=current`],
   ["/api/qa/catalog", slot && `/api/qa/catalog?slot=${slot}`],
 ];
@@ -71,11 +73,11 @@ for (const [p, url, want] of cases) {
   }
 }
 // 모양만으로는 못 보는 것: base 를 주면 기준이 그 실행이어야 합니다.
-if (qa.runs?.[1]) {
+if (ran[1]) {
   n++;
-  const r = await get(`/api/qa/run/${qa.runs[0].id}?base=${qa.runs[1].id}`);
-  const ok = r.body?.baseline?.id === qa.runs[1].id;
-  console.log(`${ok ? "ok  " : "FAIL"} base=${qa.runs[1].id} → baseline.id ${r.body?.baseline?.id ?? "null"}`);
+  const r = await get(`/api/qa/run/${ran[0].id}?base=${ran[1].id}`);
+  const ok = r.body?.baseline?.id === ran[1].id;
+  console.log(`${ok ? "ok  " : "FAIL"} base=${ran[1].id} → baseline.id ${r.body?.baseline?.id ?? "null"}`);
   if (!ok) bad++;
 }
 // 기간: 지금 기간만 달라고 하면 지난 기간 실행이 섞이면 안 됩니다. 카드 이력도 같습니다.

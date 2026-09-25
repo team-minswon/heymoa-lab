@@ -42,7 +42,7 @@ export function Result({ r }: { r: QaRun }) {
           {!!r.flaky && <span className="text-warn"> · 재시도 통과 {r.flaky}</span>}</span>
       )}
       {tr && <span className={tr === "pass" ? "text-dim" : "text-bad"}>전사{verdict(tr)}</span>}
-      {r.chat && <span className={r.chat === "pass" ? "text-dim" : "text-bad"}>채팅{verdict(r.chat)}</span>}
+      {r.chat && r.chat !== "skip" && <span className={r.chat === "pass" ? "text-dim" : "text-bad"}>채팅{verdict(r.chat)}</span>}
       {r.observations && <span className="text-warn">관찰 {r.observations}</span>}
     </span>
   );

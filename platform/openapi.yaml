@@ -344,7 +344,7 @@ components:
         action: { type: string }
         args: { type: array, items: { type: string } }
         exit: { type: integer }
-        run: { $ref: "#/components/schemas/RunId" }
+        run: { anyOf: [{ $ref: "#/components/schemas/RunId" }, { $ref: "#/components/schemas/QueueId" }], description: 대기열에서 뺀 줄은 q_ }
         queue: { $ref: "#/components/schemas/QueueId" }
         cancelledBy: { type: string }
     Refs:
@@ -517,7 +517,7 @@ components:
         depStatus: { enum: [ok, failed, starting, null] }
         sha: { $ref: "#/components/schemas/Sha3" }
         transcript: { enum: [pass, fail, skip, null] }
-        chat: { enum: [pass, fail, null] }
+        chat: { enum: [pass, fail, skip, null] }
         note: { type: [string, "null"] }
         prunedAt: { $ref: "#/components/schemas/NullableTime" }
         failedStep: { type: [string, "null"], description: "처음 깨진 단계 제목(없으면 깨진 테스트 이름)" }

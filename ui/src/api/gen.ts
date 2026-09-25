@@ -224,7 +224,8 @@ export interface AuditRow {
   action: string;
   args?: string[];
   exit: number;
-  run?: RunId;
+  /** 대기열에서 뺀 줄은 q_ */
+  run?: RunId | QueueId;
   queue?: QueueId;
   cancelledBy?: string;
 }
@@ -461,6 +462,7 @@ export type QaRunChat = typeof QaRunChat[keyof typeof QaRunChat] | null;
 export const QaRunChat = {
   pass: 'pass',
   fail: 'fail',
+  skip: 'skip',
 } as const;
 
 export interface QaRun {
