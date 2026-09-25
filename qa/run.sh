@@ -54,60 +54,77 @@ fi
 # 같은 환경에서 둘이 돌면 같은 QA 계정으로 서로의 녹음을 건드립니다. 환경마다 하나만.
 exec 9>"runs/.lock-$ENV"
 flock -n 9 || { echo "✗ $ENV 에서 run.sh 가 이미 돌고 있습니다"; exit 1; }
-# seed 토큰은 12시간짜리이고 refresh 쿠키는 없습니다. 만료되면 첫 화면에서 /?session=expired 로 튕깁니다(2026-09-25).
-# 남은 시간이 1시간 미만이거나 파일이 없으면 여기서 다시 심습니다 — seed 는 몇 번 돌려도 같습니다.
-python3 -c 'import json,base64,sys,time;v=json.load(open(sys.argv[1]))["cookies"][0]["value"].split(".")[1];sys.exit(json.loads(base64.urlsafe_b64decode(v+"=="))["exp"]-time.time()<3600)' "state/$ENV-a.json" 2>/dev/null \
-  || ./seed.sh "$N" || { echo "✗ qa/seed.sh $N 실패"; exit 1; }
-
 ORIGIN="$(grep -m1 '^LAB_ORIGIN=' "../envs/$ENV/.env" | cut -d= -f2-)"
 [ -n "$ORIGIN" ] || { echo "✗ $ENV 에 공개 주소가 없습니다 (./lab up $N --origin public)"; exit 1; }
 ID="$(date -u +%Y%m%dT%H%M%SZ)"; RUN="runs/$ID"
+# 테스트가 쓸 state. 서명을 망가뜨린 사본을 넘기면 토큰 실패를 돈 들이지 않고 재현합니다(pf:token 이 막음).
+QA_STATE_A="${QA_STATE_A:-state/$ENV-a.json}"; QA_STATE_B="${QA_STATE_B:-state/$ENV-b.json}"
+QA_FAKE="$(grep -m1 '^LAB_FAKE=' "../envs/$ENV/.env" | cut -d= -f2-)"
+export QA_STATE_A QA_STATE_B QA_FAKE
 # 관제 DB 에 running 으로 들어갑니다 — 터미널에서 돌려도 관제에 「도는 중」으로 보입니다.
-# 지금 배포(dep_…)와 데이터 세대를 이 실행에 묶고 deploy.json 을 남깁니다. 배포가 failed 면 여기서 멈춥니다.
+# 지금 배포(dep_…)와 데이터 세대를 이 실행에 묶고 deploy.json 을 남깁니다. 실패 배포여도 행을 만들고, 막는 것은 아래 preflight 입니다.
 labdb() { command -v node >/dev/null 2>&1 || return 2; node --no-warnings ../platform/labdb.mjs "$@"; }
 SPEC_ARGS=(); for a in "$@"; do case "$a" in *.ts) SPEC_ARGS+=("$a") ;; esac; done
 # 관제 대기열에서 띄운 것이면 QA_QUEUE_ID 가 있습니다 — 그 줄을 이 RUN ID 로 바꿔 씁니다.
-labdb qa-start "$ID" "$N" "$RUN" --combo "$COMBO" --pid $$ ${QA_QUEUE_ID:+--queue "$QA_QUEUE_ID"} ${SPEC_ARGS[@]+"${SPEC_ARGS[@]}"}; DBRC=$?
+labdb qa-start "$ID" "$N" "$RUN" --combo "$COMBO" --pid $$ ${QA_QUEUE_ID:+--queue "$QA_QUEUE_ID"} ${SPEC_ARGS[@]+"${SPEC_ARGS[@]}"} >/dev/null; DBRC=$?
 case "$DBRC" in
-  0) trap '[ "${QA_DONE:-0}" = 1 ] || labdb qa-finish "$ID" "$?" "$RUN" >/dev/null' EXIT; trap 'exit 143' TERM INT HUP ;;
-  4|5) exit 1 ;;
+  0) ;;
+  5) exit 1 ;;   # 대기열에서 취소됨 — 행이 없습니다
   *) echo "⚠ 관제 DB 에 이 실행을 못 남깁니다 (labdb exit $DBRC) — 관제 목록에 안 보입니다" ;;
 esac
-mkdir -p "$RUN/logs"; echo "$ENV" > "$RUN/env"; echo "RUN=$ID"
+mkdir -p "$RUN/logs"; echo "$ENV" > "$RUN/env"
 SINCE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-# web 이 죽어 있으면 Cloudflare 502 화면에서 클릭을 15초씩 기다리다 흩어진 실패만 남깁니다(2026-09-23). 먼저 봅니다.
-for i in $(seq 1 60); do [ "$(curl -s -o /dev/null -w '%{http_code}' "$ORIGIN/")" = 200 ] && break; sleep 5; done
-[ "$(curl -s -o /dev/null -w '%{http_code}' "$ORIGIN/")" = 200 ] || { echo "✗ $ORIGIN 가 200 이 아닙니다 -- docker logs heymoa-$ENV-web-1 을 보세요"; exit 1; }
+
+# 뒤처리는 여기 하나 — 통과·실패·막힘·끊김 모두 EXIT 덫으로 옵니다.
+# 끊긴 실행(128 이상)과 사전 점검에서 막힌 실행은 DB 판정·전사 대조를 돌리지 않습니다 — 그 판정은 원인과 무관한 빨강입니다.
+finish() {
+  local rc=$?
+  trap - EXIT TERM INT HUP
+  CODE="${CODE:-$rc}"
+  # web(next start)은 요청을 로그하지 않습니다 — 기동 뒤 SSR 오류·console 이 없으면 web.log 는 0줄이 정상입니다.
+  for s in server ai web; do docker logs --timestamps --since "$SINCE" "heymoa-$ENV-$s-1" > "$RUN/logs/$s.log" 2>&1; done
+  # 이번 실행이 만든 노트 전부(events.jsonl 의 note) + QA_NOTE_URL 로 DB 판정과 보고서를 붙입니다.
+  NOTE="$( { [ -n "${QA_NOTE_URL:-}" ] && echo "$QA_NOTE_URL"; grep '"kind":"note"' "$RUN/events.jsonl" 2>/dev/null | python3 -c 'import sys,json;[print(json.loads(l)["url"]) for l in sys.stdin]'; } | sed -E 's#\?.*##; s#.*/##' | awk 'NF && !seen[$0]++' | tr '\n' ' ')"
+  : > "$RUN/db.txt"
+  cp audio/lines.txt "$RUN/" 2>/dev/null
+  if [ "$CODE" -lt 128 ] && [ "${BLOCKED:-0}" = 0 ]; then
+    for n in $NOTE; do echo "######## $n" >> "$RUN/db.txt"; ./check.sh "$N" "$n" >> "$RUN/db.txt" 2>&1; done
+    # 실시간 전사를 원고와 대조합니다. 대표 동선 노트가 있을 때만 돌고, 기준을 못 넘으면 이 실행을 실패로 올립니다.
+    python3 transcript_check.py "$N" "$RUN" > "$RUN/transcript.txt" 2>&1 || { [ "$CODE" = 0 ] && CODE=1; }
+    head -1 "$RUN/transcript.txt"
+  fi
+  sudo chown -R "$(id -u):$(id -g)" "$RUN" 2>/dev/null
+  echo "$CODE" > "$RUN/exit"
+  labdb qa-finish "$ID" "$CODE" "$RUN" >/dev/null   # 판정(qa_checks·checks.json)을 만듭니다 — 분류·보고서보다 먼저
+  python3 report.py "$RUN" "$NOTE" >/dev/null && echo "📄 $RUN/report.md"
+  labdb qa-observe "$ID" "$RUN" >/dev/null   # 관찰(report.py 의 observations.json) — 목록 뱃지
+  # 보관 규칙(결정사항 「QA 실행 보관」): 영상·trace·html 은 실패·끊김에만. 통과는 그 셋을 안 올리고 여기서 지웁니다 —
+  # 영상만은 이 조합의 최신 통과라 올립니다(앞 통과의 로컬 영상은 아래 qa-prune 이 지웁니다).
+  if [ "$CODE" = 0 ]; then
+    aws s3 sync --quiet "$RUN" "s3://heymoa-lab-audio/qa/runs/$ID/" --exclude "html/*" --exclude "*trace.zip" \
+      && echo "↑ s3://heymoa-lab-audio/qa/runs/$ID/ (통과 — html·trace 는 안 올림)"
+    rm -rf "$RUN/html"; find "$RUN/pw" -name trace.zip -delete 2>/dev/null
+  else
+    aws s3 sync --quiet "$RUN" "s3://heymoa-lab-audio/qa/runs/$ID/" && echo "↑ s3://heymoa-lab-audio/qa/runs/$ID/"
+  fi
+  labdb qa-prune | tail -1   # 로컬은 최근 N건만 — 나머지는 S3 head-object 로 맞춰 본 뒤 지웁니다
+  grep -E '^ +[0-9]+ (passed|failed|flaky|skipped|did not run|interrupted)' "$RUN/stdout.log" 2>/dev/null
+  echo "RUN=$ID EXIT=$CODE"
+  exit "$CODE"
+}
+# 끊김: 시각을 먼저 잡고 사유를 남긴 뒤 128+신호로 나갑니다. bash 는 앞에서 도는 자식이 끝날 때까지 덫을 미루므로
+# 손으로 끊을 때도 그룹째 칩니다: kill -TERM -<pgid>. 관제 취소는 kill 전에 「취소 · 누구」를 써 두어 이것이 덮지 않습니다.
+on_signal() { local t; t="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; labdb qa-note "$ID" "SIG$1 $t" >/dev/null 2>&1; CODE=$2; exit "$2"; }
+trap finish EXIT; trap 'on_signal TERM 143' TERM; trap 'on_signal INT 130' INT; trap 'on_signal HUP 129' HUP
+echo "RUN=$ID"; echo "tail -f qa/$RUN/stdout.log"
+
+# 매번 심습니다(몇 번 돌려도 같습니다). 실패 여부는 pf:seed, 토큰이 먹는지는 pf:token 이 봅니다.
+./seed.sh "$N" > "$RUN/seed.log" 2>&1; SEED=$?
+PF="$(labdb preflight "$N" "$RUN" --seed-exit "$SEED")" || { BLOCKED=1; printf '%s\n' "$PF" | grep '^✗'; exit 1; }
+# Playwright 출력은 stdout.log 로만 — 화면(SSM 은 앞 24,000자만)에는 RUN= 과 끝의 요약만 남깁니다.
 "${PW[@]}" \
   -e QA_BASE_URL="$ORIGIN" -e QA_ENV="$ENV" -e QA_PATH="${QA_PATH:-/}" -e QA_NOTE_URL="${QA_NOTE_URL:-}" -e QA_RUN_DIR="$RUN" \
-  -e QA_STATE_A="state/$ENV-a.json" -e QA_STATE_B="state/$ENV-b.json" \
-  -e QA_FAKE="$(grep -m1 '^LAB_FAKE=' "../envs/$ENV/.env" | cut -d= -f2-)" \
-  "$IMG" npx playwright test "$@" 2>&1 | tee "$RUN/stdout.log"
-CODE=${PIPESTATUS[0]}
-# web(next start)은 요청을 로그하지 않습니다 — 기동 뒤 SSR 오류·console 이 없으면 web.log 는 0줄이 정상입니다.
-for s in server ai web; do docker logs --timestamps --since "$SINCE" "heymoa-$ENV-$s-1" > "$RUN/logs/$s.log" 2>&1; done
-# 이번 실행이 만든 노트 전부(events.jsonl 의 note) + QA_NOTE_URL 로 DB 판정과 보고서를 붙입니다.
-NOTE="$( { [ -n "${QA_NOTE_URL:-}" ] && echo "$QA_NOTE_URL"; grep '"kind":"note"' "$RUN/events.jsonl" 2>/dev/null | python3 -c 'import sys,json;[print(json.loads(l)["url"]) for l in sys.stdin]'; } | sed -E 's#\?.*##; s#.*/##' | awk 'NF && !seen[$0]++' | tr '
-' ' ')"
-: > "$RUN/db.txt"; for n in $NOTE; do echo "######## $n" >> "$RUN/db.txt"; ./check.sh "$N" "$n" >> "$RUN/db.txt" 2>&1; done
-cp audio/lines.txt "$RUN/" 2>/dev/null
-# 실시간 전사를 원고와 대조합니다. 대표 동선 노트가 있을 때만 돌고, 기준을 못 넘으면 이 실행을 실패로 올립니다.
-python3 transcript_check.py "$N" "$RUN" > "$RUN/transcript.txt" 2>&1 || { [ "$CODE" = 0 ] && CODE=1; }
-head -1 "$RUN/transcript.txt"
-sudo chown -R "$(id -u):$(id -g)" "$RUN" 2>/dev/null
-echo "$CODE" > "$RUN/exit"
-labdb qa-finish "$ID" "$CODE" "$RUN" >/dev/null && QA_DONE=1   # checks.json 도 여기서 — 올리기 전에
-python3 report.py "$RUN" "$NOTE" >/dev/null && echo "📄 $RUN/report.md"
-labdb qa-observe "$ID" "$RUN" >/dev/null   # 관찰(report.py 의 observations.json) — 목록 뱃지
-# 보관 규칙(결정사항 「QA 실행 보관」): 영상·trace·html 은 실패·끊김에만. 통과는 그 셋을 안 올리고 여기서 지웁니다 —
-# 영상만은 이 조합의 최신 통과라 올립니다(앞 통과의 로컬 영상은 아래 qa-prune 이 지웁니다).
-if [ "$CODE" = 0 ]; then
-  aws s3 sync --quiet "$RUN" "s3://heymoa-lab-audio/qa/runs/$ID/" --exclude "html/*" --exclude "*trace.zip" \
-    && echo "↑ s3://heymoa-lab-audio/qa/runs/$ID/ (통과 — html·trace 는 안 올림)"
-  rm -rf "$RUN/html"; find "$RUN/pw" -name trace.zip -delete 2>/dev/null
-else
-  aws s3 sync --quiet "$RUN" "s3://heymoa-lab-audio/qa/runs/$ID/" && echo "↑ s3://heymoa-lab-audio/qa/runs/$ID/"
-fi
-labdb qa-prune | tail -1   # 로컬은 최근 N건만 — 나머지는 S3 head-object 로 맞춰 본 뒤 지웁니다
-echo "RUN=$ID EXIT=$CODE"
+  -e QA_STATE_A -e QA_STATE_B -e QA_FAKE \
+  "$IMG" npx playwright test "$@" > "$RUN/stdout.log" 2>&1
+CODE=$?
 exit "$CODE"

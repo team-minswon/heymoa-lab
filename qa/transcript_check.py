@@ -10,6 +10,7 @@ usage: python3 qa/transcript_check.py N RUN_DIR [NOTE_ID ...]
 - 가짜 마이크는 원고를 되풀이하므로 같은 줄이 두 번 전사돼도 가장 닮은 한 번만 봅니다.
 """
 import json
+import os
 import re
 import subprocess
 import sys
@@ -98,16 +99,26 @@ def check(n: int, note: str, script: list[tuple[str, str]]) -> dict:
 def main() -> int:
     n, run = int(sys.argv[1]), Path(sys.argv[2])
     notes = sys.argv[3:]
+    ev = run / "events.jsonl"
+    events = [json.loads(raw) for raw in (ev.read_text().splitlines() if ev.exists() else []) if raw.strip()]
     if not notes:
-        ev = run / "events.jsonl"
-        for raw in ev.read_text().splitlines() if ev.exists() else []:
-            e = json.loads(raw)
-            if e.get("kind") == "note" and "title" not in e:
-                notes.append(re.sub(r"\?.*", "", e["url"]).rstrip("/").rsplit("/", 1)[-1])
+        # 대표 동선(F1)이 만든 노트. test 가 없는 옛 줄은 title 없는 note 가 F1 것입니다.
+        notes = [re.sub(r"\?.*", "", e["url"]).rstrip("/").rsplit("/", 1)[-1] for e in events
+                 if e.get("kind") == "note" and "title" not in e and e.get("test", "F1") == "F1"]
     src = run / "lines.txt" if (run / "lines.txt").exists() else Path(__file__).parent / "audio/lines.txt"
     script = [tuple(l.split("|", 1)) for l in src.read_text().splitlines() if "|" in l]
     if not notes:
-        print("SKIP 대표 동선 노트가 없습니다 (two-accounts 만 돈 실행)")
+        f1 = [e for e in events if e.get("test") == "F1"]
+        if f1:
+            steps = [e["step"] for e in f1 if e.get("kind") == "step" and e.get("step")]
+            failed = [e["step"] for e in f1 if e.get("kind") == "step" and e.get("phase") == "fail"]
+            print(f"SKIP F1 이 노트를 못 만듦({run.name}#{(failed or steps or ['F1'])[-1]})")
+        else:
+            print("SKIP 이 조합에 F1 없음")
+        return 0
+    # 가짜 soniox 는 원고가 아니라 고정 낱말을 돌려 냅니다 — 대조하면 늘 0/13 입니다(L-149).
+    if "soniox" in os.environ.get("QA_FAKE", "").split(","):
+        print("SKIP 가짜 soniox")
         return 0
     results = [check(n, note, script) for note in dict.fromkeys(notes)]
     (run / "transcript.json").write_text(json.dumps(results, ensure_ascii=False, indent=1))

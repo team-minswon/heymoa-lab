@@ -2,6 +2,7 @@
 # QA 계정 둘(A=ADMIN, B=MEMBER)과 워크스페이스 하나를 DB 에 직접 넣고, 쿠키로 심을 토큰을 만듭니다.
 # 구글 OAuth 를 건너뜁니다 — 서버는 HS256 서명과 sub·token_type 만 봅니다.
 # usage: qa/seed.sh N   → qa/state/env-00N-{a,b}.json (Playwright storageState)
+# 자기 일(psql·서명 키·토큰 쓰기)이 실패하면 비0 입니다. qa/run.sh 가 매번 부르고 그 exit 를 pf:seed 로 봅니다.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 N="${1:?환경 번호}"; ENV=$(printf 'env-%03d' "$N")
@@ -30,7 +31,4 @@ for who,uid in (('a','0QA00000000A1'),('b','0QA00000000B1')):
     st={"cookies":[{"name":"access_token","value":f'{h}.{p}.{s}',"domain":os.environ['HOST'],"path":"/","expires":now+12*3600,"httpOnly":True,"secure":True,"sameSite":"Lax"}],"origins":[]}
     json.dump(st,open(f"qa/state/{os.environ['ENV']}-{who}.json",'w'))
 PY
-for w in a b; do
-  T=$(python3 -c "import json;print(json.load(open('qa/state/$ENV-$w.json'))['cookies'][0]['value'])")
-  curl -s -o /dev/null -w "$w /v1/users/me %{http_code}\n" -H "Cookie: access_token=$T" "https://$HOST/v1/users/me"
-done
+echo "✓ $ENV QA 계정 A·B · 토큰 12시간 → qa/state/$ENV-{a,b}.json (먹는지는 run.sh 의 pf:token 이 봅니다)"
