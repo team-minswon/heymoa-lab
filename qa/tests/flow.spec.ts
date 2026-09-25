@@ -428,6 +428,8 @@ async function lateSubscriber(page: Page) {
       await p2.goto(`${new URL(page.url()).pathname}?view=full&tab=transcript`);
       const lines = p2.getByRole("tabpanel", { name: "스크립트" }).getByRole("article");
       await lines.first().waitFor({ timeout: WAIT.lateLine });
+      // 처음 불러온 전사(HTTP)가 다 그려진 뒤의 줄 수에서 셉니다 — 그 뒤 늘어난 줄은 늦게 붙은 구독으로만 옵니다.
+      await p2.waitForLoadState("networkidle");
       const n0 = await lines.count();
       const ok = await waited("lateLine", (ms) => expect.poll(() => lines.count(), { timeout: ms }).toBeGreaterThan(n0));
       const n1 = await lines.count();
