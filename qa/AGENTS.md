@@ -47,6 +47,7 @@ aws s3 sync s3://heymoa-lab/qa/runs/<ID>/ ~/Desktop/heymoa/lab-evidence/qa-runs/
 | `smoke` | 기본 흐름 — 대표 동선 1·2 (`flow.spec.ts`) |
 | `two-accounts` | 두 계정 충돌 — 녹음 중 상대 종료 · 번갈아 녹음 (`special.spec.ts`) |
 | `all` | 전체 — 위 둘 |
+| `invite` | 초대 — A 가 새 워크스페이스에 B 를 초대 → B 가 알림에서 수락 (`invite.spec.ts`, 업체 비용 0). `all` 에는 안 넣습니다 |
 | `explore` | `QA_PATH` 를 열어 접근성 트리만 (라벨 찾기) |
 
 세트가 필요한 조합은 환경을 바꾸지 않고, 환경 `.env` 에 세트의 줄이 없으면 `./lab up N --from <세트>` 로 띄우라며 멈춥니다.
