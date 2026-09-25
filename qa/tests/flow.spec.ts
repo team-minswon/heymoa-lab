@@ -412,6 +412,8 @@ test("F3 채팅 이어받기 — 긴 답 도중 탭을 닫았다 다시 연다",
 
   await step("F3.5 턴이 끝난 뒤 다시 열어도 답 전체가 보인다", async () => {
     if (!p.isClosed()) await idle(p).waitFor({ timeout: WAIT.chat });
+    // 사람처럼 앞 탭을 닫고 다시 엽니다 — 영상도 연 순서대로 닫혀 「탭 1·2·3」이 시간 순으로 읽힙니다.
+    if (!p.isClosed()) await p.close();
     const q = await page.context().newPage(); watch(q, "A");
     await q.goto(`${path}?view=full`);
     await agentTab(q);
