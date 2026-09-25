@@ -8,8 +8,10 @@ import json
 import re
 import sys
 from collections import Counter
+from datetime import datetime
 from difflib import SequenceMatcher
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 run = Path(sys.argv[1])
 note_ids = sys.argv[2].split() if len(sys.argv) > 2 else []
@@ -149,8 +151,16 @@ def keep(svc, msg):
 
 sel = sorted(x for x in lines if keep(x[1], x[2]))
 w(f"## 타임라인 — 이 노트·세션·run 과 경고 이상 ({len(sel)}줄, 전체 {len(lines)}줄)\n\n```")
+# 정렬은 위에서 UTC 로 끝났고, 보이는 시각만 KST 입니다. 3.9 의 fromisoformat 은 Z 를 못 읽습니다.
+KST, day = ZoneInfo("Asia/Seoul"), None
 for ts, svc, msg in sel[:600]:
-    w(f"{ts[11:23]} {svc:<7} {msg[:300]}")
+    try:
+        k = datetime.fromisoformat(ts + "+00:00").astimezone(KST)
+        d, t = k.strftime("%m-%d"), k.strftime("%H:%M:%S.%f")[:-3]
+        shown, day = (t if d == day else f"{d} {t}"), d
+    except ValueError:
+        shown = ts
+    w(f"{shown} {svc:<7} {msg[:300]}")
 if len(sel) > 600:
     w(f"... {len(sel) - 600}줄 더 — logs/ 원본을 보세요")
 w("```\n")

@@ -62,3 +62,19 @@ assert md.index("## 관찰") < md.index("## DB 판정"), "관찰은 보고서 �
 
 items, md = observe(CLEAN)
 assert items is None and "## 관찰" not in md, (items, md)
+
+# 타임라인은 UTC 로 정렬하고 KST 로 보입니다. 첫 줄과 날짜가 바뀐 줄에만 MM-DD, 시각이 없는 줄은 원문.
+with tempfile.TemporaryDirectory() as d:
+    (Path(d) / "logs").mkdir()
+    (Path(d) / "logs" / "server.log").write_text(
+        "2026-09-24T14:59:59.900000000Z WARN a\n"
+        "2026-09-24T15:00:00.200000000Z WARN c\n"
+        "Error response from daemon: No such container N\n")
+    (Path(d) / "events.jsonl").write_text('{"at":"2026-09-24T15:00:00.100Z","kind":"note","url":"x"}\n')
+    subprocess.run([sys.executable, report, d, "N"], check=True, capture_output=True)
+    md = (Path(d) / "report.md").read_text()
+    tl = md[md.index("## 타임라인"):]
+    assert "\n09-24 23:59:59.900 server" in tl, tl
+    assert "\n09-25 00:00:00.100 browser" in tl, tl
+    assert "\n00:00:00.200 server" in tl, tl
+    assert tl.index("23:59:59.900") < tl.index("00:00:00.100") < tl.index("00:00:00.200") < tl.index("Error server"), tl
