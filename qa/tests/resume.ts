@@ -8,11 +8,12 @@ export type Resume = {
   prefix: string;               // 닫기 전 화면에 흐르던 답의 앞부분
   final: string;                // 다시 연 화면에서 끝난 답
   stored: string;               // 새로고침 뒤(GET /messages 로만 그린) 같은 답
-  answeredAtReopen?: boolean;   // 다시 연 뒤 첫 GET /messages 에 이 턴의 ASSISTANT 답이 이미 있었나
+  lastTurnStatus?: string | null; // 다시 연 뒤 첫 GET /messages 의 lastTurn 이 이 턴이면 그 status
 };
 
-/** 다시 열기 전에 턴이 굳었다 — 이어받을 것이 없어 판정 불가(통과도 실패도 아님). activeTurn 이 비었는데 답도 없으면 여기 안 걸리고 실패입니다. */
-export const endedBeforeReopen = (r: Resume) => r.activeTurnId === null && r.answeredAtReopen === true;
+/** 다시 열기 전에 턴이 COMPLETED 로 굳었다 — 이어받을 것이 없어 판정 불가(통과도 실패도 아님).
+ *  도는 턴의 GET 에도 안 굳은 답이 실리므로(153159Z) 답 유무가 아니라 lastTurn 으로 가립니다. 굳지 않았는데 activeTurn 이 비면 실패입니다. */
+export const endedBeforeReopen = (r: Resume) => r.activeTurnId === null && r.lastTurnStatus === "COMPLETED";
 
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 

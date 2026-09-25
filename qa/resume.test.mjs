@@ -17,8 +17,11 @@ test("앞부분이 두 번 — 재생이 앞 조각을 다시 그림", () => {
 });
 test("화면과 저장본이 다름 — 누락", () => assert.match(resumeProblems({ ...ok, stored: "결정 1. 출시일은 10월 2일로" }).join(), /누락/));
 
-// 20260925T152222Z: 답이 14.7초에 끝나 다시 연 GET /messages(15:26:58.164)가 이미 굳은 답(15:26:56.342)을 받음 — 이어받기를 판정할 수 없는 경우
-const done = { ...ok, activeTurnId: null, cursor: null, afters: [], answeredAtReopen: true };
-test("다시 열기 전에 끝난 턴은 판정 불가", () => assert.equal(endedBeforeReopen(done), true));
-test("activeTurn 이 비었는데 답도 없으면 판정 불가가 아니다", () => assert.equal(endedBeforeReopen({ ...done, answeredAtReopen: false }), false));
-test("턴이 도는 중이면 판정 불가가 아니다", () => assert.equal(endedBeforeReopen({ ...ok, answeredAtReopen: false }), false));
+// 20260925T152222Z: 답이 14.7초에 끝나 다시 연 GET /messages(15:26:58.164)가 이미 굳은 턴(lastTurn COMPLETED, 15:26:56.342)을 받음 — 이어받기를 판정할 수 없는 경우
+// 20260925T153159Z: 도는 턴의 GET /messages 에도 안 굳은 답이 messages 에 실림 — 「답이 있다」로는 끝났는지 못 가림
+const done = { ...ok, activeTurnId: null, cursor: null, afters: [], lastTurnStatus: "COMPLETED" };
+test("다시 열기 전에 굳은 턴은 판정 불가", () => assert.equal(endedBeforeReopen(done), true));
+test("activeTurn 이 비었는데 턴이 굳지 않았으면 판정 불가가 아니다(답 조각이 있어도)", () =>
+  assert.equal(endedBeforeReopen({ ...done, lastTurnStatus: null, answeredAtReopen: true }), false));
+test("실패로 끝난 턴은 판정 불가가 아니다", () => assert.equal(endedBeforeReopen({ ...done, lastTurnStatus: "FAILED" }), false));
+test("턴이 도는 중이면 판정 불가가 아니다", () => assert.equal(endedBeforeReopen({ ...ok, lastTurnStatus: null }), false));
