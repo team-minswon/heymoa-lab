@@ -53,8 +53,22 @@ aws s3 sync s3://heymoa-lab/qa/runs/<ID>/ ~/Desktop/heymoa/lab-evidence/qa-runs/
 지금 세트가 필요한 조합은 없습니다 — `sets/화자분리-실패.env`(`PYANNOTE_MODE=status_only`)를 쓰는 스펙이 아직 없고,
 그 노브는 `--fake pyannote` 와 함께여야 먹습니다.
 
+## 실패를 물으면
+
+1. 확정 infra(cut·preflight·확정 token)는 증거가 lab 쪽(pf:·note·토큰 exp)이다. 제품 코드를 읽지 않고 「다음」 명령을 사람에게 제안한다.
+2. 추정이면 증거 줄 하나를 --log 나 --full 로 한 번만 확인한다. 확인하지 못하면 "추정"이라고 답한다.
+3. unknown 일 때만 report.md → trace 순서로 내려간다.
+4. SSM 을 세 번 넘게 썼으면 멈추고 무엇이 모자랐는지 보고한다.
+5. 답은 네 줄로 한다: 규칙 id · 한 줄 · 증거(파일:줄 그대로) · 다음 행동. 분류가 틀렸으면 qa/report.py RULES 의 몇 번째인지 적어 보고한다. 이슈는 만들지 않는다.
+
+`./lab qa why <RUN>[#<ref>]` 는 읽기만 합니다 — DB(`qa_runs.digest`) → 로컬 `digest.md` → S3 순서라 prune·S3 만료 뒤에도 요약은 열립니다.
+ref 는 테스트 `F1` · 단계 `F1.8` · 판정 `chk:transcript` · 관찰 `obs:dup-task` · 사전 점검 `pf:token`. 모르는 ref 면 exit 2 와 그 실행의 ref 목록.
+`--log [N]`(단계 창 ±5초의 경고 이상, 3KB 이하) · `--full`(Error details 전체·소스 ±5줄·실패 URL)은 원자료(로컬 20건·S3 7일)가 있을 때만. `why last [N]` 은 마지막 실패.
+분류 규칙은 `qa/report.py` 의 `RULES` 한 표(위에서부터 처음 맞는 것, 픽스처가 있는 것만). 틀렸으면 그 실행 조각을 `qa/fixtures/` 에 넣고 `qa/test_report.py` 에서 빨간 것을 먼저 본 뒤 고치고 `./lab qa reclassify all`.
+
 ## 결과를 읽는 순서
 
+0. `./lab qa why <RUN>` — 규칙 id · 한 줄 · 증거(파일:줄) · 다음(= `digest.md`). 직접 `run.sh` 를 돌렸으면 첫 줄 `RUN=` 을 잡고, 끝나면 마지막에 찍힌 요약과 `./lab qa why <RUN>` 줄을 봅니다
 1. `report.md` — 배포·SHA · 단계 결과 · DB 판정 · 로그와 브라우저 이벤트 시각순 · 전사 대조 · 채팅 담당자 판정 · 사람이 할 일
 2. `db.txt` — 노트마다 `check.sh` 원문
 3. `logs/{server,ai,web}.log` · `events.jsonl` — `web.log` 0줄은 정상(`next start` 는 요청을 안 찍습니다)
