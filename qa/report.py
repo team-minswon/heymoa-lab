@@ -697,7 +697,7 @@ def run_md(R: Run, d: dict, us, cls, ctx) -> str:
     if d["status"] == "pass":
         n = len(d["checks"])
         badc = [c["name"] for c in d["checks"] if c["verdict"] == "fail"]
-        took = f" · {round(d['ms'] / 60000)}분" if d.get("ms") else ""
+        took = (f" · {round(d['ms'] / 60000)}분" if d["ms"] >= 60000 else f" · {round(d['ms'] / 1000)}초") if d.get("ms") else ""
         return "\n".join([cap(f"# {R.id} {R.combo} 통과 · 판정 {n}{took}" + (f" · 판정 실패 {' '.join(badc)}" if badc else "") + extra, 240)] + tail) + "\n"
     head = cap(f"# {R.id} {R.combo} {d['state']} · {d['cause'] or '원인 없음'}" + (f" {d['sure']}" if d["sure"] else "") + extra, 240)
     gl = [cap(f"{'건너뜀' if g['skip'] else '묶음'}  {g['rule']}{' ' + g['sure'] if g['sure'] and not g['skip'] else ''} · {' '.join(g['refs']) or '실행'} · {g['line']}", 240)
