@@ -2,7 +2,7 @@ import { test, expect, snap, note, step, real, RUN, WS } from "./kit";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 // 대표 동선. 앞 절반(녹음까지)과 뒤 절반(분석 이후)을 나눕니다 — 분석을 기다리는 동안 앞을 다시 돌 필요가 없게.
-// 뒤만 돌리기: QA_NOTE_URL=$(cat qa/runs/<ID>/note.url) qa/run.sh 1 smoke -g " F2 "
+// 뒤만 돌리기: QA_NOTE_URL=$(cat qa/runs/<ID>/note.url) qa/run.sh 1 smoke -g " F2 " (없으면 F2 는 「F1 을 따름」으로 건너뜀)
 // 노트 주소는 실행 폴더에 둡니다 — runs/ 에 하나를 두면 동선 1 이 실패한 실행이나 옆 실행의 노트로 동선 2 가 돕니다.
 const NOTE_FILE = `${RUN}/note.url`;
 const stamp = new Date().toLocaleString("sv-SE", { timeZone: "Asia/Seoul" }).slice(5, 19);
@@ -89,6 +89,8 @@ test("F1 대표 동선 1 — 프로젝트·노트·참여자·녹음", async ({ 
     const g = await page.request.get(`/v1/notes/${noteId}`);
     writeFileSync(`${RUN}/end-get.json`, JSON.stringify({ status: g.status(), body: await g.json().catch(() => null) }, null, 2));
     await snap(page, "종료됨");
+    // 동선 2 가 기다리는 신호 — 노트가 있고 회의가 끝났다. 파일이 아니라 events 줄이라 worker 가 다시 떠도 읽힙니다.
+    note("note.ready", { url: page.url() });
   });
 
   await step("F1.8 종료한 그 화면에 화자 분리 결과가 스스로 들어오는가", async () => {
@@ -103,7 +105,9 @@ test("F1 대표 동선 1 — 프로젝트·노트·참여자·녹음", async ({ 
 });
 
 test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
-  if (!process.env.QA_NOTE_URL && !existsSync(NOTE_FILE)) throw new Error("이번 실행에서 동선 1 이 노트를 만들지 못했습니다 — 동선 2 를 돌리지 않습니다 (QA_NOTE_URL 로 지정 가능)");
+  // F1 이 회의를 끝내지 못했으면 실패가 아니라 건너뜀입니다 — 원인 하나가 「둘 깨짐」으로 세어지지 않게. describe.serial 은 F1.8 soft 하나로 F2 를 버립니다.
+  const ready = existsSync(`${RUN}/events.jsonl`) && readFileSync(`${RUN}/events.jsonl`, "utf8").includes('"kind":"note.ready"');
+  test.skip(!ready && !process.env.QA_NOTE_URL, "F1 을 따름 — F1 이 노트를 못 만듦");
   const path = process.env.QA_NOTE_URL || readFileSync(NOTE_FILE, "utf8").trim();
   const view = (tab: string) => page.goto(`${path}?view=full&tab=${tab}`);
 
