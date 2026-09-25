@@ -13,26 +13,35 @@ export function kst(iso: string) {
   return { day: `${p.month}-${p.day}`, time: `${p.hour}:${p.minute}:${p.second}` };
 }
 
-/** 목록·카드용 `MM-DD HH:mm`. 좁은 폭에서도 한 덩어리로 — 하이픈 뒤 WORD JOINER, 사이 NBSP. */
+/** 목록·카드용 `MM-DD HH:mm`. 평범한 글자라 복사·찾기가 맞습니다. 안 갈라지게 하는 것은 보이는 쪽(`<When>`)의 CSS 입니다. */
 export const when = (iso: string) => {
   const k = kst(iso);
-  return k ? `${k.day.replace("-", "-\u2060")}\u00a0${k.time.slice(0, 5)}` : "—";
+  return k ? `${k.day} ${k.time.slice(0, 5)}` : "—";
 };
 
-/** `docker logs --timestamps` 의 UTC 접두를 `HH:mm:ss.SSS` 로. 첫 줄과 날짜가 바뀐 줄에만 `MM-DD`.
+/** 글자 안의 UTC 시각(`SIGTERM 2026-09-25T02:52:22Z` 같은 note)을 보일 때만 KST `MM-DD HH:mm:ss` 로. 저장은 그대로 UTC. */
+export const kstText = (s: string) => s.replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z\b/g, (m) => {
+  const k = kst(m);
+  return k ? `${k.day} ${k.time}` : m;
+});
+
+/** `docker logs --timestamps` 의 UTC 접두를 `MM-DD HH:mm:ss.SSS` 로. 날짜는 줄마다 붙이고,
+ *  같은 날이 이어지면 보이는 쪽(LogPane)이 뗍니다 — 찾기로 거른 뒤에도 첫 보이는 줄에 날짜가 남습니다.
  *  events.jsonl(qa/tests/kit.ts 의 note())은 `{"at":"<UTC>",…}` 라 at 을 줄 머리로 빼서 같이 바꿉니다.
  *  앱이 찍은 본문의 시각은 원문 그대로 둡니다. */
 const STAMP = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?Z (.*)$/;
 const EVENT = /^\{"at":"([^"]+)",/;
 export function kstLog(lines: string[]) {
-  let day: string | null = null;
   return lines.map((line) => {
     const m = STAMP.exec(line.replace(EVENT, "$1 {"));
     const k = m && kst(`${m[1]}Z`);
     if (!m || !k) return line;
-    const t = `${k.time}.${(m[2] ?? "").slice(0, 3).padEnd(3, "0")}`;
-    const head = k.day === day ? t : `${k.day} ${t}`;
-    day = k.day;
-    return `${head} ${m[3]}`;
+    return `${k.day} ${k.time}.${(m[2] ?? "").slice(0, 3).padEnd(3, "0")} ${m[3]}`;
   });
+}
+
+/** 줄 머리의 UTC 시각(ms). docker 접두나 events.jsonl 의 at. 없으면 null — 로그 창(?at=)이 씁니다. */
+export function lineTime(line: string): number | null {
+  const m = STAMP.exec(line.replace(EVENT, "$1 {"));
+  return m ? Date.parse(`${m[1]}.${(m[2] ?? "0").slice(0, 3)}Z`) : null;
 }

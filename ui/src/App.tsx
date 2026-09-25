@@ -15,8 +15,7 @@ import { failText } from "@/api/fetcher";
 import type { ComboEntry } from "@/lib/api";
 import { Screen, Skeleton } from "@/components/Boundary";
 import { FlowDiagram, Shas, fmtDur } from "@/components/Flow";
-import { when } from "@/lib/time";
-import { Id } from "@/components/Id";
+import { Id, When } from "@/components/Id";
 import { type State } from "@/lib/lab";
 import { navigate, parse } from "@/lib/route";
 
@@ -224,7 +223,7 @@ export default function App() {
             <dt className="tag self-center">대상</dt>
             <dd className="num text-body">env-00{slot}{env?.host && <span className="text-faint"> · {env.host}</span>}</dd>
             <dt className="tag self-center">배포</dt>
-            <dd className="num text-body">{d ? <><Id id={d.id} /> <span className="text-faint">· {d.action} · {when(d.started_at)}</span></> : "—"}</dd>
+            <dd className="num text-body">{d ? <><Id id={d.id} /> <span className="text-faint">· {d.action} · <When iso={d.started_at} /></span></> : "—"}</dd>
             <dt className="tag self-center">SHA</dt>
             <dd>{d ? <Shas sha={{ server: d.act_server, ai: d.act_ai, web: d.act_web }} className="text-[12px]" /> : "—"}</dd>
             <dt className="tag self-center">데이터</dt>
@@ -284,11 +283,15 @@ export default function App() {
           <Skeleton kind={view?.kind ?? ""} />
         ) : view?.kind === "qa" ? (
           <Screen resetKey="qa" fallback={<Skeleton kind="qa" />}>
-            <QaView envs={state.slots} qa={qa} onRun={runQa} onCancel={cancelQa} onOpen={(id) => setView({ kind: "qa-run", id })} />
+            <QaView envs={state.slots} qa={qa} onRun={runQa} onCancel={cancelQa} onOpen={(id) => setView({ kind: "qa-run", id })}
+              cause={view.cause} flow={view.flow}
+              onCause={(cause) => setView({ ...view, cause })} onFlow={(flow) => setView({ ...view, flow })} />
           </Screen>
         ) : view?.kind === "qa-run" ? (
           <Screen resetKey={`run:${view.id}`} fallback={<Skeleton kind="qa-run" />}>
-            <QaRunView key={view.id} id={view.id} tab={view.tab} onTab={(tab) => setView({ ...view, tab })} onBack={goBack}
+            <QaRunView key={view.id} id={view.id} tab={view.tab} onBack={goBack}
+              at={view.at} shot={view.shot} sync={view.sync} t={view.t}
+              onQuery={(q, push) => setView({ ...view, ...q }, !push)}
               base={view.base} onBase={(base) => setView({ ...view, base })}
               onIdent={openIdent} onOpen={(id) => setView({ kind: "qa-run", id })}
               onRerun={async (slot, combo) => {

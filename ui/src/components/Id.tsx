@@ -1,6 +1,22 @@
 import * as React from "react";
 import { ArrowUpRight } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { when } from "@/lib/time";
+
+/** `MM-DD HH:mm`(KST). 글자는 평범하게 두고 안 갈라지게 하는 것은 CSS 입니다 — 복사·찾기가 맞습니다. */
+export const When = ({ iso }: { iso: string }) => <span className="whitespace-nowrap">{when(iso)}</span>;
+
+/** 눌러서 글자를 복사하는 버튼. 식별자·명령 한 줄을 에이전트에게 넘길 때 씁니다. */
+export function CopyButton({ text, label, className }: { text: string; label: string; className?: string }) {
+  const [done, setDone] = React.useState(false);
+  return (
+    <button type="button" aria-label={label} title={text}
+      onClick={(e) => { e.stopPropagation(); navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1200); }, () => {}); }}
+      className={cn("num shrink-0 cursor-copy whitespace-nowrap rounded-[4px] border border-line px-1.5 py-0.5 text-[11.5px] text-dim hover:text-ink", className)}>
+      {done ? "복사됨" : label}
+    </button>
+  );
+}
 
 /**
  * 짧은 표기 = 종류 접두 + 6~8자. 전체는 hover(title), 누르면 전체를 복사합니다.

@@ -13,8 +13,7 @@ import { LABEL, done, envState, envUptime, failed, fmtUptime, memPair, parked } 
 import { cn } from "@/lib/utils";
 import { useGetDeploys, useGetIdent } from "@/api/gen";
 import { ConfigTable, deployDiff } from "@/components/Flow";
-import { when } from "@/lib/time";
-import { Id } from "@/components/Id";
+import { Id, When } from "@/components/Id";
 import { Result } from "@/components/Qa";
 
 const TONE = { run: "ok", busy: "warn", fail: "bad", idle: "idle" } as const;
@@ -153,6 +152,7 @@ export function EnvView({
                 {c.local ? <span className="text-warn">로컬</span> : (<>
                   {c.ref && <span className="mr-1.5 text-ink">{c.ref}</span>}
                   <span className="text-body">{c.sha ?? "—"}</span>
+                  {!!env.behind[svc] && <span className="ml-1.5 text-dim" title={`dev 최신보다 ${env.behind[svc]} 뒤`}>↓{env.behind[svc]}</span>}
                 </>)}
               </span>
               {kv && Object.keys(kv).length > 0 && <Custom svc={svc} kv={kv} />}
@@ -274,7 +274,7 @@ function CurrentDeploy({ env, onIdent, onOpenRun }: {
         <dd className="num flex min-w-0 flex-wrap items-baseline gap-x-1.5">
           <Id id={d0.id} className="text-ink" onOpen={onIdent && open(d0.id)} />
           <span className={d0.status === "failed" ? "text-bad" : "text-faint"}>{d0.status === "failed" ? "실패" : d0.action}</span>
-          <span className="text-faint">{when(d0.started_at)}</span>
+          <span className="text-faint"><When iso={d0.started_at} /></span>
         </dd>
         <dt className="tag self-center">누가</dt>
         <dd className="num break-all text-body">{d0.actor ?? "—"}</dd>
@@ -301,7 +301,7 @@ function CurrentDeploy({ env, onIdent, onOpenRun }: {
           {runs.map((r) => (
             <button key={r.id} type="button" onClick={() => onOpenRun?.(r.id)}
               className="flex min-w-0 cursor-pointer flex-col items-start rounded-[4px] py-0.5 text-left hover:bg-secondary/50">
-              <span className="num text-[11.5px] text-dim">{when(r.at)} · {r.id}</span>
+              <span className="num text-[11.5px] text-dim"><When iso={r.at} /> · {r.id}</span>
               <Result r={r} />
             </button>
           ))}

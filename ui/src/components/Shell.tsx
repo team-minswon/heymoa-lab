@@ -8,7 +8,9 @@ import type { Host } from "@/lib/box";
 import { cn } from "@/lib/utils";
 
 export type View = { kind: "env"; slot: number; tab?: "deploy" } | { kind: "new" } | { kind: "activity" }
-  | { kind: "qa" } | { kind: "qa-run"; id: string; tab?: string; base?: string } | { kind: "ident"; id: string };
+  | { kind: "qa"; cause?: string; flow?: string }
+  | { kind: "qa-run"; id: string; tab?: string; base?: string; at?: string; shot?: string; sync?: string; t?: string }
+  | { kind: "ident"; id: string };
 
 const TONE = { run: "ok", busy: "warn", fail: "bad", idle: "idle" } as const;
 

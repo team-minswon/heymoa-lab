@@ -7,6 +7,10 @@ import { cn } from "@/lib/utils";
 /** 도커 컴포즈 로그는 `server-1  | 본문` 꼴입니다. 앞머리를 갈라 두면 **색을 칠할 수 있습니다.** */
 export type Line = { text: string; who?: string; kind?: "err" | "warn" | "meta" };
 
+/** `MM-DD HH:mm:ss…` 로 시작하는 줄(kstLog)의 날짜. 보이는 줄끼리 같은 날이면 뒤 줄에서 뗍니다. */
+const DAY = /^(\d\d-\d\d) \d\d:\d\d:\d\d/;
+const dayOf = (l: Line) => DAY.exec(l.text)?.[1];
+
 export function splitLine(raw: string): { who?: string; text: string } {
   const m = /^([A-Za-z0-9][\w.-]*)\s*\|\s?(.*)$/.exec(raw);
   return m ? { who: m[1], text: m[2] } : { text: raw };
@@ -71,7 +75,7 @@ export function LogPane({ title, lines, live }: { title: string; lines: Line[]; 
         ) : (
           <pre className="m-0 whitespace-pre-wrap break-words font-mono text-[12.5px] leading-[1.75] text-body">
             {shown.map((l, i) => (
-              <span key={i} className="block">
+              <span key={i} className="block" data-day={dayOf(l)}>
                 {/* 🔴 **어느 컨테이너가 말했는지가 제일 먼저 필요한 정보입니다.**
                     열한 개가 한 칸에 섞여 흐르면 본문만 봐서는 누구 말인지 못 가립니다.
                     이름은 `lib/palette.ts` 가 **해시로 고정**한 색이라 목록에서 본 색과 같습니다. */}
@@ -83,7 +87,7 @@ export function LogPane({ title, lines, live }: { title: string; lines: Line[]; 
                 <span className={cn(
                   l.kind === "err" && "text-bad",
                   l.kind === "warn" && "text-warn",
-                  l.kind === "meta" && "text-faint")}>{l.text}</span>
+                  l.kind === "meta" && "text-faint")}>{i > 0 && dayOf(l) && dayOf(l) === dayOf(shown[i - 1]) ? l.text.slice(6) : l.text}</span>
               </span>
             ))}
           </pre>
