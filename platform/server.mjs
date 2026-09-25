@@ -17,7 +17,7 @@
  *     --parameters '{"portNumber":["7070"],"localPortNumber":["7070"]}'
  */
 import { createServer } from "node:http";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import os from "node:os";
 import { statfs } from "node:fs/promises";
 import { appendFile, readFile, stat, rename } from "node:fs/promises";
@@ -586,7 +586,7 @@ async function qaCatalog(slot = null) {
   for (const c of combos) {
     const parsed = await Promise.all(c.specs.map(spec));
     const post = [];
-    if (parsed.some((p) => p.db)) post.push({ name: "db", title: "DB 판정 — check.sh", kind: "record", detail: "노트마다 세션·전사·분석 상태를 report.md 에" });
+    if (parsed.some((p) => p.db)) post.push({ name: "db", title: "DB 판정 — check.sh", kind: "gate", detail: "노트마다 DB 판정(db-*) — 하나라도 fail 이면 실행 실패" });
     if (parsed.some((p) => p.transcript)) post.push({ name: "transcript", title: "전사 대조 — 원고와 실시간 전사", kind: "gate", detail: rule });
     const mode = slot ? slotFakes(db, slot) ?? "" : "";
     const rows = comboRuns(db, c.name, { slot });
@@ -694,6 +694,8 @@ async function pumpQueue() {
     for (const q of db.prepare("SELECT * FROM qa_runs WHERE status = 'queued' ORDER BY queued_at").all()) {
       if (n >= QA_MAX) break;
       if (busy.has(q.slot)) continue;
+      // run.sh 는 qa-finish(상태를 pass·fail 로) 뒤에도 보고서·S3·prune 동안 env 잠금을 쥡니다. 잠금이 풀려야 빈 것입니다.
+      if (spawnSync("flock", ["-n", join(RUNS, `.lock-env-${String(q.slot).padStart(3, "0")}`), "true"]).status === 1) continue;
       const holder = busySlot.get(String(q.slot));
       if (holder && !jobs.get(holder)?.done) continue;
       if (!existsSync(join(ENVS, `env-${String(q.slot).padStart(3, "0")}`, ".env"))) { qaAbandon(db, q.id, `env-00${q.slot} 없음`); continue; }
