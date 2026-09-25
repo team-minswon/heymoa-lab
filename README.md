@@ -141,7 +141,7 @@ WebSocket `Origin` 검사 · 빌드에 백엔드 주소를 박는 일이 **한�
 | LLM 게이트웨이 | ai | 아웃 | 진짜 (`--fake llm` 으로 가짜) |
 | Linear **OAuth 만** | server | 아웃 + 리디렉션 | 가짜 값으로 뜸 |
 | GitHub **OAuth 만** | server | 아웃 + 리디렉션 | 가짜 값으로 뜸 |
-| SES (초대 메일) | server | 아웃 | 꺼짐 — 로그만 찍습니다 |
+| SES (초대 메일) | server | 아웃 | 꺼짐 — 로그만 찍습니다. 켜면 🟢 **MiniStack** — 엔드포인트 고정 · 롤에 `ses:SendEmail` 없음 · 배포·사전 점검 가드(L-158) |
 | SQS | server | 양방향 | 🟢 **MiniStack** — 엔드포인트를 돌려서 운영 큐에 못 갑니다 |
 | Langfuse | ai | 아웃 | 꺼짐 |
 | Grafana Cloud OTLP | server(agent), ai | 아웃 | 꺼짐 |
@@ -193,7 +193,7 @@ web 의 `cdn.heymoa.com`·`images.heymoa.test` 는 **msw 목과 테스트 픽스
 | LLM | 진짜 (`GATEWAY_BASE_URL` 기본 openrouter + `LLM_API_KEY`) | `--fake llm` → `fake-model` |
 | 화자 분리 | 진짜 pyannote | `--fake pyannote` → `fake-pyannote` |
 | 전사 (Soniox) | 진짜 Soniox (`SONIOX_API_KEY`) | `--fake soniox` → `fake-soniox` |
-| 메일 (SES) | 로그만 찍음 | `INVITATION_EMAIL_ENABLED=true` |
+| 메일 (SES) | 로그만 찍음 | `INVITATION_EMAIL_ENABLED=true` → MiniStack 에만 쌓임(`_ministack/ses/messages`). 엔드포인트는 compose 고정, 어기면 배포 failed(L-158) |
 | Langfuse | 꺼짐 | 키 셋 |
 | OTel | 꺼짐 | `OTEL_SDK_DISABLED=false` |
 | **S3** | **없음 → 화자 분리가 통째로 안 됨** | 진짜 버킷밖에 없습니다 |

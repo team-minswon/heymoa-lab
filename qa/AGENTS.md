@@ -25,6 +25,7 @@ Playwright 단계 결과(`qa_steps`)·전사 대조·채팅 담당자·DB 판정
 | `pf:seed` | `seed.sh` 가 비0 — `runs/<ID>/seed.log` |
 | `pf:token` | A·B 가 테스트가 쓸 state(`QA_STATE_A/B`)로 `/v1/users/me` 200 이 아님. 토큰마다 exp 를 적습니다(값은 안 적음) |
 | `pf:keys` | 가짜가 아닌 업체의 키가 비었거나 compose 더미 기본값 (이름만 적음) |
+| `pf:ses` | 초대 메일 발송이 켜졌는데 SES 엔드포인트가 ministack 이 아님 · `LAB_AWS_DIR` · 엔드포인트 무시 설정 (L-158, 배포도 같은 규칙으로 failed) |
 | `pf:disk` | `/` 여유 3GiB 미만 (10GiB 미만은 딱지) |
 | `pf:behind` · `pf:lab` | 막지 않음. SHA 가 dev·기준 통과보다 뒤인지(`web ↓17`, 지정했으면 `옛 버전(지정)`), 모르면 null · lab HEAD |
 
@@ -87,6 +88,7 @@ ref 는 테스트 `F1` · 단계 `F1.8` · 판정 `chk:transcript` · 관찰 `ob
 | `db-tasks:F1` | 〃 — F2.6 이 events 의 `tasks` 줄에 남긴 그 할 일 id | 이 프로젝트 할 일 ≥ 1, 그 할 일에 `(QA 수정)`. 가짜 llm 이면 `skip 가짜 llm`, F2.6 기록이 없으면 `skip` |
 | `db-s1-end:S1` | 〃 | A 세션 `end_reason=MEETING_ENDED`, 노트 `recording_seal=TRUNCATED` |
 | `db-s4-turns:S4` | 〃 | 세션 소유가 A→B 로 교대, 시간이 겹치지 않음, `note_offset_ms` 가 늘어남 |
+| 초대 메일 `mail:I1` | `run.sh` — I1.3 이 메일을 봤을 때 | server 로그의 「초대 이메일 발송 완료」 수 ≤ ministack 이 이 실행 동안 받은 수. 많으면 어딘가 딴 데로 나간 것 |
 | `check-sh:<T>` | `run.sh` — check.sh 가 비0 으로 끝났거나 `CHECK` 줄을 하나도 못 냈을 때(psql 오류·`report.py checks` 예외·컨테이너 이름) | 이 줄이 있으면 늘 fail. DB 판정이 조용히 빠진 채 초록이 되지 않게 합니다. 분류는 `unknown` |
 
 모두 `report.md` 와 `./lab db show <RUN ID>` 의 `checks` 에 한 줄씩 들어갑니다. `CHECK … fail` 이 하나라도 있으면 실행 실패입니다(`run.sh`).

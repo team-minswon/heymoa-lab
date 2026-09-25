@@ -60,7 +60,8 @@ aws s3 sync s3://heymoa-lab/qa/runs/<RUN ID>/ ~/Desktop/heymoa/lab-evidence/qa-r
 **초대** `tests/invite.spec.ts` — 조합 `invite`. 업체를 안 부릅니다(비용 0).
 - I1.1 A 가 「워크스페이스 전환 → 새 워크스페이스」로 `QA 초대 <시각>` 을 만듭니다(매번 새것 — seed 가 지우지 않아도 됩니다)
 - I1.2 설정 → 멤버에서 기존 사용자 B(`qa-b@lab.invalid`)를 초대, I1.4 B 가 알림 벨에서 그 워크스페이스의 초대를 수락, I1.5 A 의 멤버 목록에 이서연
-- 새 사용자 초대·메일 링크로 수락은 Google OAuth 가 필요해 하지 않습니다. A·B 영상이 둘 다 남아 동시 보기로 봅니다
+- I1.3 메일은 발송을 켠 env 에서만(`./lab set N INVITATION_EMAIL_ENABLED=true` → `./lab restart N`). 받는 곳은 가짜 SES(MiniStack) — B 앞으로 한 통 · 제목에 이번 워크스페이스 · 링크 origin = 공개 주소 · 링크가 열림(200). `mail.json` 에는 id·to·subject·host 만, 토큰 링크는 안 남깁니다. 꺼져 있으면 「발송 꺼짐」으로 건너뜁니다
+- 새 사용자 초대·메일 링크로 수락은 Google OAuth 가 필요해 하지 않습니다(B 로 링크를 열면 web 이 바로 수락해 버려 인앱 수락을 못 봅니다). A·B 영상이 둘 다 남아 동시 보기로 봅니다
 
 새 특수 시나리오는 `special.spec.ts` 에 `test(...)` 하나를 더합니다. `newMeeting(a, 이름)` 이 프로젝트·노트·B 참여까지 만들어 줍니다.
 라벨을 모를 때: `QA_PATH=/w/0QA000000W001 qa/run.sh 1 tests/explore.spec.ts` → `explore.aria.yml`.
