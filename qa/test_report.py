@@ -267,4 +267,74 @@ for path in (f"/qa/run/{foot['run']}?at={foot['step']}", f"/api/qa/run/{foot['ru
                            f"http://127.0.0.1:7070{path}"], capture_output=True, text=True).stdout
     assert code == "200", (path, code)
 
+# ── DB 판정(check.sh 가 부르는 report.py checks) ──────────────────────────────
+# 233858Z(진짜 smoke 통과)의 db.txt 로 F1 판정, 065521Z(가짜 two-accounts 통과)에서 줄인 표로 S1·S4 판정을 봅니다.
+def checks(text, test, fake=""):
+    p = subprocess.run([sys.executable, str(report), "checks", test], input=text, capture_output=True, text=True, env={**os.environ, "QA_FAKE": fake})
+    assert p.returncode == 0, p.stderr
+    return {ln.split()[1]: ln.split()[2] for ln in p.stdout.splitlines() if ln.startswith("CHECK ")}
+
+F1DB = (FIX / "20260923T233858Z" / "db.txt").read_text().split("######## ")[1]
+EDITED = """
+== F2.6 이 고친 할 일
+      id       |                     content
+---------------+-------------------------------------------------
+ 0RQ4FZZZZZZZZ | 출시 공지 초안을 수요일까지 작성해서 공유한다. (QA 수정)
+(1 row)
+"""
+got = checks(F1DB + EDITED, "F1")
+assert got == {"db-closed:F1": "pass", "db-segments:F1": "pass", "db-analysis-once:F1": "pass", "db-tasks:F1": "pass"}, got
+assert checks(F1DB.replace("        1 |         1 | 2026-09-23 23:42:16", "        2 |         1 | 2026-09-23 23:42:16") + EDITED, "F1")["db-analysis-once:F1"] == "fail"
+assert checks(F1DB + EDITED.replace(" (QA 수정)", ""), "F1")["db-tasks:F1"] == "fail"       # 고친 내용이 DB 에 안 들어감
+assert checks(F1DB, "F1")["db-tasks:F1"] == "skip"                                          # F2.6 기록 없음
+assert checks(F1DB + EDITED, "F1", "pyannote,soniox,llm")["db-tasks:F1"] == "skip"           # 가짜 llm
+assert checks(F1DB.replace("COMMITTED |       4 | 3592960", "PENDING   |       4 | 3592960") + EDITED, "F1")["db-closed:F1"] == "fail"
+assert checks(F1DB.replace("       34\n", "        0\n") + EDITED, "F1")["db-segments:F1"] == "fail"
+
+S1DB = """== 노트
+ meeting_status | recording_seal | audio_retained |    starter    |      meeting_started_at       |       meeting_ended_at
+----------------+----------------+----------------+---------------+-------------------------------+-------------------------------
+ ENDED          | TRUNCATED      | t              | 0QA00000000A1 | 2026-09-25 15:55:51.782016+09 | 2026-09-25 15:56:29.634476+09
+(1 row)
+
+== 전사 세션 (note_offset_ms 가 앞 세션 뒤로 이어지는지 · end_reason · 소유자)
+      id       |     owner     |   status    |  end_reason   | note_offset_ms | audio_s |          started_at           |           ended_at
+---------------+---------------+-------------+---------------+----------------+---------+-------------------------------+-------------------------------
+ 0RQHWKACHK4Q4 | 0QA00000000A1 | INTERRUPTED | MEETING_ENDED |              0 |    34.5 | 2026-09-25 15:55:51.782016+09 | 2026-09-25 15:56:29.636003+09
+(1 row)
+
+== 오디오 객체
+    session    |   state   | objects |  bytes
+---------------+-----------+---------+---------
+ 0RQHWKACHK4Q4 | COMMITTED |       2 | 1104000
+(1 row)
+"""
+S4DB = """== 노트
+ meeting_status | recording_seal | audio_retained |    starter    |      meeting_started_at       |       meeting_ended_at
+----------------+----------------+----------------+---------------+-------------------------------+-------------------------------
+ ENDED          | COMPLETE       | t              | 0QA00000000A1 | 2026-09-25 15:57:24.515001+09 | 2026-09-25 15:58:18.714359+09
+(1 row)
+
+== 전사 세션 (note_offset_ms 가 앞 세션 뒤로 이어지는지 · end_reason · 소유자)
+      id       |     owner     |  status   | end_reason | note_offset_ms | audio_s |          started_at           |           ended_at
+---------------+---------------+-----------+------------+----------------+---------+-------------------------------+-------------------------------
+ 0RQHWYP1HK4Q3 | 0QA00000000A1 | COMPLETED |            |              0 |    24.8 | 2026-09-25 15:57:24.515001+09 | 2026-09-25 15:57:50.686401+09
+ 0RQHX296HK4ZD | 0QA00000000B1 | COMPLETED |            |          26171 |    21.3 | 2026-09-25 15:57:53.609525+09 | 2026-09-25 15:58:16.726298+09
+(2 rows)
+
+== 오디오 객체
+    session    |   state   | objects | bytes
+---------------+-----------+---------+--------
+ 0RQHWYP1HK4Q3 | COMMITTED |       1 | 792960
+ 0RQHX296HK4ZD | COMMITTED |       1 | 682880
+(2 rows)
+"""
+assert checks(S1DB, "S1") == {"db-closed:S1": "pass", "db-s1-end:S1": "pass"}, checks(S1DB, "S1")
+assert checks(S1DB.replace("TRUNCATED  ", "COMPLETE   "), "S1")["db-s1-end:S1"] == "fail"
+assert checks(S4DB, "S4") == {"db-closed:S4": "pass", "db-s4-turns:S4": "pass"}, checks(S4DB, "S4")
+assert checks(S4DB.replace("0QA00000000B1", "0QA00000000A1"), "S4")["db-s4-turns:S4"] == "fail"             # 교대 없음
+assert checks(S4DB.replace("15:57:53.609525", "15:57:40.000000"), "S4")["db-s4-turns:S4"] == "fail"         # 시간이 겹침
+assert checks(S4DB.replace("          26171 |", "              0 |"), "S4")["db-s4-turns:S4"] == "fail"    # 오프셋이 안 늘어남
+assert checks(S4DB.replace("2026-09-25 15:58:16.726298+09", ""), "S4")["db-closed:S4"] == "fail"             # 열린 세션
+
 shutil.rmtree(TMP)

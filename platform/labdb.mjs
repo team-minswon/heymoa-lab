@@ -550,6 +550,9 @@ export function qaFinish(db, id, exitCode, dir) {
         note: t.note, heard: t.heard, total: t.total, mean: t.mean, labeled: t.labeled,
         misassigned: t.misassigned, voice_label: t.voice_label, reasons: t.reasons }));
     else if (txt.startsWith("SKIP")) chk.run(id, "transcript", "skip", JSON.stringify({ reason: txt.split("\n")[0].slice(5) }));
+    // DB 판정 — check.sh 가 db.txt 끝에 남긴 `CHECK <이름>:<테스트> <pass|fail|skip> <요약>` 줄.
+    const dbTxt = existsSync(join(dir, "db.txt")) ? readFileSync(join(dir, "db.txt"), "utf8") : "";
+    for (const m of dbTxt.matchAll(/^CHECK (\S+) (pass|fail|skip) ?(.*)$/gm)) chk.run(id, m[1], m[2], JSON.stringify(m[3]));
     // 동선이 브라우저에서 내린 판정(events.jsonl 의 verdict 가 있는 줄). 지금은 채팅 담당자 하나입니다.
     for (const raw of ev) {
       let e; try { e = JSON.parse(raw); } catch { continue; }

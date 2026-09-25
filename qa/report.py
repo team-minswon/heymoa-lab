@@ -2,6 +2,7 @@
 """한 번의 실행을 report.md 한 장과 실패 요약(digest) 하나로. 요약을 읽는 쪽(why)도 여기 하나입니다.
 
 usage: python3 qa/report.py qa/runs/<ID> [NOTE_ID...]      report.md · digest.json · digest.md · observations.json
+       python3 qa/report.py checks <테스트 id> < psql 출력          DB 판정 CHECK 줄 (check.sh 가 부릅니다)
        python3 qa/report.py why <RUN>[#<ref>] [--log [N]] [--full]   읽기만 (./lab qa why)
        python3 qa/report.py why last [slot]
        python3 qa/report.py reclassify [<RUN>|all]          RULES 를 고친 뒤 옛 실행의 rule·cause·digest 를 다시 씀 (./lab qa reclassify)
@@ -729,6 +730,58 @@ def tables(text: str) -> dict:
     return out
 
 
+# ── DB 판정 ── check.sh 가 자기 psql 출력(= db.txt 의 노트 한 칸)을 넘기면 `CHECK <이름>:<테스트> <pass|fail|skip> <요약>` 줄을 냅니다.
+A_USER, B_USER = "0QA00000000A1", "0QA00000000B1"
+
+
+def _ts(s: str) -> str:
+    """같은 표 안의 시각끼리만 견줍니다(PGTZ 가 같음). 소수부 자릿수만 맞춥니다."""
+    m = re.match(r"(\S+ [\d:]+)(?:\.(\d+))?", s)
+    return f"{m[1]}.{(m[2] or '').ljust(6, '0')}" if m else ""
+
+
+def db_checks(text: str, test: str, fake: set) -> list:
+    t = tables(text)
+    note = (t.get("노트") or [[""] * 6])[0]
+    ses = t.get("전사 세션", [])
+    audio = {r[0]: r for r in t.get("오디오 객체", []) if len(r) >= 4 and r[1] == "COMMITTED" and r[3].isdigit() and int(r[3]) > 0}
+    out = []
+
+    def check(name, ok, summ):
+        out.append((f"{name}:{test}", "pass" if ok else "fail", summ))
+
+    open_ = [r[0] for r in ses if len(r) < 8 or not r[7]]
+    need = [r[0] for r in ses if len(r) > 5 and float(r[5] or 0) > 0]
+    check("db-closed", note[0] == "ENDED" and not open_ and all(i in audio for i in need),
+          f"{note[0] or '노트 없음'} · 열린 세션 {len(open_)} · 오디오 {sum(i in audio for i in need)}/{len(need)}")
+    if test == "F1":
+        seg = int(((t.get("전사 구간") or [["0"]])[0][0]) or 0)
+        check("db-segments", seg > 0, f"전사 조각 {seg}")
+        req = (t.get("분석 요청") or [["0", "0"]])[0]
+        check("db-analysis-once", req[:2] == ["1", "1"], f"requests={req[0]} callbacks={req[1]}")
+        tasks, edited = t.get("이 프로젝트의 할 일", []), t.get("F2.6 이 고친 할 일")
+        if "llm" in fake:
+            out.append(("db-tasks:F1", "skip", "가짜 llm"))
+        elif edited is None:
+            out.append(("db-tasks:F1", "skip", "F2.6 기록 없음"))
+        else:
+            got = edited[0][1] if edited else ""
+            check("db-tasks", len(tasks) > 0 and "(QA 수정)" in got,
+                  f"할 일 {len(tasks)} · 고친 할 일 {edited[0][0] if edited else '없음'} {'(QA 수정) 있음' if '(QA 수정)' in got else '(QA 수정) 없음'}")
+    if test == "S1":
+        a_end = [r[3] for r in ses if r[1] == A_USER]
+        check("db-s1-end", "MEETING_ENDED" in a_end and note[1] == "TRUNCATED", f"A end_reason {','.join(a_end) or '없음'} · seal {note[1]}")
+    if test == "S4":
+        owners = [r[1] for r in ses]
+        turn = any(owners[i] == A_USER and owners[i + 1] == B_USER for i in range(len(owners) - 1))
+        gap = all(ses[i][7] and _ts(ses[i][7]) <= _ts(ses[i + 1][6]) for i in range(len(ses) - 1))
+        offs = [int(r[4] or 0) for r in ses]
+        grow = all(offs[i] < offs[i + 1] for i in range(len(offs) - 1))
+        who = "→".join("A" if o == A_USER else "B" if o == B_USER else "?" for o in owners)
+        check("db-s4-turns", turn and gap and grow, f"소유 {who} · 겹침 {'없음' if gap else '있음'} · 오프셋 {'→'.join(map(str, offs))}")
+    return out
+
+
 def observations(R: Run) -> list:
     obs = []
     db = R.dir / "db.txt"
@@ -1123,6 +1176,11 @@ def main(argv) -> int:
         return cmd_why(argv[1:])
     if argv and argv[0] == "reclassify":
         return cmd_reclassify(argv[1:])
+    if argv and argv[0] == "checks":   # check.sh 가 부릅니다: psql 출력 → CHECK 줄
+        fake = set(filter(None, os.environ.get("QA_FAKE", "").split(",")))
+        for name, verdict, summ in db_checks(sys.stdin.read(), argv[1], fake):
+            print(f"CHECK {name} {verdict} {summ}")
+        return 0
     if not argv:
         print(__doc__)
         return 2

@@ -83,12 +83,29 @@ finish() {
   CODE="${CODE:-$rc}"
   # web(next start)은 요청을 로그하지 않습니다 — 기동 뒤 SSR 오류·console 이 없으면 web.log 는 0줄이 정상입니다.
   for s in server ai web; do docker logs --timestamps --since "$SINCE" "heymoa-$ENV-$s-1" > "$RUN/logs/$s.log" 2>&1; done
-  # 이번 실행이 만든 노트 전부(events.jsonl 의 note) + QA_NOTE_URL 로 DB 판정과 보고서를 붙입니다.
-  NOTE="$( { [ -n "${QA_NOTE_URL:-}" ] && echo "$QA_NOTE_URL"; grep '"kind":"note"' "$RUN/events.jsonl" 2>/dev/null | python3 -c 'import sys,json;[print(json.loads(l)["url"]) for l in sys.stdin]'; } | sed -E 's#\?.*##; s#.*/##' | awk 'NF && !seen[$0]++' | tr '\n' ' ')"
+  # 이번 실행이 만든 노트 전부(events.jsonl 의 note, 그 줄의 test) + QA_NOTE_URL(F1 의 노트)로 DB 판정과 보고서를 붙입니다.
+  # 한 줄에 「노트 테스트 [F2.6 이 고친 할 일 id]」 — check.sh 가 테스트 id 로 CHECK 판정을 고릅니다.
+  PAIRS="$(python3 - "$RUN/events.jsonl" "${QA_NOTE_URL:-}" <<'PY'
+import json, re, sys
+ev = []
+try:
+    ev = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
+except OSError:
+    pass
+nid = lambda u: re.sub(r"\?.*", "", u).rsplit("/", 1)[-1]
+edited = next((e["edited"]["id"] for e in reversed(ev) if e.get("kind") == "tasks" and e.get("edited")), "")
+out = ([(nid(sys.argv[2]), "F1")] if sys.argv[2] else []) + [(nid(e["url"]), e.get("test") or "F1") for e in ev if e.get("kind") == "note" and e.get("url")]
+for n, t in dict(out).items():
+    print(n, t, edited if t == "F1" else "")
+PY
+)"
+  NOTE="$(printf '%s\n' "$PAIRS" | awk 'NF {printf "%s ", $1}')"
   : > "$RUN/db.txt"
   cp audio/lines.txt "$RUN/" 2>/dev/null
   if [ "$CODE" -lt 128 ] && [ "${BLOCKED:-0}" = 0 ]; then
-    for n in $NOTE; do echo "######## $n" >> "$RUN/db.txt"; ./check.sh "$N" "$n" >> "$RUN/db.txt" 2>&1; done
+    while read -r n t k; do [ -n "$n" ] || continue; echo "######## $n" >> "$RUN/db.txt"; ./check.sh "$N" "$n" "$t" $k >> "$RUN/db.txt" 2>&1; done <<< "$PAIRS"
+    # DB 판정(CHECK) 이 하나라도 fail 이면 실행 실패입니다.
+    grep -q '^CHECK [^ ]* fail' "$RUN/db.txt" && [ "$CODE" = 0 ] && CODE=1
     # 실시간 전사를 원고와 대조합니다. 대표 동선 노트가 있을 때만 돌고, 기준을 못 넘으면 이 실행을 실패로 올립니다.
     python3 transcript_check.py "$N" "$RUN" > "$RUN/transcript.txt" 2>&1 || { [ "$CODE" = 0 ] && CODE=1; }
     head -1 "$RUN/transcript.txt"
