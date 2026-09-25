@@ -2,7 +2,7 @@ import * as React from "react";
 import { Check, Minus, X } from "lucide-react";
 import type { ComboEntry, Deployment, FlowTest, QaHistory, Sha3 } from "@/lib/api";
 import { identColor } from "@/lib/palette";
-import { when } from "@/lib/time";
+import { When } from "@/components/Id";
 import { cn } from "@/lib/utils";
 
 const p2 = (n: number) => String(n).padStart(2, "0");
@@ -79,8 +79,9 @@ export function deployDiff(cur: Deployment, prev: Deployment): string[] {
 
 /** 끝난 실행 최근 N건 — 왼쪽이 오래된 것. 결과가 두 번 이상 뒤집히면 「흔들림」.
  *  배포가 바뀌는 자리에 틈을 둡니다. `deployment` 를 주면 통과 수는 그 배포 것만 세고, 다른 배포 칸은 흐립니다. */
-export function History({ items, current, deployment, onOpen, className }: {
+export function History({ items, current, deployment, onOpen, className, bare }: {
   items: QaHistory[]; current?: string; deployment?: string | null; onOpen?: (id: string) => void; className?: string;
+  /** 막대만(카드는 통과·실패·인프라 수를 따로 적습니다) */ bare?: boolean;
 }) {
   if (!items.length) return null;
   const seq = [...items].reverse();
@@ -103,7 +104,7 @@ export function History({ items, current, deployment, onOpen, className }: {
             : <span key={r.id} title={title} className={cls} />;
         })}
       </span>
-      {mine.length > 0 && <span title={deployment ? `지금 배포 ${deployment}` : undefined}>{pass}/{mine.length}</span>}
+      {!bare && mine.length > 0 && <span title={deployment ? `지금 배포 ${deployment}` : undefined}>{pass}/{mine.length}</span>}
       {med != null && <span>{fmtDur(med)}</span>}
       {flips >= 2 && <span className="text-warn">흔들림</span>}
     </span>
@@ -211,7 +212,7 @@ export function FlowDiagram({ entry, compact }: { entry: ComboEntry; compact?: b
           {entry.desc}{entry.estimateMs ? <span className="num"> · 약 {fmtDur(entry.estimateMs)}</span> : null}
         </span>
         {entry.last && <span className="num inline-flex items-center gap-1 text-[12px] text-faint"><Mark status={entry.last.status} />
-          {when(entry.last.at)} · {fmtDur(entry.last.wallMs)}</span>}
+          <When iso={entry.last.at} /> · {fmtDur(entry.last.wallMs)}</span>}
       </div>
       {!compact && <Legend kinds={new Set([...entry.tests.flatMap((t) => t.steps.map((s) => s.kind)), ...entry.post.map((p) => p.kind)])} />}
       <ol className="flex flex-col">
@@ -249,28 +250,37 @@ export function FlowDiagram({ entry, compact }: { entry: ComboEntry; compact?: b
 }
 
 /**
- * 조합 고르기. 라디오라 화살표 키로 옮겨 다니고, 마우스를 올리거나 키보드로 머물면
- * 그 조합의 흐름을 미리 봅니다(`onPreview`) — 고르기 전에 무엇이 도는지 봅니다.
+ * 조합 고르기. 라디오라 화살표 키로 옮겨 다닙니다. 카드에는 지금 기간의 통과·실패·인프라 수(인프라 = 확정 인프라).
+ * 「흐름」은 그 조합의 흐름도를 `?flow=` 로 펴고 접습니다. 마우스를 올리면 미리 봅니다(`onPreview`).
  */
-export function ComboCards({ combos, value, onChange, deployment }: {
+export function ComboCards({ combos, value, onChange, deployment, flow, onFlow, onPreview }: {
   combos: ComboEntry[]; value: string; onChange: (name: string) => void; deployment?: string | null;
+  flow?: string; onFlow?: (name: string) => void; onPreview?: (name: string | null) => void;
 }) {
   return (
     <div role="radiogroup" aria-label="조합" className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-1.5">
       {combos.map((c) => {
         const on = c.name === value;
         return (
-          <label key={c.name}
+          <label key={c.name} onMouseEnter={() => onPreview?.(c.name)}
             className={cn("flex cursor-pointer flex-col gap-0.5 rounded-[6px] border px-2.5 py-1.5 transition-colors",
               "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[color:var(--lab-accent)]",
               on ? "border-body bg-secondary" : "border-line hover:bg-secondary/50")}>
             <input type="radio" name="qa-combo" value={c.name} checked={on} className="sr-only"
               onChange={() => onChange(c.name)} />
             <span className="flex items-baseline gap-2">
-              <span className={cn("text-[13.5px] font-semibold", on ? "text-ink" : "text-body")} title={c.name}>{c.label}</span>
+              <span className={cn("min-w-0 flex-1 truncate text-[13.5px] font-semibold", on ? "text-ink" : "text-body")} title={c.name}>{c.label}</span>
+              {onFlow && (
+                <button type="button" aria-label={`${c.label} 흐름`} aria-pressed={flow === c.name}
+                  onClick={(e) => { e.preventDefault(); e.stopPropagation(); onFlow(c.name); }}
+                  className={cn("shrink-0 cursor-pointer rounded-[4px] px-1 text-[11.5px]", flow === c.name ? "bg-secondary text-ink" : "text-dim hover:text-ink")}>흐름</button>
+              )}
             </span>
             <span className="text-[11.5px] text-dim">{c.desc}</span>
-            <History items={c.history} deployment={deployment} />
+            <span className="num text-[11.5px] text-dim">
+              <span className="whitespace-nowrap">통과 {c.counts.pass}</span> · <span className={cn("whitespace-nowrap", c.counts.fail && "text-bad")}>실패 {c.counts.fail}</span> · <span className="whitespace-nowrap">인프라 {c.counts.infra}</span>
+            </span>
+            <History items={c.history} deployment={deployment} bare />
             {c.needsSet && <span className="num text-[11.5px] text-warn">세트 {c.needsSet}</span>}
           </label>
         );
