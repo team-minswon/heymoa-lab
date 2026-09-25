@@ -234,7 +234,7 @@ td code { overflow-wrap: anywhere }
     <tr><td class="n">단계</td><td>Playwright <code>expect</code> · DB(<code>check.sh</code>)</td><td>단계 실패</td></tr>
     <tr><td class="n"><code>transcript</code></td><td><code>transcript_check.py</code> — 원고 대비 실시간 전사</td><td>기준 미달(파일 맨 위 상수)</td></tr>
     <tr><td class="n"><code>chat-assignee</code></td><td>동선 2 마지막 — 회의 범위 채팅 담당자 질문</td><td>답에 QA 계정 이름 없음</td></tr>
-    <tr><td class="n">업체 판단</td><td>화자 수 · 요약 품질</td><td><code>expect.soft</code> — 멈추지 않고 기록</td></tr>
+    <tr><td class="n">업체 판단</td><td>화자 수 · 요약 품질</td><td><code>expect.soft</code> — 판정하고 계속 (흐름도 ◐)</td></tr>
   </table></div>
   <p class="dim">결과 읽는 순서 <code>qa/AGENTS.md</code></p>
 </section>
@@ -255,7 +255,7 @@ td code { overflow-wrap: anywhere }
     <tr><td class="n">화면 표기</td><td>접두 + 짧은 꼬리. hover 전체 · 클릭 복사 — <code>ui/src/components/Id.tsx</code></td></tr>
     <tr><td class="n">시각</td><td>lab 의 시각 표시는 한국 시간. 저장·식별자(ISO · RUN ID · ULID · S3 경로)는 UTC. <code>./lab db show</code> 는 저장된 행 그대로라 UTC(Z). <code>20260925T025638Z</code> 까지의 <code>report.md</code> 타임라인은 UTC — 첫 줄에 <code>MM-DD</code> 가 없는 것</td></tr>
     <tr><td class="n">정본</td><td>관제 DB <code>platform/data/lab.db</code>. 쓰는 길은 <code>platform/labdb.mjs</code> 하나</td></tr>
-    <tr><td class="n">조회</td><td><code>./lab deploys N</code> · <code>./lab db show &lt;id&gt;</code></td></tr>
+    <tr><td class="n">조회</td><td><code>./lab deploys N</code> · <code>./lab db show &lt;id&gt;</code> · <code>./lab db show F1.8</code> (단계·테스트의 업체 모드별 최근 20회)</td></tr>
     <tr><td class="n">요청 ≠ 실제</td><td>배포 <code>failed</code>, 비0 종료. 그 위에서 QA 안 돔</td></tr>
   </table></div>
 </section>

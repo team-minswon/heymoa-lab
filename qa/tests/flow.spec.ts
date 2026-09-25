@@ -231,11 +231,11 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
       const sel = getSelection()!; sel.removeAllRanges(); sel.addRange(r);
     });
     await page.keyboard.type(q);
-    await expect(box, "[입력] 편집기에 질문이 들어갔나").toContainText(q);
+    await expect(box, "편집기에 질문이 들어갔나").toContainText(q);
     const sent = page.waitForRequest((r) => r.method() === "POST" && (r.postData() ?? "").includes('"noteIds"'), { timeout: 30_000 });
     await page.getByRole("button", { name: "보내기", exact: true }).click();
     const body = await sent.then((r) => r.postDataJSON(), () => null);
-    expect(String(body?.message ?? ""), "[입력] 요청 본문 message 에 질문이 있나").toContain(q);
+    expect(String(body?.message ?? ""), "요청 본문 message 에 질문이 있나").toContain(q);
     await expect(page.getByTestId("assistant-message")).toHaveCount(before + 1, { timeout: 60_000 });
     await expect(page.getByRole("button", { name: "보내기", exact: true })).toBeVisible({ timeout: 3 * 60_000 });
     const a = await page.getByTestId("assistant-message").last().innerText();

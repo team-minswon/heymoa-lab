@@ -288,6 +288,7 @@ $EDITOR safety.sh
 ```bash
 ./lab deploys 1                 # 배포 이력 — dep_ID · 도는 SHA(컨테이너에서 읽은 것) · 실패 사유 · ← 지금
 ./lab db show <RUN ID>          # 그 실행의 배포·데이터 세대·단계·전사 대조·채팅 담당자
+./lab db show F1.8              # 그 단계(F1 이면 테스트)의 업체 모드별 최근 20회 — 결과·초·규칙
 cat qa/runs/<RUN ID>/deploy.json
 ```
 

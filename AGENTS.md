@@ -38,7 +38,7 @@ qa/run.sh 1 smoke            # 조합: qa/run.sh --list
 | 기간 | 그 기간 첫 배포의 `dep_<ULID>` (`deployments.period`) | `lab up` 부터 `lab down` 까지. `restart`·다시 `up` 은 같은 기간, 내렸다 올리면 새 기간. 관제 화면의 기록은 지금 기간만 보입니다 |
 
 - **정본**: 관제 DB `platform/data/lab.db`(SQLite, git 밖). 쓰는 길은 `platform/labdb.mjs` 하나 — `lab`·`qa/run.sh` 가 부릅니다. 관제는 읽기만.
-- **보기**: `./lab deploys [N]` · `./lab db runs` · `./lab db show <dep_…|data_…|RUN ID>` · `node platform/labdb.mjs help`
+- **보기**: `./lab deploys [N]` · `./lab db runs` · `./lab db show <dep_…|data_…|RUN ID>` · `./lab db show F1.8`(그 단계의 업체 모드별 최근 20회) · `node platform/labdb.mjs help`
 - 🔴 **요청≠실제면 실패입니다.** `up`·`restart` 가 끝에 컨테이너를 읽어 요청 SHA 와 견주고, 다르면 배포를 `failed` 로 남기고 **비0 으로 끝납니다.** `lab` 이 도중에 죽어도(`die`) 그 배포는 `failed` 로 남습니다.
 - 🔴 **실패 배포 위에서는 QA 가 안 돕니다** — `run.sh` 가 멈춥니다(`QA_ALLOW_FAILED_DEPLOY=1` 로 넘김). 관제 「실행」도 막힙니다.
 - web 은 소스 HEAD 가 **컨테이너 기동 뒤에** 바뀌었으면 옛 빌드로 봅니다(실제 SHA 없음). `up`·`restart` 는 그때 web 만 다시 만듭니다.
@@ -46,7 +46,7 @@ qa/run.sh 1 smoke            # 조합: qa/run.sh --list
 
 ## 관제 화면
 
-`https://lab.realillust.com` (Cloudflare Access 뒤). 환경 띄우기·로그·**지금 배포**(설정 표·직전 대비·이 배포의 QA — 옛 배포는 식별자 ↗), 그리고 **QA 탭** — 조합 카드에 올리면 흐름도(동선·단계·판정/기록·지난 결과)가 나오고, 실행 전에 대상 배포와 예상 시간을 한 번 더 보여 줍니다. 실행 상세 요약의 「기준」으로 두 실행을 견줍니다(`?base=`). 흐름별 위치는 `/docs` 「화면 흐름」. 터미널에서 돌린 QA 도 「도는 중」으로 보입니다. 고치는 법은 [`platform/AGENTS.md`](platform/AGENTS.md). `systemctl restart heymoa-lab-ui` 는 관제가 띄운 QA 실행까지 죽입니다.
+`https://lab.realillust.com` (Cloudflare Access 뒤). 환경 띄우기·로그·**지금 배포**(설정 표·직전 대비·이 배포의 QA — 옛 배포는 식별자 ↗), 그리고 **QA 탭** — 조합 카드에 올리면 흐름도(동선·단계·판정 모양 ● 멈춤 · ◐ 판정·계속 · ○ 기록·지난 결과)가 나오고, 실행 전에 대상 배포와 예상 시간을 한 번 더 보여 줍니다. 실행 상세 요약의 「기준」으로 두 실행을 견줍니다(`?base=`). 흐름별 위치는 `/docs` 「화면 흐름」. 터미널에서 돌린 QA 도 「도는 중」으로 보입니다. 고치는 법은 [`platform/AGENTS.md`](platform/AGENTS.md). `systemctl restart heymoa-lab-ui` 는 관제가 띄운 QA 실행까지 죽입니다.
 
 ## 하지 말 것
 

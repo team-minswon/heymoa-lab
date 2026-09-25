@@ -458,9 +458,12 @@ export function baselineRun(db, r, base) {
   if (base) return db.prepare(`${cols} WHERE r.id = ?`).get(base) ?? null;
   if (!r.combo) return null;
   return db.prepare(`${cols} WHERE r.combo = ? AND r.status = 'pass' AND r.started_at < ?
-      AND COALESCE(json_extract(d.config, '$.fakes'), '[]') = COALESCE((SELECT json_extract(config, '$.fakes') FROM deployments WHERE id = ?), '[]')
+      AND ${fakesOf("d")} = (SELECT ${fakesOf("x")} FROM (SELECT 1) LEFT JOIN deployments x ON x.id = ?)
       ORDER BY r.started_at DESC LIMIT 1`).get(r.combo, r.started_at, r.deployment_id ?? null) ?? null;
 }
+/** 배포 `alias` 의 가짜 업체 집합을 정렬한 글자(`llm,soniox`). 진짜면 ''. 적은 순서가 달라도 같은 모드입니다. */
+const fakesOf = (alias) =>
+  `COALESCE((SELECT group_concat(value, ',') FROM (SELECT value FROM json_each(${alias}.config, '$.fakes') ORDER BY value)), '')`;
 
 function walkSteps(suite, out = []) {
   for (const s of suite.suites ?? []) walkSteps(s, out);
@@ -488,6 +491,36 @@ function stepWindows(lines) {
   return w;
 }
 
+/** result.json(+ step 줄) → qa_steps 행. 단계 기록(kit 의 step())이 없는 옛 실행은 테스트 시작 + 앞 단계 소요의 합으로 어림합니다. */
+function stepRows(result, win = new Map()) {
+  const out = [];
+  for (const t of result ? (result.suites ?? []).flatMap((s) => walkSteps(s)) : []) {
+    const tid = stepId(t.test);
+    let cursor = t.start ?? null;
+    t.steps.forEach((s, i) => {
+      const sid = stepId(s.title), w = win.get(`${tid}\u0000${sid}`);
+      const t0 = w?.t0 ?? cursor, t1 = w?.t1 ?? plus(t0, s.duration);
+      cursor = plus(cursor, s.duration);
+      out.push({ test: t.test, idx: i, title: s.title, status: s.error ? "failed" : "passed", ms: s.duration ?? null,
+        error: clipError(s.error?.message), step_id: sid, loc: w?.loc ?? null, t0, t1 });
+    });
+    // 테스트 자체의 결과는 idx -1 로 — 단계가 다 통과해도 soft 실패로 테스트가 실패할 수 있고, 단계 밖 throw 는 여기에만 남습니다.
+    const loc = t.errorLocation?.file ? `${relative("/qa", t.errorLocation.file)}:${t.errorLocation.line}` : null;
+    out.push({ test: t.test, idx: -1, title: t.test, status: t.status, ms: t.ms ?? null,
+      error: clipError(t.errors.map((e) => e.message ?? "").filter(Boolean).join("\n\n") || null), step_id: tid, loc, t0: t.start ?? null, t1: plus(t.start, t.ms) });
+  }
+  return out;
+}
+
+/** v5 앞에 끝난 실행의 비어 있는 t0·t1 만 result.json 으로 어림해 채웁니다. 다른 열·ended_at 은 건드리지 않습니다. 채운 행 수. */
+export function qaWindows(db, id, dir) {
+  let result; try { result = JSON.parse(readFileSync(join(dir, "result.json"), "utf8")); } catch { return 0; }
+  const up = db.prepare("UPDATE qa_steps SET t0 = ?, t1 = ? WHERE run_id = ? AND test = ? AND idx = ? AND t0 IS NULL");
+  let n = 0;
+  for (const r of stepRows(result)) if (r.t0) n += up.run(r.t0, r.t1, id, r.test, r.idx).changes;
+  return n;
+}
+
 export function qaFinish(db, id, exitCode, dir) {
   const read = (f) => { try { return JSON.parse(readFileSync(join(dir, f), "utf8")); } catch { return null; } };
   const result = read("result.json");
@@ -500,22 +533,8 @@ export function qaFinish(db, id, exitCode, dir) {
     db.prepare("DELETE FROM qa_checks WHERE run_id = ?").run(id);
     const ins = db.prepare(`INSERT OR REPLACE INTO qa_steps (run_id, test, idx, title, status, ms, error, step_id, loc, t0, t1)
         VALUES (?,?,?,?,?,?,?,?,?,?,?)`);
-    for (const t of result ? (result.suites ?? []).flatMap((s) => walkSteps(s)) : []) {
-      const tid = stepId(t.test);
-      // 단계 기록(kit 의 step())이 없는 옛 실행은 테스트 시작 + 앞 단계 소요의 합으로 어림합니다.
-      let cursor = t.start ?? null;
-      t.steps.forEach((s, i) => {
-        const sid = stepId(s.title), w = win.get(`${tid}\u0000${sid}`);
-        const t0 = w?.t0 ?? cursor, t1 = w?.t1 ?? plus(t0, s.duration);
-        cursor = plus(cursor, s.duration);
-        ins.run(id, t.test, i, s.title, s.error ? "failed" : "passed", s.duration ?? null, clipError(s.error?.message),
-          sid, w?.loc ?? null, t0, t1);
-      });
-      // 테스트 자체의 결과는 idx -1 로 — 단계가 다 통과해도 soft 실패로 테스트가 실패할 수 있고, 단계 밖 throw 는 여기에만 남습니다.
-      const loc = t.errorLocation?.file ? `${relative("/qa", t.errorLocation.file)}:${t.errorLocation.line}` : null;
-      ins.run(id, t.test, -1, t.test, t.status, t.ms ?? null, clipError(t.errors.map((e) => e.message ?? "").filter(Boolean).join("\n\n") || null),
-        tid, loc, t.start ?? null, plus(t.start, t.ms));
-    }
+    for (const r of stepRows(result, win))
+      ins.run(id, r.test, r.idx, r.title, r.status, r.ms, r.error, r.step_id, r.loc, r.t0, r.t1);
     const tj = read("transcript.json");
     const txt = existsSync(join(dir, "transcript.txt")) ? readFileSync(join(dir, "transcript.txt"), "utf8") : "";
     const chk = db.prepare("INSERT OR REPLACE INTO qa_checks (run_id, name, verdict, summary) VALUES (?,?,?,?)");
@@ -701,6 +720,7 @@ const HELP = `labdb — 관제 DB (${DB_PATH})
                                     running 으로 등록, <dir>/deploy.json. 지금 배포가 failed 면 exit 4
                                     (그래도 돌리려면 QA_ALLOW_FAILED_DEPLOY=1)
   qa-finish <RUN> <exit> <dir>      result.json·transcript.json·events.jsonl 을 읽어 결과를 채웁니다
+  qa-windows [<RUN> <dir>]         창(t0·t1)이 빈 옛 실행 행을 result.json 으로 어림해 채웁니다 (다른 열은 그대로)
   qa-observe <RUN> <dir>            report.py 가 쓴 observations.json 을 판정 observations 로 (없으면 지움)
   qa-enqueue <slot> <조합> [spec…]   대기열에 넣습니다(q_ID). 관제가 앞 실행이 끝나면 띄웁니다
   qa-dequeue <q_ID>                 대기 중인 것을 취소
@@ -711,7 +731,7 @@ const HELP = `labdb — 관제 DB (${DB_PATH})
   deploys [slot] [n]                배포 이력 (최신순)
   runs [n]                          QA 실행 (최신순)
   show <dep_…|data_…|RUN ID>        한 줄 전부 (JSON · 저장값 그대로라 시각은 UTC)
-  show <F1.8|F1>                    그 단계·테스트의 최근 20회 (결과 · 초 · 규칙 · 업체 모드)
+  show <F1.8|F1>                    그 단계·테스트의 업체 모드별 최근 20회 (결과 · 초 · 규칙)
   id <접두>                         <접두>_<ULID> 하나 (DB 안 씀 · 활동 기록 act_)
 
 실행자: LAB_ACTOR (관제가 이메일을 넣습니다) → 없으면 $USER`;
@@ -812,6 +832,12 @@ function main(argv) {
       console.log(`${line(dep)} · 데이터 ${gen ?? "—"}`);
       return 0;
     }
+    case "qa-windows": {
+      // 인자 없으면 창이 빈 실행 중 로컬에 result.json 이 남은 것 전부. 원자료가 지워진 실행은 비운 채 둡니다.
+      const ids = a.length ? [a[0]] : db.prepare("SELECT DISTINCT run_id FROM qa_steps WHERE t0 IS NULL").all().map((r) => r.run_id);
+      for (const r of ids) console.log(`${r} ${qaWindows(db, r, a[1] ? resolve(a[1]) : join(QA_RUNS, r))}`);
+      return 0;
+    }
     case "qa-finish": {
       const code = a[1] === "" || a[1] === undefined ? null : Number(a[1]);
       console.log(qaFinish(db, a[0], code, resolve(a[2])));
@@ -864,15 +890,19 @@ function main(argv) {
     case "show": {
       const id = a[0] ?? "";
       if (/^[A-Z]\d+(\.\d+)?$/.test(id)) {
-        // 테스트·단계 하나의 최근 20회. 가짜 업체 실행은 표시만 — 소요를 견줄 때 섞지 마세요.
-        const rows = db.prepare(`SELECT s.run_id, s.status, s.ms, s.rule, s.loc, s.t0, r.combo, json_extract(d.config, '$.fakes') AS fakes
+        // 테스트·단계 하나의 업체 모드별 최근 20회 — 가짜와 진짜의 소요를 한 표에 섞지 않습니다.
+        // id 가 붙기 전 행은 id 를 뗀 테스트·단계 제목으로 찾습니다(L-150: id 뒤 글자는 옛 제목 그대로).
+        const named = db.prepare("SELECT test, title FROM qa_steps WHERE step_id = ? ORDER BY run_id DESC LIMIT 1").get(id);
+        const rows = db.prepare(`SELECT s.run_id, s.status, s.ms, s.rule, ${fakesOf("d")} AS fakes
             FROM qa_steps s JOIN qa_runs r ON r.id = s.run_id LEFT JOIN deployments d ON d.id = r.deployment_id
-            WHERE s.step_id = ? ORDER BY s.run_id DESC LIMIT 20`).all(id);
-        if (!rows.length) { console.error(`${id} 를 돈 실행이 없습니다 (id 가 붙기 전 실행은 제목으로만 남아 있습니다)`); return 1; }
-        console.log("RUN               결과     초     규칙              업체");
-        for (const r of rows) {
-          const f = JSON.parse(r.fakes ?? "[]");
-          console.log(`${r.run_id}  ${r.status.padEnd(7)} ${r.ms == null ? "    —" : String(Math.round(r.ms / 1000)).padStart(5)}  ${(r.rule ?? "—").padEnd(16)}  ${f.length ? `가짜 ${f.join(",")}` : "진짜"}`);
+            WHERE s.step_id = :id OR (s.step_id IS NULL AND s.test = :test AND s.title = :title AND (s.idx < 0) = :whole)
+            ORDER BY s.run_id DESC`).all({ id, test: bare(named?.test), title: id.includes(".") ? bare(named?.title) : bare(named?.test), whole: id.includes(".") ? 0 : 1 });
+        if (!rows.length) { console.error(`${id} 를 돈 실행이 없습니다`); return 1; }
+        const modes = [...new Set(rows.map((r) => r.fakes))];
+        for (const m of modes) {
+          console.log(`${m ? `가짜 ${m}` : "진짜"}\nRUN               결과     초     규칙`);
+          for (const r of rows.filter((x) => x.fakes === m).slice(0, 20))
+            console.log(`${r.run_id}  ${r.status.padEnd(7)} ${r.ms == null ? "    —" : String(Math.round(r.ms / 1000)).padStart(5)}  ${r.rule ?? "—"}`);
         }
         return 0;
       }

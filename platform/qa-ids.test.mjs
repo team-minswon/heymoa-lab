@@ -1,8 +1,9 @@
 // 테스트·단계 id(`F1.8`)가 저장·비교·카탈로그까지 가는지. 임시 DB 에서만 돕니다.
 //   node --test platform/qa-ids.test.mjs
-import { test } from "node:test";
+import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync, readdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, readdirSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,8 +11,10 @@ import * as L from "./labdb.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const FIX = join(ROOT, "qa", "fixtures", "20260925T025221Z", "result.json");
-const tmp = () => mkdtempSync(join(tmpdir(), "qa-ids-"));
-const freshDb = () => L.openDb(join(tmp(), "lab.db"));
+const made = [];
+after(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
+const tmp = () => { const d = mkdtempSync(join(tmpdir(), "qa-ids-")); made.push(d); return d; };
+const freshDb = () => { const path = join(tmp(), "lab.db"); return Object.assign(L.openDb(path), { path }); };
 
 // Playwright JSON reporter 모양 — 테스트마다 결과 하나.
 const result = (tests, start = "2026-09-25T00:00:00.000Z") => ({
@@ -124,4 +127,50 @@ test("7 통과한 단계에도 t0/t1 이 있고, 옛 실행(단계 기록 없음
   assert.equal(o.t0, "2026-09-25T02:53:36.309Z");
   assert.equal(o.t1, new Date(Date.parse(o.t0) + 16483).toISOString());
   assert.equal(o.loc, null, "추정 창은 loc 가 비어 있음으로 구분");
+});
+
+const dep = (db, id, fakes) => db.prepare("INSERT INTO deployments (id, slot, action, status, config, started_at) VALUES (?,1,'up','ok',?,?)")
+  .run(id, JSON.stringify({ fakes }), "2026-09-25T00:00:00Z");
+const iso = (id) => `${id.slice(0, 4)}-${id.slice(4, 6)}-${id.slice(6, 8)}T${id.slice(9, 11)}:${id.slice(11, 13)}:${id.slice(13, 15)}Z`;
+
+test("8 가짜 업체를 적은 순서가 달라도 같은 모드끼리 기준이 된다", () => {
+  const db = freshDb();
+  dep(db, "dep_A", ["llm", "soniox"]); dep(db, "dep_B", ["soniox", "llm"]);
+  const run = (id, d, status) => db.prepare("INSERT INTO qa_runs (id, slot, deployment_id, combo, specs, status, started_at) VALUES (?,1,?,'smoke','[]',?,?)")
+    .run(id, d, status, iso(id));
+  run("20260925T010000Z", "dep_A", "pass");
+  run("20260925T020000Z", "dep_B", "fail");
+  assert.equal(L.baselineRun(db, db.prepare("SELECT * FROM qa_runs WHERE id = '20260925T020000Z'").get())?.id, "20260925T010000Z");
+});
+
+test("9 db show F1.1 은 업체 모드별로 나누고, id 가 붙기 전 옛 행도 id 뗀 제목으로 보인다", () => {
+  const db = freshDb();
+  dep(db, "dep_REAL", []); dep(db, "dep_FAKE", ["soniox", "llm"]);
+  const put = (id, d, res) => { finish(db, id, res); db.prepare("UPDATE qa_runs SET deployment_id = ? WHERE id = ?").run(d, id); };
+  put("20260925T010000Z", "dep_REAL", result([["동선", [["가"]]]]));
+  put("20260925T020000Z", "dep_FAKE", result([["F1 동선", [["F1.1 가"]]]]));
+  put("20260925T030000Z", "dep_REAL", result([["F1 동선", [["F1.1 가"]]]]));
+  const out = execFileSync("node", ["--no-warnings", join(ROOT, "platform", "labdb.mjs"), "show", "F1.1"],
+    { env: { ...process.env, LAB_DB: db.path }, encoding: "utf8" });
+  const real = out.indexOf("진짜"), fake = out.indexOf("가짜");
+  assert.ok(real >= 0 && fake >= 0, out);
+  const block = (a, b) => out.slice(a, b > a ? b : undefined);
+  const r = real < fake ? block(real, fake) : block(real), f = fake < real ? block(fake, real) : block(fake);
+  assert.match(r, /20260925T030000Z/); assert.match(r, /20260925T010000Z/); assert.doesNotMatch(r, /20260925T020000Z/);
+  assert.match(f, /20260925T020000Z/); assert.doesNotMatch(f, /20260925T0[13]0000Z/);
+});
+
+test("10 이미 DB 에 있는 옛 실행에도 추정 창을 채운다 (끝난 시각은 그대로)", () => {
+  const db = freshDb();
+  const dir = tmp();
+  writeFileSync(join(dir, "result.json"), readFileSync(FIX, "utf8"));
+  db.prepare("INSERT INTO qa_runs (id, slot, combo, specs, status, started_at, ended_at) VALUES ('20260925T025221Z',1,'smoke','[]','fail','2026-09-25T02:52:21Z','2026-09-25T03:00:00Z')").run();
+  // v5 앞에 qaFinish 가 넣던 모양 — 창 없음
+  db.prepare("INSERT INTO qa_steps (run_id, test, idx, title, status, ms) VALUES ('20260925T025221Z', ?, 0, ?, 'failed', 16483)")
+    .run("대표 동선 1 — 프로젝트·노트·참여자·녹음", "프로젝트 생성");
+  assert.equal(L.qaWindows(db, "20260925T025221Z", dir), 1);
+  const s = db.prepare("SELECT t0, t1 FROM qa_steps WHERE run_id = '20260925T025221Z' AND idx = 0").get();
+  assert.equal(s.t0, "2026-09-25T02:53:36.309Z");
+  assert.equal(s.t1, new Date(Date.parse(s.t0) + 16483).toISOString());
+  assert.equal(db.prepare("SELECT ended_at FROM qa_runs").get().ended_at, "2026-09-25T03:00:00Z");
 });

@@ -354,6 +354,19 @@ const slugHas = (path: string, test: string) => path.replace(/-/g, " ").includes
 
 /** 실패가 첫 화면. 실패한 단계 · 기대/실제(에러) · 실패 캡처, 그다음 판정, 그다음 단계 표(직전 통과 대비). */
 const AUTO = "__auto";
+/** 저장된 에러는 20줄까지라, 첫 줄만 보이고 나머지는 눌러서 펼칩니다. */
+function ErrorText({ text }: { text: string }) {
+  const [first, ...rest] = text.split("\n");
+  const cls = "num whitespace-pre-wrap break-words border-l-2 border-[color:var(--lab-bad)] pl-3 text-[12.5px] leading-relaxed text-body";
+  if (!rest.some((l) => l.trim())) return <pre className={cls}>{first}</pre>;
+  return (
+    <details className={cls}>
+      <summary className="cursor-pointer">{first}</summary>
+      <pre className="whitespace-pre-wrap break-words text-dim">{rest.join("\n")}</pre>
+    </details>
+  );
+}
+
 function Summary({ run, onOpen, history, base: baseParam, onBase }: {
   run: QaRunDetail; onOpen: (id: string) => void; history: QaHistory[]; base?: string; onBase: (id: string | undefined) => void;
 }) {
@@ -388,7 +401,7 @@ function Summary({ run, onOpen, history, base: baseParam, onBase }: {
             <div key={`${s.test}${s.idx}`} className="flex flex-col gap-1">
               <div className="text-[13px]"><span className="text-dim">{s.test} › </span><span className="font-medium text-bad">{s.title}</span>
                 {baseStep.get(s.key)?.status === "passed" && <span className="ml-2 text-[12px] text-warn">새 실패</span>}</div>
-              {s.error && <pre className="num whitespace-pre-wrap break-words border-l-2 border-[color:var(--lab-bad)] pl-3 text-[12.5px] leading-relaxed text-body">{s.error}</pre>}
+              {s.error && <ErrorText text={s.error} />}
             </div>
           ))}
           {!failed.length && failedTests.map((s) => <div key={s.test} className="text-[13px] font-medium text-bad">{s.test}</div>)}
@@ -462,7 +475,7 @@ function Summary({ run, onOpen, history, base: baseParam, onBase }: {
                 return (
                   <React.Fragment key={t}>
                     <tr className="border-b border-line-soft">
-                      <td className="py-1.5 pr-2 font-sans font-medium text-ink" colSpan={2}>{t}</td>
+                      <td className="py-1.5 pr-2 font-sans font-medium text-ink">{t}</td>
                       <td className={cn("py-1.5 pr-2 text-right", head?.status === "passed" ? "text-ok" : "text-bad")}>{head ? STEP[head.status] ?? head.status : ""}</td>
                       <td className="py-1.5 pr-2 text-right text-dim">{secs(head?.ms ?? null)}</td>
                       <td className="py-1.5" />
@@ -473,8 +486,7 @@ function Summary({ run, onOpen, history, base: baseParam, onBase }: {
                       const slow = d != null && d > 5000 && d > (b!.ms ?? 0) * 0.5;
                       return (
                         <tr key={s.idx} className="border-b border-line-soft last:border-b-0">
-                          <td className="w-8 py-1 pl-3 text-dim">{s.step_id ?? s.idx + 1}</td>
-                          <td className="py-1 pr-2 font-sans text-body">{s.title}</td>
+                          <td className="py-1 pr-2 pl-3 font-sans text-body">{s.title}</td>
                           <td className={cn("py-1 pr-2 text-right whitespace-nowrap", s.status === "passed" || s.status === "skipped" ? "text-faint" : "text-bad")}>{STEP[s.status] ?? s.status}</td>
                           <td className="py-1 pr-2 text-right whitespace-nowrap text-body">{secs(s.ms)}</td>
                           <td className={cn("py-1 text-right whitespace-nowrap", slow ? "text-warn" : "hidden text-faint sm:table-cell")}>{d == null ? "" : delta(d)}</td>
