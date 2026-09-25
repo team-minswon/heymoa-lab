@@ -1,46 +1,719 @@
 #!/usr/bin/env python3
-"""한 번의 실행을 report.md 한 장으로 — 단계 결과 · DB 판정 · 세 컨테이너 로그와 브라우저 이벤트를 시각순으로 · 사람이 할 일.
+"""한 번의 실행을 report.md 한 장과 실패 요약(digest) 하나로. 요약을 읽는 쪽(why)도 여기 하나입니다.
 
-usage: python3 qa/report.py qa/runs/<ID> [NOTE_ID]
-로그는 run.sh 가 --since 로 잘라 둔 logs/{server,ai,web}.log 입니다.
+usage: python3 qa/report.py qa/runs/<ID> [NOTE_ID...]      report.md · digest.json · digest.md · observations.json
+       python3 qa/report.py why <RUN>[#<ref>] [--log [N]] [--full]   읽기만 (./lab qa why)
+       python3 qa/report.py why last [slot]
+       python3 qa/report.py reclassify [<RUN>|all]          RULES 를 고친 뒤 옛 실행의 rule·cause·digest 를 다시 씀 (./lab qa reclassify)
+로그는 run.sh 가 --since 로 잘라 둔 logs/{server,ai,web}.log 입니다. 판정(checks)은 qa-finish 가 먼저 만든 것을 읽습니다.
 """
+from __future__ import annotations
+
 import json
+import os
 import re
+import shutil
+import sqlite3
+import subprocess
 import sys
+import tempfile
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-run = Path(sys.argv[1])
-note_ids = sys.argv[2].split() if len(sys.argv) > 2 else []
-note_id = " ".join(note_ids)
-out: list[str] = []
-w = out.append
+ROOT = Path(__file__).resolve().parent.parent
+DB_PATH = os.environ.get("LAB_DB") or str(ROOT / "platform" / "data" / "lab.db")
+RUNS = Path(os.environ.get("LAB_QA_RUNS") or ROOT / "qa" / "runs")
+S3 = os.environ.get("LAB_QA_S3", "s3://heymoa-lab/qa/runs")   # 비우면 S3 를 보지 않습니다(test_report.py)
+OPEN = "https://lab.realillust.com/qa/run/"
+KST = ZoneInfo("Asia/Seoul")
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+ID_RE = re.compile(r"^([A-Z]\d+(?:\.\d+)?) ")
+ADDR = re.compile(r"^(\d{8}T\d{6}Z)(?:#([A-Z]\d+(?:\.\d+)?|chk:[a-z0-9-]+(?::[A-Z]\d+)?|obs:[a-z0-9-]+|pf:[a-z0-9-]+))?$")
+LEVEL = re.compile(r"\b(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|CRITICAL|FATAL)\b")
+STAMP = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?Z$")
+BAD = ("WARN", "WARNING", "ERROR", "CRITICAL", "FATAL")
 
-# ── 단계 ──────────────────────────────────────────────────────────────────
-def walk(suite):
-    for s in suite.get("suites", []):
-        yield from walk(s)
-    for spec in suite.get("specs", []):
-        for t in spec.get("tests", []):
-            for r in t.get("results", []):
-                yield spec["title"], r
+# ── 분류 규칙 ── 위에서부터 보고 처음 맞는 것(명세 3절). 모든 id 에 픽스처가 있습니다(qa/fixtures · test_report.py 합성).
+# 새 규칙은 오분류 픽스처를 test_report.py 에서 먼저 빨갛게 본 뒤 새 id 로 더하고 `./lab qa reclassify all`.
+RULES = [
+    # 순서 id                 딱지    다음(문장틀)
+    (1, "infra/cut",        "확정", "qa/run.sh {slot} {combo}"),                               # 124813Z
+    (2, "infra/preflight",  "확정", "./lab qa preflight {slot}"),                              # 2단계 (a)·(f)
+    (3, "infra/token",      None,   "./lab qa preflight {slot} && qa/run.sh {slot} {combo}"),  # 025221Z (확정은 401 시각 > 기록된 exp)
+    (4, "test/dependency",  "확정", "./lab qa why {dep}"),                                     # 025221Z F2
+    (5, "vendor/quality",   "확정", "./lab qa why {ref} --log"),                               # 합성 [업체]
+    (6, "infra/stale",      "추정", "./lab up {slot} {svc}={dev} && qa/run.sh {slot} {combo}"), # 043522Z
+    (7, "test/input",       "추정", "./lab qa why {ref} --full"),                              # 합성 [입력]
+    (8, "product/assert",   "추정", "./lab qa why {ref} --full"),                              # 130548Z
+    (9, "unknown",          None,   "report.md → npx playwright show-trace {trace}"),         # 합성 TypeError
+    # 판정(chk)
+    (10, "test/dependency", "확정", "./lab qa why {dep}"),                                     # 합성 F1 실패 + chk:db-tasks:F1
+    (11, "test/wait",       "추정", "./lab db show {test}"),                                   # 131958Z 원고 끝 두 줄
+    (12, "vendor/quality",  "추정", "./lab qa why {ref}"),                                     # 합성 가운데 줄
+    (13, "product/assert",  "확정", "./lab db show {run}"),                                    # 합성 chk:db-tasks (4단계)
+    (14, "product/assert",  "추정", "./lab qa why {ref}"),                                     # chk:chat-assignee
+]
+INFRA_SURE = ("infra/cut", "infra/preflight")
+OLD_DEP = "이번 실행에서 동선 1 이 노트를 만들지 못했습니다"
+PF_NEXT = {"pf:web": "docker logs heymoa-{env}-web-1 --tail 50", "pf:seed": "cat qa/runs/{run}/seed.log",
+           "pf:token": "qa/seed.sh {slot} && ./lab qa preflight {slot}", "pf:deploy": "./lab deploys {slot}",
+           "pf:keys": "./lab show {slot}", "pf:disk": "./lab db qa-prune --dry-run"}
 
-w(f"# QA 실행 {run.name}\n")
-# 무엇 위에서 돌았나 — `labdb qa-start` 가 남긴 배포 스냅샷. SHA 는 요청이 아니라 컨테이너에서 읽은 것입니다.
-dj = run / "deploy.json"
-if dj.exists():
-    d = json.loads(dj.read_text())
-    dep, gen = d.get("deployment") or {}, d.get("data_generation") or {}
-    sha = lambda k: (dep.get(f"act_{k}") or "—")[:12]
-    w(f"| 환경 | 배포 | 데이터 세대 | server | ai | web |\n|---|---|---|---|---|---|")
-    w(f"| {d.get('slot')} | `{dep.get('id')}` {dep.get('status')} | `{gen.get('id') or '—'}` | `{sha('server')}` | `{sha('ai')}` | `{sha('web')}` |\n")
-    if dep.get("status") == "failed" or dep.get("note"):
-        w(f"> 배포 메모: {dep.get('note')}\n")
+
+def b(s: str) -> int:
+    return len(s.encode())
+
+
+def cap(s: str, n: int) -> str:
+    """UTF-8 바이트 n 이하로(한글 3B). 자르면 끝에 …"""
+    s = s.replace("\t", " ")
+    if b(s) <= n:
+        return s
+    return s.encode()[: n - 3].decode("utf8", "ignore") + "…"
+
+
+def clean(msg):
+    return ANSI.sub("", msg).rstrip() if msg else None
+
+
+def first_line(msg) -> str:
+    return re.sub(r"^\w*Error: ", "", (msg or "").strip().split("\n")[0]).strip()
+
+
+def ts(iso):
+    try:
+        return datetime.fromisoformat(iso.replace("Z", "+00:00")) if iso else None
+    except ValueError:
+        return None
+
+
+def kst(iso) -> str:
+    t = ts(iso)
+    return t.astimezone(KST).strftime("%m-%d %H:%M") if t else "—"
+
+
+def utc(stamp: str) -> str:
+    """UTC 시각을 밀리초 세 자리로. docker 는 소수부 끝 0 을 잘라 씁니다(`…:00.1Z`)."""
+    m = STAMP.match(stamp)
+    return f"{m[1]}.{(m[2] or '').ljust(3, '0')[:3]}" if m else stamp[:23]
+
+
+def git(src, *args):
+    try:
+        p = subprocess.run(["git", "-C", str(src), *args], capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return p.stdout.strip() if p.returncode == 0 else (False if p.returncode == 1 and args[0] == "merge-base" else None)
+
+
+def is_anc(src, a, c):
+    """a 가 c 의 조상(같으면 참)이면 True, 아니면 False, 모르면 None."""
+    if not (src and a and c):
+        return None
+    r = git(src, "merge-base", "--is-ancestor", a, c)
+    return True if r == "" else (False if r is False else None)
+
+
+# ── 스펙의 id ── 옛 실행(id 없는 제목)은 지금 스펙에서 id 를 뗀 같은 제목으로 찾습니다(1단계 L-150).
+def spec_ids() -> dict:
+    m = {}
+    for f in sorted((ROOT / "qa" / "tests").glob("*.spec.ts")):
+        for i, t in re.findall(r'(?:test|step)\(\s*["\'`]([A-Z]\d+(?:\.\d+)?) ([^"\'`]+)["\'`]', f.read_text()):
+            m[t] = i
+    return m
+
+
+SPEC = spec_ids()
+
+
+def idof(title):
+    m = ID_RE.match(title or "")
+    if m:
+        return m[1]
+    if title in SPEC:
+        return SPEC[title]
+    m = re.match(r"^([A-Z]\d+) — ", title or "")   # 옛 S1 — …
+    return m[1] if m else None
+
+
+# ── DB (읽기만) ──────────────────────────────────────────────────────────────
+def connect():
+    if not Path(DB_PATH).exists():
+        return None
+    c = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+    c.row_factory = sqlite3.Row
+    return c
+
+
+def fakes_of(config) -> str:
+    try:
+        return ",".join(sorted((json.loads(config) if isinstance(config, str) else config or {}).get("fakes") or []))
+    except (ValueError, AttributeError):
+        return ""
+
+
+def infra_run(r) -> bool:
+    """확정 인프라 실행 — 조합 카드·이력·새/알려진에서 뺍니다."""
+    if r["status"] == "cut" or r["cause"] in INFRA_SURE:
+        return True
+    try:
+        return bool(r["digest"] and json.loads(r["digest"]).get("infra"))
+    except ValueError:
+        return False
+
+
+RUN_COLS = """r.*, d.req_server, d.req_ai, d.req_web, d.act_server, d.act_ai, d.act_web, d.config, d.lab_sha AS dep_lab, d.status AS dep_status
+    FROM qa_runs r LEFT JOIN deployments d ON d.id = r.deployment_id"""
+
+
+def run_row(con, rid):
+    if not con:
+        return None
+    r = con.execute(f"SELECT {RUN_COLS} WHERE r.id = ?", (rid,)).fetchone()
+    return dict(r) if r else None
+
+
+def prior(con, R, limit=40):
+    """같은 조합·같은 업체 모드에서 이 실행보다 앞의 끝난 실행(최신 먼저)."""
+    if not con or not R.row:
+        return []
+    rows = con.execute(f"SELECT {RUN_COLS} WHERE r.combo IS ? AND r.started_at < ? AND r.id <> ? AND r.status IN ('pass','fail','cut') "
+                       "ORDER BY r.started_at DESC LIMIT ?", (R.row["combo"], R.row["started_at"], R.id, limit)).fetchall()
+    return [dict(x) for x in rows if fakes_of(x["config"]) == R.fakes]
+
+
+# ── 실행 하나 ────────────────────────────────────────────────────────────────
+class Run:
+    def __init__(self, d: Path, rid: str | None = None, con=None):
+        self.dir, self.id, self.con = d, rid or d.name, con
+        self.row = run_row(con, self.id)
+        rd = lambda f: json.loads((d / f).read_text()) if (d / f).exists() else None
+        self.deploy = rd("deploy.json") or {}
+        self.dep = self.deploy.get("deployment") or {}
+        if self.row:   # DB 가 정본. 배포 행이 없으면 deploy.json
+            for k in ("req_server", "req_ai", "req_web", "act_server", "act_ai", "act_web"):
+                self.dep.setdefault(k, self.row.get(k))
+        self.fakes = fakes_of(self.row["config"]) if self.row and self.row.get("config") else fakes_of(self.dep.get("config"))
+        self.pf = rd("preflight.json")
+        self.result = rd("result.json")
+        self.transcript = rd("transcript.json")
+        ex = (d / "exit").read_text().strip() if (d / "exit").exists() else ""
+        self.exit = self.row["exit_code"] if self.row and self.row.get("exit_code") is not None else (int(ex) if ex.lstrip("-").isdigit() else None)
+        self.status = (self.row or {}).get("status") or ("cut" if self.exit is None or self.exit >= 128 else "pass" if self.exit == 0 else "fail")
+        self.combo = (self.row or {}).get("combo") or ""
+        self.slot = (self.row or {}).get("slot") or int((re.search(r"\d+$", self.deploy.get("slot") or "") or ["0"])[0])
+        self.env = f"env-{int(self.slot):03d}" if self.slot else self.deploy.get("slot", "")
+        self.started = (self.row or {}).get("started_at")
+        self.events = []
+        if (d / "events.jsonl").exists():
+            for n, raw in enumerate((d / "events.jsonl").read_text().splitlines(), 1):
+                try:
+                    self.events.append((n, json.loads(raw), raw))
+                except ValueError:
+                    pass
+        self.checks = []
+        if con and self.row:
+            self.checks = [dict(x) for x in con.execute("SELECT name, verdict, summary FROM qa_checks WHERE run_id = ? AND name <> 'observations'", (self.id,))]
+        elif (d / "checks.json").exists():
+            self.checks = [c for c in json.loads((d / "checks.json").read_text()) if c["name"] != "observations"]
+        self.tests = tests_of(self) if self.result else []
+
+    def pfitem(self, pid):
+        return next((i for i in (self.pf or {}).get("items", []) if i["id"] == pid), None)
+
+    def web_src(self):
+        src = ((self.dep.get("images") or {}) if isinstance(self.dep.get("images"), dict) else {}).get("web", {}).get("src")
+        for p in (src, ROOT.parent / "heymoa-web"):
+            if p and Path(p).exists():
+                return p
+        return None
+
+
+def rel(p):
+    return re.sub(r"^.*?/runs/\d{8}T\d{6}Z/", "", p) if p else None
+
+
+def plus(iso, ms):
+    t = ts(iso)
+    return (t + timedelta(milliseconds=ms or 0)).isoformat().replace("+00:00", "Z") if t else None
+
+
+def tests_of(R: Run) -> list:
+    """result.json → 테스트·단계. 단계 시각 창은 kit 의 step 줄(events), 없으면 테스트 시작 + 앞 단계 소요의 합(추정)."""
+    win = {}
+    for n, e, _ in R.events:
+        if e.get("kind") == "step" and e.get("step"):
+            w = win.setdefault((e.get("test"), e["step"]), {})
+            w.setdefault(e.get("phase"), e["at"])
+    out = []
+
+    def walk(s):
+        for x in s.get("suites", []):
+            yield from walk(x)
+        for sp in s.get("specs", []):
+            for t in sp.get("tests", []):
+                if t.get("results"):
+                    yield sp, t, t["results"][-1]
+
+    for s in R.result.get("suites", []):
+        for sp, t, r in walk(s):
+            tid = idof(sp["title"]) or sp["title"]
+            cursor, steps = r.get("startTime"), []
+            for i, st in enumerate(x for x in r.get("steps", []) if x.get("category", "test.step") == "test.step"):
+                sid = idof(st["title"]) or f"{tid}.?{i}"
+                w = win.get((tid, sid), {})
+                t0 = w.get("start") or cursor
+                t1 = w.get("end") or w.get("fail") or plus(t0, st.get("duration"))
+                steps.append({"id": sid, "title": st["title"], "idx": i, "ms": st.get("duration"), "t0": t0, "t1": t1,
+                              "tfail": w.get("fail") or t1, "est": not w, "err": clean((st.get("error") or {}).get("message"))})
+                cursor = plus(cursor, st.get("duration"))
+            ann = t.get("annotations", []) + r.get("annotations", [])
+            loc = r.get("errorLocation") or {}
+            out.append({"id": tid, "title": sp["title"], "status": r["status"], "start": r.get("startTime"), "ms": r.get("duration"),
+                        "steps": steps, "err": clean("\n\n".join(e.get("message", "") for e in r.get("errors", []) if e.get("message"))) or None,
+                        "loc": f"{re.sub(r'^/qa/', '', loc['file'])}:{loc.get('line')}" if loc.get("file") else None,
+                        "skip": next((a.get("description") for a in ann if a.get("type") == "skip"), None),
+                        "att": {a["name"]: rel(a.get("path")) for a in r.get("attachments", []) if a.get("path")}})
+    return out
+
+
+def test_events(R: Run, t: dict):
+    """그 테스트의 이벤트. 옛 실행(test 칸 없음)은 테스트 시각 창으로."""
+    t0, t1 = ts(t["start"]), ts(plus(t["start"], t["ms"]))
+    for n, e, raw in R.events:
+        if e.get("test") == t["id"] or ("test" not in e and t0 and t1 and ts(e.get("at")) and t0 <= ts(e["at"]) <= t1 + timedelta(seconds=2)):
+            yield n, e, raw
+
+
+# ── 뒤처짐(stale) ── 지정하지 않은 서비스가 기준 통과보다 옛것. 새 실행은 preflight.json 의 pf:behind 가 정본.
+def stale(R: Run) -> list:
+    out = []
+    pf = R.pfitem("pf:behind")
+    if pf and isinstance(pf.get("value"), dict):
+        for svc, o in pf["value"].items():
+            if o.get("asked", o.get("req") is not None) is False and o.get("older"):   # 지정한 SHA 는 stale 이 아니라 딱지(L-154)
+                out.append({"svc": svc, "act": o["act"], "base": o.get("base"), "baseRun": o.get("baseRun"), "dev": o.get("dev"), "devsha": None})
+        return out
+    # 옛 실행(preflight.json 없음): 그 실행 시각으로 web 을 다시 잽니다.
+    # ponytail: server·ai 는 옛 실행에서 다시 재지 않습니다(ECR 올린 시각) — preflight.json 이 있는 실행만. 옛 실행은 전부 server·ai 를 지정했습니다.
+    act, src, req = R.dep.get("act_web"), R.web_src(), R.dep.get("req_web")
+    if not act or not src:
+        return out
+    if req:   # 배포 시작 때의 dev 최신과 같으면 기본값(L-154), 다르거나 모르면 지정
+        at = None
+        try:
+            at = R.con.execute("SELECT started_at FROM deployments WHERE id = ?", (R.dep.get("id") or R.row["deployment_id"],)).fetchone()[0]
+        except (TypeError, AttributeError, sqlite3.Error):
+            pass
+        if not at or req != git(src, "rev-list", "-1", f"--before={at}", "origin/dev"):
+            return out
+    base = stale_base(R, src)
+    if not base or base["act_web"] == act or is_anc(src, act, base["act_web"]) is not True:
+        return out
+    devsha = git(src, "rev-list", "-1", f"--before={R.started}", "origin/dev") if R.started else None
+    n = git(src, "rev-list", "--count", f"{act}..{devsha}") if devsha else None
+    out.append({"svc": "web", "act": act, "base": base["act_web"], "baseRun": base["id"], "dev": int(n) if n else None, "devsha": devsha})
+    return out
+
+
+def stale_base(R: Run, src):
+    """stale 기준: 같은 조합·업체 모드의 마지막 통과 중 web 을 지정하지 않았거나 지정한 SHA 가 origin/dev 위의 커밋인 것.
+    명세는 「req 가 NULL 인 통과」지만 지금까지 smoke 통과는 전부 web 을 지정했습니다(dev 커밋으로) — 앞선 브랜치를 지정한 통과만 뺍니다."""
+    for p in prior(R.con, R):
+        if p["status"] == "pass" and p["act_web"] and (not p["req_web"] or is_anc(src, p["req_web"], "origin/dev") is True):
+            return p
+    return None
+
+
+# ── 실패 단위와 분류 ─────────────────────────────────────────────────────────
+def unit_list(R: Run) -> list:
+    """실패 한 건씩: 단계(에러가 있는 단계), 단계 없는 테스트 실패, 건너뜀(의존), 판정 실패, 막힘·끊김."""
+    us = []
+    if R.status == "cut" or (R.exit is not None and R.exit >= 128):
+        return [{"ref": "", "kind": "run", "t": R.started, "msg": None}]
+    if R.pf and R.pf.get("blocked"):
+        return [{"ref": R.pf["blocked"][0], "kind": "pf", "t": R.pf.get("at"), "msg": None}]
+    for t in R.tests:
+        if t["status"] == "skipped":
+            if (t["skip"] or "").startswith("F1 을 따름"):
+                us.append({"ref": t["id"], "kind": "skip", "test": t, "t": t["start"], "msg": t["skip"]})
+            continue
+        if t["status"] == "passed":
+            continue
+        bad = [s for s in t["steps"] if s["err"]]
+        for s in bad:
+            us.append({"ref": s["id"], "kind": "step", "test": t, "step": s, "t": s["tfail"], "msg": s["err"]})
+        if not bad:
+            us.append({"ref": t["id"], "kind": "test", "test": t, "t": plus(t["start"], t["ms"]), "msg": t["err"]})
+    for c in R.checks:
+        if c["verdict"] == "fail":
+            us.append({"ref": f"chk:{c['name']}", "kind": "chk", "chk": c, "t": "9999", "msg": None})
+    return sorted(us, key=lambda u: (u["t"] or "", u["ref"]))
+
+
+def evline(tag: str, text: str) -> str:
+    return cap(f"{tag}  {text}", 200)
+
+
+def classify(u: dict, R: Run, ctx: dict) -> dict:
+    """처음 맞는 규칙 → {rule, sure, ev[], key, line}"""
+    msg, one = u.get("msg") or "", first_line(u.get("msg"))
+    err1 = [evline("error:1", one)] if one else []
+    if u["kind"] == "run":
+        why = (R.row or {}).get("note") or f"exit {R.exit}"
+        return {"rule": "infra/cut", "sure": "확정", "ev": [evline("note", why)], "key": "cut", "line": f"실행이 끊김 — {why}"}
+    if u["kind"] == "pf":
+        it = R.pfitem(u["ref"]) or {}
+        return {"rule": "infra/preflight", "sure": "확정", "ev": [evline(u["ref"], (it.get("ev") or "").replace(u["ref"] + " ", "", 1))],
+                "key": it.get("ev") or u["ref"], "line": f"사전 점검에서 막힘 — {it.get('ev') or u['ref']}"}
+    if u["kind"] == "chk":
+        return classify_chk(u, R, ctx)
+    t = u["test"]
+    # 3 token
+    hit = next(((n, e, raw) for n, e, raw in test_events(R, t) if e.get("kind") == "http" and e.get("status") == 401
+                and re.search(r"/v1/(users/me|auth/refresh)", e.get("url", ""))), None)
+    lines = msg.split("\n")
+    exp_line = next((i for i, ln in enumerate(lines, 1) if "session=expired" in ln), None)
+    if hit or exp_line:
+        ev = ([evline(f"events.jsonl:{hit[0]}", hit[2])] if hit else []) + ([evline(f"error:{exp_line}", lines[exp_line - 1].strip())] if exp_line else [])
+        who = (hit[1].get("who") if hit else None) or "A"
+        tok = ((R.pfitem("pf:token") or {}).get("value") or {}).get(who) or {}
+        sure = "확정" if hit and tok.get("exp") and ts(hit[1]["at"]) > ts(tok["exp"]) else "추정"
+        if tok.get("exp"):
+            ev.append(evline("pf:token", f"{who} exp {tok['exp']}"))
+        return {"rule": "infra/token", "sure": sure, "ev": ev, "key": f"token {who}",
+                "line": f"{who} 계정 세션이 거부됨(401 · session=expired)" + (" — 토큰 exp 뒤" if sure == "확정" else " — 토큰은 살아 있었거나 exp 기록 없음")}
+    # 4 dependency
+    if u["kind"] == "skip" or OLD_DEP in msg:
+        dep = ctx.get("f1") or f"{R.id}#F1"
+        return {"rule": "test/dependency", "sure": "확정", "ev": [evline("skip" if u["kind"] == "skip" else "error:1", one or u["msg"])], "key": "dep",
+                "line": f"건너뜀 — {dep} 를 따름", "dep": dep}
+    # 5 [업체]
+    if one.startswith("[업체]"):
+        return {"rule": "vendor/quality", "sure": "확정", "ev": err1, "key": norm(one), "line": one}
+    # 6 stale
+    if ctx["stale"]:
+        s = ctx["stale"][0]
+        ev = [evline("pf:behind", f"{s['svc']} {s['act'][:7]} = {(s['base'] or '?')[:7]} 의 조상"
+                     + (f" · dev {s['devsha'][:7]} 보다 {s['dev']} 뒤" if s.get("devsha") and s.get("dev") is not None
+                        else f" · dev 보다 {s['dev']} 뒤" if s.get("dev") is not None else "") + f" · req_{s['svc']} 없음")] + err1
+        return {"rule": "infra/stale", "sure": "추정", "ev": ev, "key": f"pf:behind {s['svc']}@{s['act'][:7]}", "svc": s["svc"],
+                "line": f"지정 안 한 {s['svc']} {s['act'][:7]} 가 마지막 통과 {(s['base'] or '?')[:7]} 보다 옛 커밋 — 옛 {s['svc']} 위에서 돈 실행"}
+    if one.startswith("[입력]"):
+        return {"rule": "test/input", "sure": "추정", "ev": err1, "key": norm(one), "line": one}
+    if "expect(" in msg:
+        return {"rule": "product/assert", "sure": "추정", "ev": err1, "key": norm(one), "line": one}
+    return {"rule": "unknown", "sure": None, "ev": err1, "key": norm(one), "line": one or "에러 문구 없음"}
+
+
+def classify_chk(u, R, ctx):
+    c = u["chk"]
+    name = c["name"]
+    try:
+        summ = json.loads(c["summary"]) if isinstance(c["summary"], str) else (c["summary"] or {})
+    except ValueError:
+        summ = {}
+    bound = "F1" if name.startswith("transcript") else "F2" if name == "chat-assignee" else (re.search(r":([A-Z]\d+)$", name) or [None, None])[1]
+    t = next((x for x in R.tests if x["id"] == bound), None)
+    line = next((f"db.txt:{n}  {ln}" for n, ln in enumerate((R.dir / "db.txt").read_text().splitlines(), 1)
+                 if ln.startswith(f"CHECK {name} ")), None) if (R.dir / "db.txt").exists() else None
+    ev = [cap(line, 200)] if line else []
+    if t and t["status"] != "passed":
+        dep = ctx["first"].get(bound) or f"{R.id}#{bound}"
+        return {"rule": "test/dependency", "sure": "확정", "ev": ev + [evline(bound, t["status"])], "key": f"chk-dep {bound}",
+                "line": f"묶인 테스트 {bound} 가 {'건너뜀' if t['status'] == 'skipped' else '실패'} — {dep} 를 따름", "dep": dep}
+    if name.startswith("transcript"):
+        tj = next((x for x in (R.transcript or []) if len(R.transcript) == 1 or name.endswith(x.get("note", "?"))), None)
+        rows = (tj or {}).get("lines", [])
+        miss = [i for i, r in enumerate(rows, 1) if not r.get("heard", r.get("ratio", 0) >= 0.6)]
+        tail = 0 < len(miss) < len(rows) and miss == list(range(len(rows) - len(miss) + 1, len(rows) + 1))   # 하나도 못 들었으면 대기 문제가 아닙니다
+        what = f"빠진 줄 {'·'.join(map(str, miss))}/{len(rows)}" + (" (원고 끝)" if tail else "") if rows else "; ".join(summ.get("reasons") or [])
+        ev.append(evline("transcript.json", what))
+        if tail:
+            return {"rule": "test/wait", "sure": "추정", "ev": ev, "key": "chk transcript tail", "line": f"전사 끝 줄이 안 들어옴 — 녹음 대기가 짧았을 수 있음 · {what}"}
+        return {"rule": "vendor/quality", "sure": "추정", "ev": ev, "key": "chk transcript", "line": f"전사가 원고와 다름 — {what}"}
+    if name.startswith("db-"):
+        return {"rule": "product/assert", "sure": "확정", "ev": ev, "key": f"chk {name}", "line": f"DB 판정 {name} 실패" + (f" — {summ}" if summ else "")}
+    if name == "chat-assignee":
+        return {"rule": "product/assert", "sure": "추정", "ev": ev + [evline("chk", f"names={summ.get('names')} bad={summ.get('bad')}")],
+                "key": "chk chat-assignee", "line": "채팅 답에 담당자 이름이 없음"}
+    return {"rule": "unknown", "sure": None, "ev": ev, "key": f"chk {name}", "line": f"판정 {name} 실패"}
+
+
+def norm(s: str) -> str:
+    return re.sub(r"[0-9A-Z]{13}|\d+", "#", s)[:120]
+
+
+# ── 이력 ─────────────────────────────────────────────────────────────────────
+def history(R: Run, ref: str, rid: str, sure) -> tuple:
+    """(새|알려진 N회째(처음 RUN)|처음, '✓✓✗') — 같은 조합·업체 모드, 확정 인프라 실행은 뺌."""
+    runs = [p for p in prior(R.con, R) if p["status"] in ("pass", "fail") and not infra_run(p)]
+    seen = []
+    if runs:
+        q = f"SELECT run_id, test, idx, title, step_id, status, rule FROM qa_steps WHERE run_id IN ({','.join('?' * len(runs))})"
+        by = {}
+        for s in R.con.execute(q, [p["id"] for p in runs]):
+            sid = s["step_id"] or idof(s["title"] if s["idx"] >= 0 else s["test"])
+            if sid == ref:
+                by[s["run_id"]] = s
+        seen = [(p["id"], by[p["id"]]) for p in runs if p["id"] in by]
+    ok = lambda s: s["status"] in ("passed", "skipped")
+    marks = "".join("✓" if ok(s) else "✗" for _, s in reversed(seen[:4])) + "✗"
+    if not seen:
+        return "처음", f"{ref} {marks}"
+    n, first = 0, None
+    for r, s in seen:
+        if ok(s) or s["rule"] != rid:
+            break
+        n, first = n + 1, r
+    return (f"알려진 {n + 1}회째(처음 {first})" if n else "새"), f"{ref} {marks}"
+
+
+def compare(R: Run) -> str | None:
+    base = next((p for p in prior(R.con, R) if p["status"] == "pass"), None)
+    if not base:
+        return None
+    src, parts, same = R.web_src(), [f"마지막 통과 {base['id']}"], []
+    for svc in ("web", "server", "ai"):
+        a, c = base.get(f"act_{svc}"), R.dep.get(f"act_{svc}")
+        if not (a and c) or a == c:
+            same.append(svc)
+            continue
+        d = ""
+        if svc == "web":
+            fw, bw = is_anc(src, a, c), is_anc(src, c, a)
+            d = " (앞으로)" if fw else " (뒤로)" if bw else " (갈라짐)" if fw is False and bw is False else ""
+        parts.append(f"{svc} {a[:7]}→{c[:7]}{d}")
+    if same:
+        parts.append("·".join(same) + " 같음")
+    parts.append("data " + ("같음" if base.get("data_gen_id") == (R.row or {}).get("data_gen_id") else "다름"))
+    la, lb = (base.get("lab_sha") or base.get("dep_lab") or "")[:7], ((R.row or {}).get("lab_sha") or (R.row or {}).get("dep_lab") or "")[:7]
+    if la and lb and la != lb:
+        parts.append(f"lab {la}→{lb}")
+    return " · ".join(parts)
+
+
+# ── 단계 요약 필드 ───────────────────────────────────────────────────────────
+def near(R: Run, t_iso):
+    """실패 시각 ±5초의 브라우저 줄과 WARN 이상 로그 줄."""
+    t = ts(t_iso)
+    if not t:
+        return [], []
+    lo, hi = t - timedelta(seconds=5), t + timedelta(seconds=5)
+    br = [evline(f"events.jsonl:{n}", raw) for n, e, raw in R.events
+          if e.get("kind") in ("http", "console", "pageerror") and ts(e.get("at")) and lo <= ts(e["at"]) <= hi][:3]
+    logs = []
+    rng = {}
+    if (R.dir / "logs" / "range.json").exists():   # 픽스처는 창만 떼어 둔 조각 — 원래 줄 번호로 적습니다
+        rng = json.loads((R.dir / "logs" / "range.json").read_text()).get("files", {})
+    for svc in ("server", "ai", "web"):
+        f = R.dir / "logs" / f"{svc}.log"
+        if not f.exists():
+            continue
+        off = ((rng.get(f"{svc}.log") or {}).get("first") or 1) - 1
+        for n, raw in enumerate(f.read_text(errors="replace").splitlines(), 1):
+            st, _, msg = raw.partition(" ")
+            lt = ts(utc(st) + "Z") if STAMP.match(st) else None
+            m = LEVEL.search(msg[:80])
+            if lt and lo <= lt <= hi and m and m[1] in BAD:
+                logs.append(evline(f"logs/{svc}.log:{n + off}", msg))
+    return br, logs[:3]
+
+
+def error_ctx(R: Run, u) -> tuple:
+    """(오류 줄들, error-context 경로·바이트). Instructions·Page snapshot 은 싣지 않습니다(명세 2절)."""
+    t = u.get("test") or {}
+    p = (t.get("att") or {}).get("error-context")
+    f = R.dir / p if p else None
+    details, src = [], []
+    if f and f.exists():
+        txt = ANSI.sub("", f.read_text(errors="replace"))
+        secs = {m[1]: m[2] for m in re.finditer(r"^# (.+?)\n(.*?)(?=^# |\Z)", txt, re.M | re.S)}
+        details = [x for x in secs.get("Error details", "").replace("```", "").strip().split("\n")]
+        s = secs.get("Test source", "").replace("```", "").split("\n")
+        k = next((i for i, x in enumerate(s) if x.lstrip().startswith(">")), None)
+        src = s[max(0, k - 2): k + 3] if k is not None else []
+    one = first_line(u.get("msg"))
+    if not details or (one and one not in "\n".join(details)):
+        details = (u.get("msg") or "").split("\n")
+    return [x for x in details + src if x.strip()], (p, f.stat().st_size if f and f.exists() else None)
+
+
+def capture(R: Run, u) -> str | None:
+    t = u.get("test") or {}
+    cands = sorted(R.dir.glob(f"steps/{t.get('id')}-실패-*.aria.yml"))
+    if not cands:   # 옛 이름(01-실패지점-A) — 실패한 테스트 순서와 같습니다
+        old = sorted(R.dir.glob("steps/*실패지점*.aria.yml"))
+        failed = [x["id"] for x in R.tests if x["status"] not in ("passed", "skipped")]
+        if t.get("id") in failed and len(old) == len(failed):
+            cands = [old[failed.index(t["id"])]]
+    for c in cands:
+        url = c.read_text(errors="replace").split("\n", 1)[0].lstrip("# ").strip()
+        if url and url != "about:blank":
+            return f"{url} · {c.relative_to(R.dir).as_posix().replace('.aria.yml', '.png')}"
+    return None
+
+
+def footer(R: Run, ref="", rid=None, base=None) -> str:
+    d = R.dep
+    kv = [("run", R.id), ("env", R.env), ("dep", d.get("id") or (R.row or {}).get("deployment_id")),
+          ("data", (R.row or {}).get("data_gen_id") or (R.deploy.get("data_generation") or {}).get("id")), ("combo", R.combo),
+          ("step", ref), ("rule", rid), ("base", base),
+          ("lab", ((R.row or {}).get("lab_sha") or (R.row or {}).get("dep_lab") or d.get("lab_sha") or "")[:8] or None),
+          ("open", OPEN + R.id + (f"?at={ref}" if ref else ""))]
+    return cap(" ".join(f"{k}={v}" for k, v in kv if v), 400)
+
+
+def fit(fields: list, budget: int) -> str:
+    """넘치면 로그 → 브라우저 → 오류 → 화면·파일 순서로 줄을 뺍니다. 머리·한 줄·증거·다음·꼬리말은 자르지 않습니다."""
+    fields = [[k, list(v)] for k, v in fields if v]
+    text = lambda: "\n".join(x for _, v in fields for x in v) + "\n"
+    for k in ("로그", "브라우저", "오류", "화면", "파일"):
+        f = next((x for x in fields if x[0] == k), None)
+        while f and f[1] and b(text()) > budget:
+            f[1].pop()
+    return text()
+
+
+def label(pre: str, lines: list, each=200) -> list:
+    return [cap((f"{pre}  " if i == 0 else "      ") + x if pre else x, each) for i, x in enumerate(lines)]
+
+
+def unit_md(R: Run, u: dict, c: dict, ctx: dict, budget=2048, foot=True) -> str:
+    ref = u["ref"]
+    addr = f"{R.id}#{ref}" if ref else R.id
+    verb = {"skip": "건너뜀", "pf": "막음", "run": "끊김"}.get(u["kind"], "실패")
+    tag = f"{c['rule']} {c['sure']}" if c["sure"] else c["rule"]
+    same = [r for r in c.get("group", []) if r != ref]
+    head = f"# {addr} {verb} · {tag}" + (f" · {c['hist']}" if c.get("hist") else "") + (f"   (같은 묶음 {' '.join(same)})" if same else "")
+    br, logs = near(R, u.get("t")) if u["kind"] in ("step", "test") else ([], [])
+    br = [x for x in br if x.split("  ", 1)[0] not in {e.split("  ", 1)[0] for e in c["ev"]}]
+    err, (ecp, ecb) = error_ctx(R, u) if u["kind"] in ("step", "test") else ([], (None, None))
+    t = u.get("test") or {}
+    loc = (u.get("step") or {}).get("loc") or t.get("loc")
+    errl = [f"{loc}  {err[0]}" if loc and err else (err[0] if err else "")] + err[1:12] if err else []
+    tot, ecap = 0, []
+    for x in errl:
+        x = cap(x, 200)
+        if tot + b(x) > 800:
+            break
+        ecap.append(x)
+        tot += b(x) + 1
+    att = t.get("att") or {}
+    files = [x for x in (att.get("trace"), f"{ecp} ({ecb}B)" if ecp and ecb else ecp, att.get("video")) if x]
+    scr = capture(R, u) if u["kind"] in ("step", "test") else None
+    nxt = next_cmd(R, u, c)
+    fields = [("머리", [cap(head, 160)]), ("한줄", [cap(c["line"], 240)]), ("증거", label("증거", c["ev"][:3])),
+              ("브라우저", label("브라우저", br[:3])), ("로그", label("로그", logs[:3])),
+              ("이력", [cap(f"이력  {c['marks']}", 80)] if c.get("marks") else []), ("비교", [cap(f"비교  {ctx['cmp']}", 240)] if ctx.get("cmp") else []),
+              ("오류", label("오류", ecap, 200)), ("화면", [cap(f"화면  {scr}", 160)] if scr else []),
+              ("파일", [cap("파일  " + " · ".join(files), 200)] if files else []), ("다음", [cap(f"다음  {nxt}", 240)])]
+    if foot:
+        fields.append(("꼬리", ["--", footer(R, ref, c["rule"], ctx.get("base"))]))
+    return fit(fields, budget)
+
+
+def next_cmd(R: Run, u, c) -> str:
+    """규칙 행의 문장틀에 슬롯·조합·SHA 를 채웁니다. 판정(chk)은 10–14행, 나머지는 1–9행."""
+    rows = [r for r in RULES if r[1] == c["rule"] and (r[0] >= 10) == (u["kind"] == "chk")]
+    tmpl = next((r for r in rows if r[2] in (None, c["sure"])), rows[0] if rows else RULES[8])[3]
+    tmpl = PF_NEXT.get(u["ref"], tmpl)
+    trace = ((u.get("test") or {}).get("att") or {}).get("trace") or "pw/<테스트>/trace.zip"
+    dev = None
+    if c.get("svc") == "web":
+        dev = git(R.web_src(), "rev-parse", "origin/dev") or "<origin/dev 40자>"
+    return tmpl.format(slot=R.slot, combo=R.combo or "<조합>", env=R.env, run=R.id, ref=f"{R.id}#{u['ref']}", dep=c.get("dep", ""),
+                       trace=f"qa/runs/{R.id}/{trace}", svc=c.get("svc", "web"), dev=dev or "<SHA>",
+                       test=("F1.4" if u["ref"].startswith("chk:transcript") else u["ref"]))
+
+
+# ── digest ───────────────────────────────────────────────────────────────────
+def digest(R: Run, obs: list) -> dict:
+    ctx = {"stale": stale(R), "cmp": compare(R) if R.status in ("fail",) else None, "first": {}}
+    base = next((p["id"] for p in prior(R.con, R) if p["status"] == "pass"), None)
+    ctx["base"] = base
+    us = unit_list(R)
+    for u in us:
+        if u.get("test") and u["kind"] != "skip":
+            ctx["first"].setdefault(u["test"]["id"], f"{R.id}#{u['ref']}")
+    ctx["f1"] = ctx["first"].get("F1")
+    cls = []
+    for u in us:
+        c = classify(u, R, ctx)
+        if u["kind"] in ("step", "test", "skip"):
+            c["hist"], c["marks"] = history(R, u["ref"], c["rule"], c["sure"])
+        cls.append(c)
+    # 묶음: infra/* 는 규칙 + 증거 키, 나머지는 규칙 + 정규화한 메시지
+    groups = []
+    for u, c in zip(us, cls):
+        key = (c["rule"], c["key"] if c["rule"].startswith("infra/") or u["kind"] == "chk" else c["key"])
+        g = next((g for g in groups if (g["rule"], g["key"]) == key), None)
+        if not g:
+            g = {"rule": c["rule"], "sure": c["sure"], "key": c["key"], "refs": [], "line": c["line"], "skip": u["kind"] == "skip"}
+            groups.append(g)
+        g["refs"].append(u["ref"])
+        c["group"] = g["refs"]
+    # 통과한 실행에는 원인이 없습니다(실패한 판정은 머리에 이름만). 가짜 업체의 chat-assignee fail 이 그 예 — 4단계에서 skip 이 됩니다.
+    real = [(u, c) for u, c in zip(us, cls) if u["kind"] != "skip" and R.status != "pass"]
+    cu, cc = real[0] if real else (None, None)
+    infra = bool(cc and (cc["rule"] in INFRA_SURE or (cc["rule"] == "infra/token" and cc["sure"] == "확정")))
+    tags = [t for t in [(R.pfitem("pf:behind") or {}).get("tag"), (R.pfitem("pf:deploy") or {}).get("tag"), (R.pfitem("pf:disk") or {}).get("tag")] if t]
+    units = {}
+    for u, c in zip(us, cls):
+        units[u["ref"]] = {"rule": c["rule"], "sure": c["sure"], "kind": u["kind"], "line": c["line"], "hist": c.get("hist"),
+                           "md": unit_md(R, u, c, ctx), "t": u.get("t")}
+    steps, tests, rows = {}, {}, []
+    for t in R.tests:
+        tests[t["id"]] = {"status": t["status"], "sec": round((t["ms"] or 0) / 1000), "skip": t["skip"], "title": t["title"]}
+        for s in t["steps"]:
+            snap = next((e.get("file") for _, e, _ in R.events if e.get("kind") == "snap" and e.get("step") == s["id"]), None)
+            steps[s["id"]] = {"status": "failed" if s["err"] else "passed", "sec": round((s["ms"] or 0) / 1000), "cap": snap,
+                              "t0": s["t0"], "t1": s["t1"], "est": s["est"], "test": t["id"]}
+    for u, c in zip(us, cls):
+        if u.get("test"):
+            rows.append({"test": u["test"]["title"], "idx": u["step"]["idx"] if u.get("step") else -1, "rule": c["rule"]})
+            if u.get("step") and not any(r["test"] == u["test"]["title"] and r["idx"] == -1 for r in rows):
+                rows.append({"test": u["test"]["title"], "idx": -1, "rule": c["rule"]})
+    state = ("도는 중" if R.status in ("running", "starting") else "통과" if R.status == "pass"
+             else "끊김" if R.status == "cut" else "인프라" if infra else "실패")
+    d = {"v": 1, "run": R.id, "combo": R.combo, "env": R.env, "slot": R.slot, "status": R.status, "state": state,
+         "cause": cc["rule"] if cc else None, "sure": cc["sure"] if cc else None, "infra": infra, "ref": cu["ref"] if cu else None,
+         "fakes": R.fakes.split(",") if R.fakes else [], "tags": tags, "started": R.started,
+         "ms": (R.row or {}).get("ms"), "groups": groups, "units": units, "tests": tests, "steps": steps, "rows": rows,
+         "notrun": sorted(i for i in SPEC.values() if "." in i and i.split(".")[0] in tests and i not in steps),
+         "checks": [{"name": c["name"], "verdict": c["verdict"]} for c in R.checks],
+         "pf": [{k: i.get(k) for k in ("id", "block", "tag", "ev", "value")} for i in (R.pf or {}).get("items", [])],
+         "obs": obs, "base": base}
+    d["md"] = run_md(R, d, us, cls, ctx)
+    return d
+
+
+def run_md(R: Run, d: dict, us, cls, ctx) -> str:
+    tail = ["--", footer(R, d["ref"] or "", d["cause"], ctx.get("base"))]
+    extra = (" · " + " · ".join(d["tags"]) if d["tags"] else "") + (f" · 가짜 {','.join(d['fakes'])}" if d["fakes"] else "")
+    if d["status"] == "pass":
+        n = len(d["checks"])
+        badc = [c["name"] for c in d["checks"] if c["verdict"] == "fail"]
+        took = f" · {round(d['ms'] / 60000)}분" if d.get("ms") else ""
+        return "\n".join([cap(f"# {R.id} {R.combo} 통과 · 판정 {n}{took}" + (f" · 판정 실패 {' '.join(badc)}" if badc else "") + extra, 240)] + tail) + "\n"
+    head = cap(f"# {R.id} {R.combo} {d['state']} · {d['cause'] or '원인 없음'}" + (f" {d['sure']}" if d["sure"] else "") + extra, 240)
+    gl = [cap(f"{'건너뜀' if g['skip'] else '묶음'}  {g['rule']}{' ' + g['sure'] if g['sure'] and not g['skip'] else ''} · {' '.join(g['refs']) or '실행'} · {g['line']}", 240)
+          for g in d["groups"] if not g["refs"][0].startswith("chk:")]
+    ck = [cap(f"판정  {r} fail · {c['rule']}{' ' + c['sure'] if c['sure'] else ''} · {c['line']}", 200)
+          for u, c in zip(us, cls) if u["kind"] == "chk" for r in [u["ref"]] if r != d["ref"]]
+    fixed = "\n".join([head] + gl + ck + tail) + "\n"
+    first = ""
+    if d["ref"] is not None:
+        u, c = next((u, c) for u, c in zip(us, cls) if u["ref"] == d["ref"])
+        first = unit_md(R, u, c, ctx, budget=2560 - b(fixed), foot=False)
+    return "\n".join([head] + gl) + "\n" + first + ("\n".join(ck) + "\n" if ck else "") + "\n".join(tail) + "\n"
+
+
 # ── 관찰 ── 판정은 통과했어도 이상한 제품 현상. db.txt(check.sh 의 psql 표)에서 결정적으로 잡습니다.
-def tables(text: str) -> dict[str, list[list[str]]]:
+def tables(text: str) -> dict:
     """`== 제목` 아래 첫 psql 표를 행 목록으로."""
     out, name, rows = {}, None, None
     for ln in text.splitlines():
@@ -55,128 +728,137 @@ def tables(text: str) -> dict[str, list[list[str]]]:
                 rows.append([c.strip() for c in ln.split("|")])
     return out
 
-obs: list[dict] = []
-if (run / "db.txt").exists():
-    for block in (run / "db.txt").read_text().split("######## ")[1:]:
-        t = tables(block)
-        tasks = t.get("이 프로젝트의 할 일", [])
-        # 화자에 참여자를 붙였는데도 담당이 그 라벨로 남은 할 일
-        labels = {r[0] for r in t.get("화자", []) if len(r) > 1 and r[1]}
-        raw = [r for r in tasks if len(r) > 1 and r[1] in labels]
-        if raw:
-            obs.append({"kind": "speaker-assignee", "text": f"담당이 화자 라벨({'·'.join(sorted({r[1] for r in raw}))})로 남은 할 일 {len(raw)}/{len(tasks)}"})
-        # 본문이 거의 같은 할 일 쌍(content 는 check.sh 가 40자로 자른 것)
-        body = [r[-1] for r in tasks]
-        for i in range(len(body)):
-            for j in range(i):
-                if body[i] and SequenceMatcher(None, body[i], body[j]).ratio() >= 0.9:
-                    obs.append({"kind": "dup-task", "text": f"같은 할 일이 두 번 — {body[i]}"})
-                    break
-obs = list({o["text"]: o for o in obs}.values())   # 노트 여럿이 같은 프로젝트면 같은 표가 되풀이됩니다
-of = run / "observations.json"
-if obs:
-    of.write_text(json.dumps(obs, ensure_ascii=False, indent=1))
-    w(f"## 관찰 {len(obs)}\n")
-    w("\n".join(f"- {o['text']}" for o in obs) + "\n")
-elif of.exists():
-    of.unlink()
 
-res = run / "result.json"
-if res.exists():
-    data = json.loads(res.read_text())
-    for title, r in (x for s in data.get("suites", []) for x in walk(s)):
-        mark = "✅" if r["status"] == "passed" else "❌"
-        w(f"## {mark} {title} — {r['duration'] / 1000:.0f}초\n")
-        w("| 단계 | 결과 | 초 |\n|---|---|---|")
-        for st in r.get("steps", []):
-            if st.get("category", "test.step") != "test.step" and "title" not in st:
-                continue
-            ok = "❌ " + st["error"]["message"].splitlines()[0][:120] if st.get("error") else "✅"
-            w(f"| {st['title']} | {ok} | {st['duration'] / 1000:.0f} |")
-        for e in r.get("errors", [])[:1]:
-            w("\n```\n" + re.sub(r"\x1b\[[0-9;]*m", "", e.get("message", ""))[:1500] + "\n```")
-        w("")
-
-# ── DB ────────────────────────────────────────────────────────────────────
-db = run / "db.txt"
-if db.exists():
-    w(f"## DB 판정 — 노트 `{note_id}`\n\n```\n{db.read_text()[:6000]}\n```\n")
-
-# ── 종료 응답 = 갱신된 값인가 (APP-685 공백 2) ────────────────────────────
-post, get = run / "end-post.json", run / "end-get.json"
-if post.exists() and get.exists():
-    p, g = json.loads(post.read_text()).get("body") or {}, json.loads(get.read_text()).get("body") or {}
-    p = p.get("data", p) if isinstance(p, dict) else {}
-    g = g.get("data", g) if isinstance(g, dict) else {}
-    diff = [k for k in p if k in g and p[k] != g[k]]
-    w("## 종료 POST 응답 vs 직후 GET\n")
-    w(f"- 공통 필드 {len([k for k in p if k in g])}개 중 다른 값 **{len(diff)}개**" + (f": `{', '.join(diff)}`" if diff else ""))
-    w(f"- POST 에만 있는 필드: `{', '.join(k for k in p if k not in g) or '없음'}`\n")
-
-# ── 로그 + 브라우저 이벤트 타임라인 ──────────────────────────────────────
-LEVEL = re.compile(r"\b(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|CRITICAL|FATAL)\b")
-STAMP = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?Z$")
+def observations(R: Run) -> list:
+    obs = []
+    db = R.dir / "db.txt"
+    if db.exists():
+        for block in db.read_text().split("######## ")[1:]:
+            tasks = tables(block).get("이 프로젝트의 할 일", [])
+            # 담당 라벨(A·B)은 관찰하지 않습니다 — assignee_label 은 읽을 때 이름으로 바뀌는 라벨이라 오탐이었습니다(025638Z, 명세 7절).
+            body = [r[-1] for r in tasks]
+            for i in range(len(body)):
+                for j in range(i):
+                    if body[i] and SequenceMatcher(None, body[i], body[j]).ratio() >= 0.9:
+                        obs.append({"kind": "dup-task", "text": f"같은 할 일이 두 번 — {body[i]}"})
+                        break
+    obs = list({o["text"]: o for o in obs}.values())   # 노트 여럿이 같은 프로젝트면 같은 표가 되풀이됩니다
+    runs = [p for p in prior(R.con, R) if p["status"] in ("pass", "fail") and not infra_run(p)]
+    for o in obs:
+        o["id"], o["streak"] = f"obs:{o['kind']}", 1
+        for p in runs:
+            got = R.con.execute("SELECT summary FROM qa_checks WHERE run_id = ? AND name = 'observations'", (p["id"],)).fetchone()
+            if not got or o["kind"] not in {i.get("kind") for i in json.loads(got[0]).get("items", [])}:
+                break
+            o["streak"] += 1
+    return obs
 
 
-def utc(ts: str) -> str:
-    """UTC 시각을 밀리초 세 자리로. docker 는 소수부 끝 0 을 잘라 씁니다(`…:00.1Z`)."""
-    m = STAMP.match(ts)
-    return f"{m[1]}.{(m[2] or '').ljust(3, '0')[:3]}" if m else ts[:23]
+# ── report.md ────────────────────────────────────────────────────────────────
+def walk(suite):
+    for s in suite.get("suites", []):
+        yield from walk(s)
+    for spec in suite.get("specs", []):
+        for t in spec.get("tests", []):
+            for r in t.get("results", []):
+                yield spec["title"], r
 
-counts: Counter = Counter()
-lines: list[tuple[str, str, str]] = []
-ids = set(note_ids)
-for svc in ("server", "ai", "web"):
-    f = run / "logs" / f"{svc}.log"
-    if not f.exists():
-        continue
-    for raw in f.read_text(errors="replace").splitlines():
-        ts, _, msg = raw.partition(" ")
-        m = LEVEL.search(msg[:80])
-        lvl = m.group(1) if m else ("ERROR" if re.search(r"error|exception|failed", msg, re.I) and svc == "web" else "INFO")
-        lvl = "WARN" if lvl == "WARNING" else lvl
-        if "health" in msg.lower():
+
+def report_md(R: Run, note_ids: list, obs: list, dg: dict | None) -> str:
+    run, out = R.dir, []
+    w = out.append
+    note_id = " ".join(note_ids)
+    if dg:
+        w("```\n" + dg["md"].rstrip() + "\n```\n")
+    w(f"# QA 실행 {R.id}\n")
+    # 무엇 위에서 돌았나 — `labdb qa-start` 가 남긴 배포 스냅샷. SHA 는 요청이 아니라 컨테이너에서 읽은 것입니다.
+    if R.deploy:
+        dep, gen = R.deploy.get("deployment") or {}, R.deploy.get("data_generation") or {}
+        sha = lambda k: (dep.get(f"act_{k}") or "—")[:12]
+        w("| 환경 | 배포 | 데이터 세대 | server | ai | web |\n|---|---|---|---|---|---|")
+        w(f"| {R.deploy.get('slot')} | `{dep.get('id')}` {dep.get('status')} | `{gen.get('id') or '—'}` | `{sha('server')}` | `{sha('ai')}` | `{sha('web')}` |\n")
+        if dep.get("status") == "failed" or dep.get("note"):
+            w(f"> 배포 메모: {dep.get('note')}\n")
+    if obs:
+        w(f"## 관찰 {len(obs)}\n")
+        w("\n".join(f"- `{o['id']}` {o['text']}" + (f" (연속 {o['streak']}회)" if o["streak"] > 1 else "") for o in obs) + "\n")
+    if R.result:
+        for title, r in (x for s in R.result.get("suites", []) for x in walk(s)):
+            mark = "✅" if r["status"] == "passed" else "⏭" if r["status"] == "skipped" else "❌"
+            w(f"## {mark} {title} — {r['duration'] / 1000:.0f}초\n")
+            w("| 단계 | 결과 | 초 |\n|---|---|---|")
+            for st in r.get("steps", []):
+                if st.get("category", "test.step") != "test.step" and "title" not in st:
+                    continue
+                ok = "❌ " + st["error"]["message"].splitlines()[0][:120] if st.get("error") else "✅"
+                w(f"| {st['title']} | {ok} | {st['duration'] / 1000:.0f} |")
+            for e in r.get("errors", [])[:1]:
+                w("\n```\n" + ANSI.sub("", e.get("message", ""))[:1500] + "\n```")
+            w("")
+
+    db = run / "db.txt"
+    if db.exists():
+        w(f"## DB 판정 — 노트 `{note_id}`\n\n```\n{db.read_text()[:6000]}\n```\n")
+
+    post, get = run / "end-post.json", run / "end-get.json"
+    if post.exists() and get.exists():
+        p, g = json.loads(post.read_text()).get("body") or {}, json.loads(get.read_text()).get("body") or {}
+        p = p.get("data", p) if isinstance(p, dict) else {}
+        g = g.get("data", g) if isinstance(g, dict) else {}
+        diff = [k for k in p if k in g and p[k] != g[k]]
+        w("## 종료 POST 응답 vs 직후 GET\n")
+        w(f"- 공통 필드 {len([k for k in p if k in g])}개 중 다른 값 **{len(diff)}개**" + (f": `{', '.join(diff)}`" if diff else ""))
+        w(f"- POST 에만 있는 필드: `{', '.join(k for k in p if k not in g) or '없음'}`\n")
+
+    counts: Counter = Counter()
+    lines: list = []
+    ids = set(note_ids)
+    for svc in ("server", "ai", "web"):
+        f = run / "logs" / f"{svc}.log"
+        if not f.exists():
             continue
-        counts[(svc, lvl)] += 1
-        if any(n in msg for n in note_ids):
-            ids.update(re.findall(r"(?:sessionId|session_id|runId|run_key|run_id)=([0-9A-Z]{13})", msg))
-        lines.append((utc(ts), svc, lvl + " " + msg))
+        for raw in f.read_text(errors="replace").splitlines():
+            stamp, _, msg = raw.partition(" ")
+            m = LEVEL.search(msg[:80])
+            lvl = m.group(1) if m else ("ERROR" if re.search(r"error|exception|failed", msg, re.I) and svc == "web" else "INFO")
+            lvl = "WARN" if lvl == "WARNING" else lvl
+            if "health" in msg.lower():
+                continue
+            counts[(svc, lvl)] += 1
+            if any(n in msg for n in note_ids):
+                ids.update(re.findall(r"(?:sessionId|session_id|runId|run_key|run_id)=([0-9A-Z]{13})", msg))
+            lines.append((utc(stamp), svc, lvl + " " + msg))
 
-w("## 로그 수준 집계\n\n| | " + " | ".join(("ERROR", "WARN", "INFO")) + " |\n|---|---|---|---|")
-for svc in ("server", "ai", "web"):
-    w(f"| {svc} | " + " | ".join(str(counts[(svc, l)]) for l in ("ERROR", "WARN", "INFO")) + " |")
-w("\n`error_type=none` 같은 정상 필드를 세지 않도록 수준은 줄 머리의 레벨 토큰만 봅니다.\n")
+    w("## 로그 수준 집계\n\n| | " + " | ".join(("ERROR", "WARN", "INFO")) + " |\n|---|---|---|---|")
+    for svc in ("server", "ai", "web"):
+        w(f"| {svc} | " + " | ".join(str(counts[(svc, x)]) for x in ("ERROR", "WARN", "INFO")) + " |")
+    w("\n`error_type=none` 같은 정상 필드를 세지 않도록 수준은 줄 머리의 레벨 토큰만 봅니다.\n")
 
-ev = run / "events.jsonl"
-for raw in (ev.read_text().splitlines() if ev.exists() else []):
-    e = json.loads(raw)
-    if e["kind"] in ("ws-open",):
-        continue
-    lines.append((utc(e["at"]), "browser", f"{e['kind'].upper()} " + json.dumps({k: v for k, v in e.items() if k not in ('at', 'kind')}, ensure_ascii=False)[:400]))
+    for _, e, _ in R.events:
+        if e["kind"] in ("ws-open",):
+            continue
+        lines.append((utc(e["at"]), "browser", f"{e['kind'].upper()} " + json.dumps({k: v for k, v in e.items() if k not in ("at", "kind")}, ensure_ascii=False)[:400]))
 
-def keep(svc, msg):
-    return svc == "browser" or msg.startswith(("ERROR", "WARN", "CRITICAL", "FATAL")) or any(i and i in msg for i in ids)
+    def keep(svc, msg):
+        return svc == "browser" or msg.startswith(("ERROR", "WARN", "CRITICAL", "FATAL")) or any(i and i in msg for i in ids)
 
-sel = sorted(x for x in lines if keep(x[1], x[2]))
-w(f"## 타임라인 — 이 노트·세션·run 과 경고 이상 ({len(sel)}줄, 전체 {len(lines)}줄)\n\n```")
-# 정렬은 위에서 UTC 로 끝났고, 보이는 시각만 KST 입니다. 3.9 의 fromisoformat 은 Z 를 못 읽습니다.
-KST, day = ZoneInfo("Asia/Seoul"), None
-for ts, svc, msg in sel[:600]:
-    try:
-        k = datetime.fromisoformat(ts + "+00:00").astimezone(KST)
-        d, t = k.strftime("%m-%d"), k.strftime("%H:%M:%S.%f")[:-3]
-        shown, day = (t if d == day else f"{d} {t}"), d
-    except ValueError:
-        shown = ts
-    w(f"{shown} {svc:<7} {msg[:300]}")
-if len(sel) > 600:
-    w(f"... {len(sel) - 600}줄 더 — logs/ 원본을 보세요")
-w("```\n")
+    sel = sorted(x for x in lines if keep(x[1], x[2]))
+    w(f"## 타임라인 — 이 노트·세션·run 과 경고 이상 ({len(sel)}줄, 전체 {len(lines)}줄)\n\n```")
+    # 정렬은 위에서 UTC 로 끝났고, 보이는 시각만 KST 입니다. 3.9 의 fromisoformat 은 Z 를 못 읽습니다.
+    day = None
+    for stamp, svc, msg in sel[:600]:
+        try:
+            k = datetime.fromisoformat(stamp + "+00:00").astimezone(KST)
+            d, t = k.strftime("%m-%d"), k.strftime("%H:%M:%S.%f")[:-3]
+            shown, day = (t if d == day else f"{d} {t}"), d
+        except ValueError:
+            shown = stamp
+        w(f"{shown} {svc:<7} {msg[:300]}")
+    if len(sel) > 600:
+        w(f"... {len(sel) - 600}줄 더 — logs/ 원본을 보세요")
+    w("```\n")
 
-# ── 전사 대조 ─────────────────────────────────────────────────────────────
-tj = run / "transcript.json"
-if tj.exists():
-    for t in json.loads(tj.read_text()):
+    for t in R.transcript or []:
         mark = "✅" if t["verdict"] == "pass" else "❌"
         w(f"## {mark} 전사 대조 — 노트 {t['note']}\n")
         w(f"들은 줄 {t['heard']}/{t['total']} · 평균 닮음 {t['mean']:.2f} · 화자 {t['voice_label']} · 화자 틀린 줄 {t['misassigned']}/{t['labeled']}")
@@ -187,27 +869,269 @@ if tj.exists():
             w(f"| {i} | {r['voice']} | {r['ratio']:.2f} | {r['label'] or '-'} | {r['text'][:40]} | {r['match'][:40]} |")
         w("")
 
-# ── 채팅 담당자 판정 ──────────────────────────────────────────────────────
-for e in (json.loads(x) for x in (ev.read_text().splitlines() if ev.exists() else []) if '"chat-assignee"' in x):
-    w(f"## {'✅' if e['verdict'] == 'pass' else '❌'} 채팅 담당자 판정\n")
-    w(f"이름 {', '.join(e['names']) or '없음'} · 금지어 {', '.join(e['bad']) or '없음'} — 이름이 하나 이상이고 「확인되지 않」·「발화자」가 없으면 통과\n")
-    w(f"범위 회의록 칩 {e.get('chips', '—')} · 보낸 noteIds {e.get('noteIds')}\n")
-    w(f"- Q. {e['q']}\n- A. {e['a'][:600].replace(chr(10), ' ')}\n")
+    for e in (e for _, e, _ in R.events if e.get("kind") == "chat-assignee"):
+        w(f"## {'✅' if e['verdict'] == 'pass' else '❌'} 채팅 담당자 판정\n")
+        w(f"이름 {', '.join(e['names']) or '없음'} · 금지어 {', '.join(e['bad']) or '없음'} — 이름이 하나 이상이고 「확인되지 않」·「발화자」가 없으면 통과\n")
+        w(f"범위 회의록 칩 {e.get('chips', '—')} · 보낸 noteIds {e.get('noteIds')}\n")
+        w(f"- Q. {e['q']}\n- A. {e['a'][:600].replace(chr(10), ' ')}\n")
 
-# ── 사람이 할 일 ─────────────────────────────────────────────────────────
-chats = [json.loads(x) for x in (ev.read_text().splitlines() if ev.exists() else []) if '"kind": "chat"' in x or '"kind":"chat"' in x]
-w("## 사람이 할 일\n")
-w("기계가 판정하지 못하는 것만 남겼습니다. 순서대로 5~15분.\n")
-w("1. **영상 훑기** — `pw/*/video.webm`. 녹음 중 화면 떨림·깜빡임, 종료 직후 상태 표시가 한 번에 바뀌는지")
-w("2. **trace 로 실패 지점** — `npx playwright show-trace pw/*/trace.zip`. ❌ 단계가 있으면 그 직전 네트워크 탭")
-w("3. **요약·할 일 품질** — 음성 원고(qa/audio/lines.txt)의 할 일 다섯(알림 문구 오늘 · 출시 공지 수요일 · 매뉴얼 금요일(대본이 「지훈 님」에게 맡김) · 부하 테스트 이번 주 · 간편 결제 목요일 판단)이 빠짐없이, 담당자와 함께 잡혔는지 위 DB 할 일 표와 대조")
-w("4. **화자 분리** — 두 목소리(유나·리드)가 두 화자로 갈렸는지 `steps/*화자분리.png`")
-if chats:
-    w("5. **채팅 답변 판단** — 사실과 맞는지, 근거를 댔는지, 연속 질의에서 앞 맥락을 이었는지:")
-    for c in chats:
-        w(f"   - Q. {c['q']} (noteIds {len(c['noteIds']) if c.get('noteIds') is not None else '—'})\n     A. {c['a'][:300].replace(chr(10), ' ')}")
-w("6. **Google 로그인 한 번** — 이 실행은 토큰을 직접 심었습니다. 운영 배포 전 실제 OAuth 동선은 손으로 한 번")
-w("7. **경고 이상 로그** — 위 타임라인의 ERROR·WARN 중 원인을 모르는 것은 「무해」로 넘기지 말고 적어 두기")
+    chats = [e for _, e, _ in R.events if e.get("kind") == "chat"]
+    w("## 사람이 할 일\n")
+    w("기계가 판정하지 못하는 것만 남겼습니다. 순서대로 5~15분.\n")
+    w("1. **영상 훑기** — `pw/*/video.webm`. 녹음 중 화면 떨림·깜빡임, 종료 직후 상태 표시가 한 번에 바뀌는지")
+    w("2. **trace 로 실패 지점** — `npx playwright show-trace pw/*/trace.zip`. ❌ 단계가 있으면 그 직전 네트워크 탭")
+    w("3. **요약·할 일 품질** — 음성 원고(qa/audio/lines.txt)의 할 일 다섯(알림 문구 오늘 · 출시 공지 수요일 · 매뉴얼 금요일(대본이 「지훈 님」에게 맡김) · 부하 테스트 이번 주 · 간편 결제 목요일 판단)이 빠짐없이, 담당자와 함께 잡혔는지 위 DB 할 일 표와 대조")
+    w("4. **화자 분리** — 두 목소리(유나·리드)가 두 화자로 갈렸는지 `steps/*화자분리.png`")
+    if chats:
+        w("5. **채팅 답변 판단** — 사실과 맞는지, 근거를 댔는지, 연속 질의에서 앞 맥락을 이었는지:")
+        for c in chats:
+            w(f"   - Q. {c['q']} (noteIds {len(c['noteIds']) if c.get('noteIds') is not None else '—'})\n     A. {c['a'][:300].replace(chr(10), ' ')}")
+    w("6. **Google 로그인 한 번** — 이 실행은 토큰을 직접 심었습니다. 운영 배포 전 실제 OAuth 동선은 손으로 한 번")
+    w("7. **경고 이상 로그** — 위 타임라인의 ERROR·WARN 중 원인을 모르는 것은 「무해」로 넘기지 말고 적어 두기")
+    return "\n".join(out) + "\n"
 
-(run / "report.md").write_text("\n".join(out) + "\n")
-print(run / "report.md")
+
+def notes_of(R: Run) -> list:
+    return list(dict.fromkeys(re.sub(r"\?.*", "", e["url"]).rsplit("/", 1)[-1] for _, e, _ in R.events if e.get("kind") == "note" and e.get("url")))
+
+
+def build(d: Path, rid=None, note_ids=None, con=None, write=True) -> dict:
+    R = Run(d, rid, con)
+    obs = observations(R)
+    dg = digest(R, obs) if (R.row or R.result or R.pf) else None
+    if write:
+        of = d / "observations.json"
+        if obs:
+            of.write_text(json.dumps(obs, ensure_ascii=False, indent=1))
+        elif of.exists():
+            of.unlink()
+        if dg:
+            (d / "digest.json").write_text(json.dumps(dg, ensure_ascii=False))
+            (d / "digest.md").write_text(dg["md"])
+        (d / "report.md").write_text(report_md(R, note_ids if note_ids is not None else notes_of(R), obs, dg))
+    return dg or {}
+
+
+# ── 원자료: 로컬 → S3 ────────────────────────────────────────────────────────
+def raw_dir(rid: str, only=None):
+    """(폴더, 임시인가). 로컬에 없으면 S3 에서 작은 파일만(영상·trace·html·png 빼고) 받습니다."""
+    local = RUNS / rid
+    if local.exists() and any(local.iterdir()):
+        return local, False
+    if not S3:
+        return None, False
+    tmp = Path(tempfile.mkdtemp(prefix=f"why-{rid}-"))
+    args = ["aws", "s3", "cp", "--recursive", "--quiet", f"{S3}/{rid}/", str(tmp)]
+    args += ["--exclude", "*"] + [x for p in only for x in ("--include", p)] if only else \
+        ["--exclude", "*.webm", "--exclude", "*trace.zip", "--exclude", "html/*", "--exclude", "*.png"]
+    subprocess.run(args, capture_output=True, timeout=120)
+    if not any(tmp.rglob("*")):
+        shutil.rmtree(tmp, ignore_errors=True)
+        return None, False
+    return tmp, True
+
+
+# ── why (읽기만) ─────────────────────────────────────────────────────────────
+def load_digest(con, rid: str):
+    row = run_row(con, rid)
+    if row and row.get("digest"):
+        return json.loads(row["digest"]), row
+    f = RUNS / rid / "digest.json"
+    if f.exists():
+        return json.loads(f.read_text()), row
+    if S3:
+        p = subprocess.run(["aws", "s3", "cp", f"{S3}/{rid}/digest.json", "-", "--quiet"], capture_output=True, text=True, timeout=60)
+        if p.returncode == 0 and p.stdout.strip():
+            return json.loads(p.stdout), row
+    d, tmp = raw_dir(rid)
+    if d is None and row and (row["status"] == "cut" or row.get("cause") == "infra/preflight"):
+        d, tmp = Path(tempfile.mkdtemp(prefix=f"why-{rid}-")), True
+    if d is None:
+        return None, row
+    try:
+        return build(d, rid, con=con, write=False), row   # 그 자리에서 계산해 출력만
+    finally:
+        if tmp:
+            shutil.rmtree(d, ignore_errors=True)
+
+
+def render(dg: dict, ref: str | None) -> tuple:
+    """(출력, exit)"""
+    rid = dg["run"]
+    if not ref:
+        return dg["md"], 0
+    u = dg["units"].get(ref)
+    if u:
+        return u["md"], 0
+    if ref in dg["tests"]:
+        t = dg["tests"][ref]
+        first = next((k for k in dg["units"] if dg["steps"].get(k, {}).get("test") == ref), None)
+        if first:
+            return dg["units"][first]["md"], 0
+        if t["status"] == "skipped":
+            return f"{ref} 건너뜀 · {t['skip'] or '사유 없음'}\n", 0
+        return f"{ref} {'통과' if t['status'] == 'passed' else t['status']} · {t['sec']}초\n", 0
+    if ref in dg["steps"]:
+        s = dg["steps"][ref]
+        return f"{ref} 통과 · {s['sec']}초" + (f" · {s['cap']}" if s.get("cap") else "") + "\n", 0
+    if ref in dg.get("notrun", []):
+        return f"{ref} 안 돎\n", 0
+    if ref.startswith("chk:"):
+        c = next((c for c in dg["checks"] if f"chk:{c['name']}" == ref), None)
+        if c:
+            return f"{ref} {c['verdict']}\n", 0
+    if ref.startswith("obs:"):
+        o = [o for o in dg.get("obs", []) if o["id"] == ref]
+        if o:
+            return "".join(f"{ref} {x['text']} · 연속 {x['streak']}회\n" for x in o), 0
+    if ref.startswith("pf:"):
+        i = next((i for i in dg.get("pf", []) if i["id"] == ref), None)
+        if i:
+            v = i.get("value")
+            extra = " · " + " · ".join(f"{k} {x.get('status')} exp {x.get('exp')}" for k, x in v.items() if isinstance(x, dict) and "exp" in x) \
+                if isinstance(v, dict) and ref == "pf:token" else ""
+            return f"{ref} {'막음' if i['block'] else '딱지 ' + i['tag'] if i.get('tag') else '통과'} · {i['ev']}{extra}\n", 0
+    refs = list(dg["units"]) + [f"chk:{c['name']}" for c in dg["checks"]] + [i["id"] for i in dg.get("pf", [])]
+    return f"모르는 ref: {rid}#{ref}\n이 실행의 ref: {' '.join(r for r in dict.fromkeys(refs) if r) or '없음'}\n", 2
+
+
+def extra_raw(dg, ref, n_log, full, con) -> str:
+    rid = dg["run"]
+    s = dg["steps"].get(ref) or {}
+    d, tmp = raw_dir(rid, only=["logs/*", "pw/*/error-context.md", "result.json", "events.jsonl", "steps/*.aria.yml"])
+    if d is None:
+        row = con.execute("SELECT error FROM qa_steps WHERE run_id = ? AND (step_id = ? OR idx = -1) ORDER BY idx DESC LIMIT 1", (rid, ref)).fetchone() if con else None
+        return "원자료 만료(로컬 20건·S3 7일)\n" + ((row[0] or "") + "\n" if row else "")
+    out = []
+    try:
+        if n_log:
+            t0, t1 = ts(s.get("t0")), ts(s.get("t1") or s.get("t0"))
+            if t0 and t1:
+                lo, hi = t0 - timedelta(seconds=5), t1 + timedelta(seconds=5)
+                got = []
+                for svc in ("server", "ai", "web"):
+                    f = d / "logs" / f"{svc}.log"
+                    for n, raw in enumerate(f.read_text(errors="replace").splitlines() if f.exists() else [], 1):
+                        st, _, msg = raw.partition(" ")
+                        lt = ts(utc(st) + "Z") if STAMP.match(st) else None
+                        m = LEVEL.search(msg[:80])
+                        if lt and lo <= lt <= hi and m and m[1] in BAD:
+                            got.append((lt, cap(f"logs/{svc}.log:{n}  {msg}", 300)))
+                tot = 0
+                out.append(f"로그 {ref} 창 {kst(s.get('t0'))} ±5초" + (" (추정)" if s.get("est") else ""))
+                for _, x in sorted(got)[:n_log]:
+                    if tot + b(x) > 3000:
+                        break
+                    out.append(x)
+                    tot += b(x) + 1
+        if full:
+            R = Run(d, rid, con)
+            u = next((u for u in unit_list(R) if u["ref"] == ref), None)
+            if u:
+                err, _ = error_ctx(R, u)
+                t = u.get("test") or {}
+                p = (t.get("att") or {}).get("error-context")
+                if p and (d / p).exists():
+                    txt = ANSI.sub("", (d / p).read_text(errors="replace"))
+                    secs = {m[1]: m[2] for m in re.finditer(r"^# (.+?)\n(.*?)(?=^# |\Z)", txt, re.M | re.S)}
+                    src = secs.get("Test source", "").split("\n")
+                    k = next((i for i, x in enumerate(src) if x.lstrip().startswith(">")), None)
+                    out += ["# Error details", secs.get("Error details", "").strip()]
+                    if k is not None:
+                        out += ["# Test source ±5", *src[max(0, k - 5): k + 6]]
+                else:
+                    out += ["# Error details", *(u.get("msg") or "").split("\n")]
+                scr = capture(R, u)
+                if scr:
+                    out.append(f"화면  {scr}")
+    finally:
+        if tmp:
+            shutil.rmtree(d, ignore_errors=True)
+    return "\n".join(out) + "\n"
+
+
+def cmd_why(args) -> int:
+    if not args:
+        print("usage: ./lab qa why <RUN>[#<ref>] [--log [N]] [--full] | last [slot]")
+        return 2
+    con = connect()
+    target = args[0]
+    if target == "last":
+        slot = args[1] if len(args) > 1 and args[1].isdigit() else None
+        r = con.execute("SELECT id FROM qa_runs WHERE status IN ('fail','cut') AND (? IS NULL OR slot = ?) ORDER BY started_at DESC LIMIT 1",
+                        (slot, slot)).fetchone() if con else None
+        if not r:
+            print("실패한 실행이 없습니다")
+            return 1
+        target = r[0]
+    m = ADDR.match(target)
+    if not m:
+        print(f"식별자 모양이 아닙니다: {target}  (예: 20260924T043522Z · 20260924T043522Z#F1.8 · …#chk:transcript)")
+        return 2
+    rid, ref = m[1], m[2]
+    row = run_row(con, rid)
+    if row and row["status"] in ("running", "starting", "queued"):
+        print(f"{rid} 도는 중 · 시작 {kst(row['started_at'])} KST")
+        return 0
+    dg, row = load_digest(con, rid)
+    if not dg:
+        print(f"{rid} — {'원자료 만료(로컬 20건·S3 7일)이고 DB 에 digest 가 없습니다' if row else '모르는 실행입니다'}")
+        return 1
+    text, code = render(dg, ref)
+    sys.stdout.write(text)
+    n_log = None
+    if "--log" in args:
+        k = args.index("--log")
+        n_log = int(args[k + 1]) if k + 1 < len(args) and args[k + 1].isdigit() else 20
+    if (n_log or "--full" in args) and code == 0:
+        sys.stdout.write(extra_raw(dg, ref or dg.get("ref") or "", n_log, "--full" in args, con))
+    return code
+
+
+def cmd_reclassify(args) -> int:
+    con = connect()
+    if not con:
+        print(f"관제 DB 가 없습니다: {DB_PATH}")
+        return 1
+    ids = [args[0]] if args and args[0] != "all" else \
+        [r[0] for r in con.execute("SELECT id FROM qa_runs WHERE status IN ('pass','fail','cut') ORDER BY started_at")]
+    bad = 0
+    for rid in ids:   # 앞 실행의 rule 을 뒤 실행의 새/알려진이 읽으므로 시각순입니다
+        row = run_row(con, rid)
+        d, tmp = raw_dir(rid)
+        if d is None and row and (row["status"] == "cut" or row.get("cause") == "infra/preflight"):
+            d, tmp = Path(tempfile.mkdtemp(prefix=f"why-{rid}-")), True
+        if d is None:
+            print(f"{rid} 원자료 없음 — 그대로 둠")
+            continue
+        try:
+            dg = build(d, rid, con=con, write=True)
+            p = subprocess.run(["node", "--no-warnings", str(ROOT / "platform" / "labdb.mjs"), "qa-observe", rid, str(d)], capture_output=True, text=True)
+            if p.returncode:
+                bad += 1
+                print(f"{rid} ✗ qa-observe {p.stderr.strip()[:200]}")
+                continue
+            print(f"{rid} {dg.get('state', '—')} {dg.get('cause') or ''} {dg.get('sure') or ''}".rstrip())
+        finally:
+            if tmp:
+                shutil.rmtree(d, ignore_errors=True)
+    return 1 if bad else 0
+
+
+def main(argv) -> int:
+    if argv and argv[0] == "why":
+        return cmd_why(argv[1:])
+    if argv and argv[0] == "reclassify":
+        return cmd_reclassify(argv[1:])
+    if not argv:
+        print(__doc__)
+        return 2
+    d = Path(argv[0])
+    notes = " ".join(argv[1:]).split() if len(argv) > 1 else None
+    build(d, d.name if ADDR.match(d.name) else None, notes, connect(), write=True)
+    print(d / "report.md")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
