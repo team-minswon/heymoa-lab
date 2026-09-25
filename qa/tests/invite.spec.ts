@@ -1,4 +1,5 @@
-import { test, expect, snap, note, step, WAIT, WS } from "./kit";
+import { test, expect, snap, note, step, waited, mail, MAIL, WAIT, WS, RUN } from "./kit";
+import { writeFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 
 // 초대 — 두 번째 사람이 워크스페이스에 들어오는 길. A(ADMIN)가 매번 새 워크스페이스를 만들고(seed 가 행을 지우지 않아도 되게)
@@ -7,9 +8,17 @@ import type { Page } from "@playwright/test";
 const stamp = () => new Date().toLocaleString("sv-SE", { timeZone: "Asia/Seoul" }).slice(5, 19);
 const B_EMAIL = "qa-b@lab.invalid";
 
+// 수화 전에 누르면 메뉴가 안 열립니다(20260925T143307Z) — 항목이 보일 때까지 다시 누릅니다.
+async function menu(a: Page, item: string) {
+  await expect(async () => {
+    await a.getByRole("button", { name: "워크스페이스 전환" }).click();
+    await expect(a.getByRole("menuitem", { name: item })).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: WAIT.state });
+  await a.getByRole("menuitem", { name: item }).click();
+}
+
 async function openMembers(a: Page) {
-  await a.getByRole("button", { name: "워크스페이스 전환" }).click();
-  await a.getByRole("menuitem", { name: "워크스페이스 설정" }).click();
+  await menu(a, "워크스페이스 설정");
   await a.getByRole("navigation", { name: "설정" }).getByRole("button", { name: "멤버", exact: true }).click();
 }
 
@@ -17,8 +26,7 @@ test("I1 초대 — A 가 새 워크스페이스에 B 를 초대하고 B 가 알
   const name = `QA 초대 ${stamp()}`;
   const ws = await step("I1.1 워크스페이스", async () => {
     await a.goto(`/w/${WS}`);
-    await a.getByRole("button", { name: "워크스페이스 전환" }).click();
-    await a.getByRole("menuitem", { name: "새 워크스페이스" }).click();
+    await menu(a, "새 워크스페이스");
     await a.getByLabel("워크스페이스 이름").fill(name);
     await a.getByRole("dialog").getByRole("button", { name: "만들기" }).click();
     await a.waitForURL((u) => /^\/w\/[^/]+/.test(u.pathname) && !u.pathname.startsWith(`/w/${WS}`), { timeout: WAIT.state });
@@ -28,8 +36,10 @@ test("I1 초대 — A 가 새 워크스페이스에 B 를 초대하고 B 가 알
     return id;
   });
 
+  let since = 0;
   await step("I1.2 초대", async () => {
     await openMembers(a);
+    since = Date.now();
     await a.getByLabel("초대할 이메일").fill(B_EMAIL);
     const created = a.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith(`/v1/workspaces/${ws}/invitations`), { timeout: WAIT.state });
     await a.getByRole("button", { name: "초대", exact: true }).click();
@@ -40,6 +50,28 @@ test("I1 초대 — A 가 새 워크스페이스에 B 를 초대하고 B 가 알
     // 대기 중인 초대에 B 가 보여야 합니다(멤버 행의 역할 칸은 아직 없음).
     await expect(a.getByText(B_EMAIL).first()).toBeVisible({ timeout: WAIT.state });
     await snap(a, "초대");
+  });
+
+  // 메일(6b). 발송을 켠 env 에서만 — 받는 쪽은 ministack(가드 셋, L-158). 링크는 origin 과 열림까지만 봅니다:
+  // B 로 열면 web 의 초대 화면이 토큰으로 바로 수락해 버려(invite-landing) 인앱 수락(I1.4)을 못 봅니다.
+  if (!MAIL) {
+    test.info().annotations.push({ type: "건너뜀", description: "I1.3 발송 꺼짐" });
+    note("mail-skip", { reason: "발송 꺼짐" });
+  } else await step("I1.3 메일", async () => {
+    let got: Awaited<ReturnType<typeof mail>> = [];
+    await waited("mail", (ms) => expect.poll(async () => (got = await mail(B_EMAIL, since)).length, { timeout: ms, intervals: [1_000] }).toBeGreaterThan(0));
+    const m = got[0];
+    const link = /https?:\/\/[^\s"'<>]+\/invite\?token=[^\s"'<>]+/.exec(m?.BodyText ?? "")?.[0];
+    const host = link ? new URL(link).origin : null;
+    const rec = { id: m?.MessageId ?? null, to: B_EMAIL, subject: m?.Subject ?? null, host };
+    note("mail", rec);
+    writeFileSync(`${RUN}/mail.json`, JSON.stringify(rec, null, 2));   // 토큰 링크는 안 씁니다
+    expect(got.length, "B 앞으로 이 단계 뒤에 온 메일").toBe(1);
+    expect(B_EMAIL.endsWith(".invalid"), "받는 주소는 .invalid").toBe(true);
+    expect(m.Subject ?? "", "제목에 이번 워크스페이스").toContain(name);
+    expect(host, "링크 origin = QA_BASE_URL").toBe(new URL(process.env.QA_BASE_URL!).origin);
+    const page = await fetch(link!);
+    expect(page.status, "링크가 열림").toBe(200);
   });
 
   await step("I1.4 B 수락", async () => {

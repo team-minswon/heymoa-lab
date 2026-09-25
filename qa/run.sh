@@ -61,7 +61,9 @@ ID="$(date -u +%Y%m%dT%H%M%SZ)"; RUN="runs/$ID"
 # 테스트가 쓸 state. 서명을 망가뜨린 사본을 넘기면 토큰 실패를 돈 들이지 않고 재현합니다(pf:token 이 막음).
 QA_STATE_A="${QA_STATE_A:-state/$ENV-a.json}"; QA_STATE_B="${QA_STATE_B:-state/$ENV-b.json}"
 QA_FAKE="$(grep -m1 '^LAB_FAKE=' "../envs/$ENV/.env" | cut -d= -f2-)"
-export QA_STATE_A QA_STATE_B QA_FAKE
+# 초대 메일(I1.3)은 도는 server 가 실제로 받은 값으로 가릅니다 — .env 가 아니라.
+QA_MAIL="$(docker exec "heymoa-$ENV-server-1" printenv INVITATION_EMAIL_ENABLED 2>/dev/null)"
+export QA_STATE_A QA_STATE_B QA_FAKE QA_MAIL
 # 관제 DB 에 running 으로 들어갑니다 — 터미널에서 돌려도 관제에 「도는 중」으로 보입니다.
 # 지금 배포(dep_…)와 데이터 세대를 이 실행에 묶고 deploy.json 을 남깁니다. 실패 배포여도 행을 만들고, 막는 것은 아래 preflight 입니다.
 labdb() { command -v node >/dev/null 2>&1 || return 2; node --no-warnings ../platform/labdb.mjs "$@"; }
@@ -111,6 +113,13 @@ PY
       [ "$rc" = 0 ] && [ "$c1" -gt "$c0" ] || echo "CHECK check-sh:$t fail check.sh exit $rc · CHECK 줄 $((c1 - c0))" >> "$RUN/db.txt"
     done <<< "$PAIRS"
     # DB 판정(CHECK) 이 하나라도 fail 이면 실행 실패입니다.
+    # 초대 메일: server 가 「발송 완료」라 한 수가 ministack 이 받은 수보다 많으면 어딘가 딴 데로 나간 것입니다(L-158).
+    if grep -q '"kind":"mail"' "$RUN/events.jsonl" 2>/dev/null; then
+      sent="$(grep -c '초대 이메일 발송 완료' "$RUN/logs/server.log")"
+      got="$(docker exec "heymoa-$ENV-ministack-1" python3 -c 'import json,sys,urllib.request as u; m=json.load(u.urlopen("http://localhost:4566/_ministack/ses/messages"))["messages"]; print(sum(1 for v in m.values() for x in v if x["Timestamp"] >= float(sys.argv[1])))' "$(date -d "$SINCE" +%s)" 2>/dev/null)"
+      [ -n "$got" ] && [ "$sent" -le "$got" ] && v=pass || v=fail
+      echo "CHECK mail:I1 $v server 발송 완료 $sent · ministack ${got:-못 읽음}" >> "$RUN/db.txt"
+    fi
     grep -q '^CHECK [^ ]* fail' "$RUN/db.txt" && [ "$CODE" = 0 ] && CODE=1
     # 실시간 전사를 원고와 대조합니다. 대표 동선 노트가 있을 때만 돌고, 기준을 못 넘으면 이 실행을 실패로 올립니다.
     python3 transcript_check.py "$N" "$RUN" > "$RUN/transcript.txt" 2>&1 || { [ "$CODE" = 0 ] && CODE=1; }
@@ -151,7 +160,7 @@ PF="$(labdb preflight "$N" "$RUN" --seed-exit "$SEED")" || { BLOCKED=1; printf '
 # Playwright 출력은 stdout.log 로만 — 화면(SSM 은 앞 24,000자만)에는 RUN= 과 끝의 요약만 남깁니다.
 "${PW[@]}" \
   -e QA_BASE_URL="$ORIGIN" -e QA_ENV="$ENV" -e QA_PATH="${QA_PATH:-/}" -e QA_NOTE_URL="${QA_NOTE_URL:-}" -e QA_RUN_DIR="$RUN" \
-  -e QA_STATE_A -e QA_STATE_B -e QA_FAKE \
+  -e QA_STATE_A -e QA_STATE_B -e QA_FAKE -e QA_MAIL --network "heymoa-${ENV}_default" \
   "$IMG" npx playwright test "$@" > "$RUN/stdout.log" 2>&1
 CODE=$?
 exit "$CODE"
