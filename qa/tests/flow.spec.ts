@@ -1,5 +1,5 @@
 import { test, expect, snap, note, step, real, waited, watch, WAIT, RUN, WS } from "./kit";
-import { resumeProblems } from "./resume";
+import { resumeProblems, endedBeforeReopen } from "./resume";
 import type { Page } from "@playwright/test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
@@ -337,7 +337,8 @@ test("F3 채팅 이어받기 — 긴 답 도중 탭을 닫았다 다시 연다",
       const r = document.createRange(); r.selectNodeContents(el); r.collapse(false);
       const sel = getSelection()!; sel.removeAllRanges(); sel.addRange(r);
     });
-    await page.keyboard.type("이 회의의 결정·할 일·열린 질문을 항목마다 근거 발화와 함께 자세히 정리해줘");
+    // 「항목마다 세 문장 이상」: 20260925T152222Z 는 답이 14.7초에 끝나 다시 연 화면이 굳은 답만 받았습니다(이어받기 판정 불가).
+    await page.keyboard.type("이 회의의 결정·할 일·열린 질문을 항목마다 근거 발화와 함께 세 문장 이상으로 자세히 정리해줘");
     const posted = page.waitForResponse((r) => r.request().method() === "POST" && /\/v1\/agent-chats\/[^/]+\/messages$/.test(r.url()), { timeout: WAIT.state });
     await page.getByRole("button", { name: "보내기", exact: true }).click();
     const r = await posted;
@@ -374,7 +375,7 @@ test("F3 채팅 이어받기 — 긴 답 도중 탭을 닫았다 다시 연다",
 
   if (prefix) await step("F3.4 다시 열면 그 턴을 이어 받는다 — 재질문도, 처음부터 재생도 아님", async () => {
     p = await page.context().newPage(); watch(p, "A");
-    let posts = 0, got: { activeTurnId: string | null; cursor: string | null } | null = null;
+    let posts = 0, got: { activeTurnId: string | null; cursor: string | null; answered: boolean } | null = null;
     const afters: (string | null)[] = [];
     p.on("request", (r) => {
       if (r.method() === "POST" && /\/agent-chats\/[^/]+\/messages$/.test(r.url())) posts++;
@@ -383,18 +384,24 @@ test("F3 채팅 이어받기 — 긴 답 도중 탭을 닫았다 다시 연다",
     p.on("response", async (r) => {
       if (got || r.request().method() !== "GET" || !r.url().includes(`/agent-chats/${chatId}/messages`)) return;
       const d = (await r.json().catch(() => null))?.data;
-      if (d) got = { activeTurnId: d.activeTurn?.turnId ?? null, cursor: d.cursor ?? null };
+      if (d) got = { activeTurnId: d.activeTurn?.turnId ?? null, cursor: d.cursor ?? null,
+        answered: (d.messages ?? []).some((m: any) => m.turnId === turnId && m.role === "ASSISTANT" && m.content) };
     });
     await p.goto(`${path}?view=full`);
     await agentTab(p);
     await expect(reply(p)).toContainText(prefix.slice(0, 20), { timeout: WAIT.state });
+    if (endedBeforeReopen({ turnId, postsAfterReopen: posts, activeTurnId: got?.activeTurnId ?? null, cursor: null, afters, prefix, final: "", stored: "", answeredAtReopen: got?.answered })) {
+      test.info().annotations.push({ type: "긴 답 아님", description: "다시 열기 전에 답이 끝났습니다 — 이어받기 판정 불가" });
+      note("chat-short", { phase: "reopen", turnId, activeTurnId: null, answered: true });
+      return;
+    }
     expect(await waited("chat", (ms) => idle(p).waitFor({ timeout: ms })), "다시 연 뒤 답이 끝나지 않았습니다").toBe(true);
     const final = (await reply(p).innerText()).trim();
     await p.reload();
     await agentTab(p);
     await expect(reply(p)).toBeVisible({ timeout: WAIT.state });
     const stored = (await reply(p).innerText()).trim();
-    const r = { turnId, postsAfterReopen: posts, activeTurnId: got?.activeTurnId ?? null, cursor: got?.cursor ?? null, afters, prefix, final, stored };
+    const r = { turnId, postsAfterReopen: posts, activeTurnId: got?.activeTurnId ?? null, cursor: got?.cursor ?? null, afters, prefix, final, stored, answeredAtReopen: got?.answered };
     const problems = resumeProblems(r);
     note("chat-resume", { ...r, final: final.slice(0, 300), stored: stored.slice(0, 300), finalChars: final.length, problems });
     await snap(p, "이어받기");
