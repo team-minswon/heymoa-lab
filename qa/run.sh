@@ -103,7 +103,12 @@ PY
   : > "$RUN/db.txt"
   cp audio/lines.txt "$RUN/" 2>/dev/null
   if [ "$CODE" -lt 128 ] && [ "${BLOCKED:-0}" = 0 ]; then
-    while read -r n t k; do [ -n "$n" ] || continue; echo "######## $n" >> "$RUN/db.txt"; ./check.sh "$N" "$n" "$t" $k >> "$RUN/db.txt" 2>&1; done <<< "$PAIRS"
+    while read -r n t k; do
+      [ -n "$n" ] || continue; echo "######## $n" >> "$RUN/db.txt"
+      c0="$(grep -c '^CHECK ' "$RUN/db.txt")"; ./check.sh "$N" "$n" "$t" $k >> "$RUN/db.txt" 2>&1; rc=$?; c1="$(grep -c '^CHECK ' "$RUN/db.txt")"
+      # 판정 줄이 안 나왔으면(psql 오류·report.py checks 예외·컨테이너 이름) 조용한 통과가 아니라 fail 한 줄입니다.
+      [ "$rc" = 0 ] && [ "$c1" -gt "$c0" ] || echo "CHECK check-sh:$t fail check.sh exit $rc · CHECK 줄 $((c1 - c0))" >> "$RUN/db.txt"
+    done <<< "$PAIRS"
     # DB 판정(CHECK) 이 하나라도 fail 이면 실행 실패입니다.
     grep -q '^CHECK [^ ]* fail' "$RUN/db.txt" && [ "$CODE" = 0 ] && CODE=1
     # 실시간 전사를 원고와 대조합니다. 대표 동선 노트가 있을 때만 돌고, 기준을 못 넘으면 이 실행을 실패로 올립니다.
