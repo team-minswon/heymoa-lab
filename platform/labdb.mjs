@@ -771,7 +771,7 @@ export async function preflight(db, slot, { dir = null, seedExit = null, env = p
 //   작은 것(report·result·transcript·checks·events·logs·stdout·steps 캡처·db.txt·deploy.json) — 늘 남깁니다(S3·로컬)
 //   큰 것 셋(영상 *.webm · trace.zip · html/) — **실패·끊김에만.** 통과는 올리지 않고 로컬에서도 지웁니다.
 //     예외: 조합마다 가장 최근 통과 1건의 영상은 비교 기준으로 남깁니다.
-//   로컬 — 최근 KEEP 건만. 나머지는 파일마다 S3 head-object 로 크기까지 맞춰 본 뒤 폴더째 지웁니다(DB 행은 남습니다).
+//   로컬 — 최근 KEEP 건만. 나머지는 폴더마다 S3 목록 한 번으로 크기까지 맞춰 본 뒤 폴더째 지웁니다(DB 행은 남습니다).
 export const QA_RUNS = join(ROOT, "qa", "runs");
 export const QA_S3 = process.env.LAB_QA_S3 ?? "s3://heymoa-lab/qa/runs";
 export const KEEP = Number(process.env.LAB_QA_KEEP ?? 20);
@@ -833,17 +833,18 @@ function sh(cmd, args) {
     c.on("error", () => res(null));
   });
 }
-/** S3 에 같은 크기로 있나 — 파일마다 head-object(여덟 개씩 나란히). */
+/** S3 에 같은 크기로 있나 — 실행 폴더마다 목록 한 번(`aws s3 ls --recursive`). 파일마다 head-object 를 부르던 때는
+ *  trace 조각이 많은 실행 하나에 수 분이 걸렸습니다(2026-09-25). 목록이 실패하면 아무것도 확인되지 않아 지우지 않습니다. */
 async function inS3(id, files) {
-  const [, bucket, base] = /^s3:\/\/([^/]+)\/(.+)$/.exec(QA_S3);
-  const ok = new Set();
-  for (let i = 0; i < files.length; i += 8)
-    await Promise.all(files.slice(i, i + 8).map(async (f) => {
-      const size = await sh("aws", ["s3api", "head-object", "--region", "ap-northeast-2", "--bucket", bucket,
-        "--key", `${base}/${id}/${f.path}`, "--query", "ContentLength", "--output", "text"]);
-      if (size !== null && Number(size) === f.size) ok.add(f.path);
-    }));
-  return ok;
+  const out = await sh("aws", ["s3", "ls", "--recursive", "--region", "ap-northeast-2", `${QA_S3}/${id}/`]);
+  const [, , base] = /^s3:\/\/([^/]+)\/(.+)$/.exec(QA_S3);
+  const size = new Map();
+  // `2026-09-25 09:22:33       1019 qa/runs/<ID>/checks.json` — 이름에 공백이 있어도 넷째 칸부터가 키입니다.
+  for (const l of (out ?? "").split("\n")) {
+    const m = /^\S+\s+\S+\s+(\d+)\s(.+)$/.exec(l);
+    if (m) size.set(m[2], Number(m[1]));
+  }
+  return new Set(files.filter((f) => size.get(`${base}/${id}/${f.path}`) === f.size).map((f) => f.path));
 }
 export async function prune(db, plan, { dryRun = false, log = console.log } = {}) {
   let freed = 0, kept = 0;
@@ -897,7 +898,7 @@ const HELP = `labdb — 관제 DB (${DB_PATH})
   qa-enqueue <slot> <조합> [spec…]   대기열에 넣습니다(q_ID). 관제가 앞 실행이 끝나면 띄웁니다
   qa-dequeue <q_ID>                 대기 중인 것을 취소
   qa-prune [--dry-run] [--keep N]  보관 규칙: 통과 실행의 영상·trace·html 을 버리고(조합마다 최신 통과 영상 1건은 남김),
-                                    최근 N건(기본 ${KEEP}) 밖은 파일마다 S3 head-object 로 맞춰 본 뒤 폴더째 지웁니다
+                                    최근 N건(기본 ${KEEP}) 밖은 폴더마다 S3 목록 한 번으로 크기를 맞춰 본 뒤 폴더째 지웁니다
 
 읽기
   deploys [slot] [n]                배포 이력 (최신순)
