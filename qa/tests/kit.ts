@@ -111,6 +111,8 @@ const member = (who: "A" | "B", state?: string) =>
       recordVideo: { dir: `${info.outputDir}/video-${who}`, size: { width: 1440, height: 900 } },
     });
     const page = await ctx.newPage(); watch(page, who);
+    // 영상은 페이지를 만들 때 시작합니다. 관제의 「동시 보기」가 A·B 영상을 이 벽시계로 맞춥니다.
+    note("video-start", { who });
     await use(page);
     if (info.status !== info.expectedStatus) await snap(page, `실패-${who}`, ID_RE.exec(info.title)?.[1] ?? "X");
     await ctx.close();
