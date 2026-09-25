@@ -9,6 +9,7 @@ const OUT = (process.env.OUT ?? "/tmp/ui-check") + "/";
 const TOKEN = "20260925T025221Z", STALE = "20260924T043522Z";
 const SHOTS = process.env.SHOTS_RUN ?? "20260925T114718Z";    // 캡처 셋 이상
 const SYNC = process.env.SYNC_RUN ?? "20260925T112102Z";      // two-accounts, S1 영상 A·B
+const SOUND = process.env.SOUND_RUN ?? "20260925T130321Z";    // smoke, F1 녹음 두 세션·video-start 있음
 fs.mkdirSync(OUT, { recursive: true });
 
 let fail = 0;
@@ -142,6 +143,8 @@ const tryit = async (name, fn) => { try { await fn(); } catch (e) { ok(name, fal
     await dlg.waitFor({ timeout: 5000 });
     const vids = dlg.locator("video");
     ok("동시 보기 영상 둘", await vids.count() === 2);
+    // 영상 길이를 받고(webm 은 끝까지 한 번 보냄) t 로 옮긴 뒤에 잽니다 — 뼈대가 뜬 직후엔 둘 다 0 입니다.
+    await page.waitForFunction(() => { const v = [...document.querySelectorAll("[role=dialog] video")]; return v.length === 2 && v.some((x) => x.currentTime > 0); }, null, { timeout: 15000 }).catch(() => {});
     const st = await page.evaluate(() => {
       const v = [...document.querySelectorAll("[role=dialog] video")];
       return { t: v.map((x) => x.currentTime), off: v.map((x) => Number(x.dataset.offset)) };
@@ -155,6 +158,61 @@ const tryit = async (name, fn) => { try { await fn(); } catch (e) { ok(name, fal
     await tick.click(); await page.waitForTimeout(600);
     const st2 = await page.evaluate(() => [...document.querySelectorAll("[role=dialog] video")].map((x) => x.currentTime + Number(x.dataset.offset)));
     ok("눈금 누르면 두 영상이 같이 이동", st2.every((t) => Math.abs(t - to) <= 0.5), `${to} ${JSON.stringify(st2)}`);
+    await ctx.close();
+  });
+
+  // ── 목록 판정 딱지: 통과·건너뜀은 없음, 가짜 실행의 실패는 「가짜-제외」 흐리게 ──
+  await tryit("목록 딱지", async () => {
+    const ctx = await ctxOf(1440); const page = await ctx.newPage();
+    await page.goto(`${BASE}/qa`); await settle(page);
+    const row = (id) => page.locator(`[role=link][aria-label^="${id}"]`).first();
+    for (const id of ["20260925T114718Z", "20260925T111617Z"]) {
+      const t = await row(id).innerText({ timeout: 3000 });
+      ok(`${id} 채팅·전사 딱지 없음`, !/채팅|전사/.test(t), t.replace(/\s+/g, " ").slice(0, 120));
+    }
+    const r = row("20260925T092015Z");
+    const t = await r.innerText({ timeout: 3000 });
+    const red = await r.locator(".text-bad").count();
+    ok("092015Z 가짜 실행: 「채팅 가짜-제외」, 빨강 없음", /채팅 가짜-제외/.test(t) && red === 0, `${t.replace(/\s+/g, " ").slice(0, 120)} red=${red}`);
+    await r.screenshot({ path: `${OUT}list-badge.png` });
+    await ctx.close();
+  });
+
+  // ── 소리·전사·화자 줄 (F1 영상 라이트박스) ──
+  await tryit("소리 줄", async () => {
+    const ctx = await ctxOf(1440); const page = await ctx.newPage();
+    const run = await (await ctx.request.get(`${BASE}/api/qa/run/${SOUND}`)).json();
+    const snd = await (await ctx.request.get(`${BASE}/api/qa/run/${SOUND}/sound`)).json();
+    const vid = run.files.filter((f) => /^pw\/[^/]*-F1-.*\.webm$/.test(f.path)).sort((x, y) => y.size - x.size)[0];
+    await page.goto(`${BASE}/qa/run/${SOUND}?shot=${encodeURIComponent(vid.path)}`); await settle(page);
+    const lane = page.locator("[data-sound]");
+    await lane.waitFor({ timeout: 15000 });
+    const aud = page.locator("[data-sound] audio");
+    ok("F1 소리 줄과 세션 audio", await aud.count() === snd.notes.find((n) => n.test === "F1").sessions.length, `${await aud.count()}`);
+    const at = await aud.evaluateAll((els) => els.map((e) => Number(e.dataset.at)));
+    const dur = snd.notes.find((n) => n.test === "F1").sessions.map((x) => x.samples / x.rate);
+    ok("세션 사이 무음 구간(둘째 시작 > 첫째 끝)", at.length < 2 || at[1] > at[0] + dur[0] + 0.5, `${at} ${dur}`);
+    // 「녹음 시작」 누른 단계의 시각과 소리 시작(세션 started_at)
+    const rec = run.steps.filter((x) => x.step_id?.startsWith("F1.") && /녹음/.test(x.title) && x.t0)[0];
+    const s0 = Date.parse(snd.notes.find((n) => n.test === "F1").sessions[0].startedAt);
+    const gap = rec ? Math.min(...[rec.t0, rec.t1].filter(Boolean).map((t) => Math.abs(Date.parse(t) - s0))) / 1000 : NaN;
+    ok("녹음 단계 시각 − 소리 시작 ≤ 1초", gap <= 1, `${rec?.step_id} ${gap}s`);
+    const want = at[0] + 10;
+    await page.evaluate((x) => { const v = document.querySelector("[role=dialog] video"); v.pause(); v.currentTime = x; }, want);
+    await page.waitForTimeout(800);
+    const a0 = await aud.first().evaluate((e) => e.currentTime);
+    ok("영상 t 이동 → audio.currentTime 같이(±0.3초)", Math.abs(a0 - 10) <= 0.3, `audio=${a0.toFixed(2)} want=10`);
+    const seg = page.locator("[data-seg]").nth(5);
+    const to = Number(await seg.getAttribute("data-seg"));
+    await seg.click(); await page.waitForTimeout(800);
+    const st = await page.evaluate(() => ({ v: document.querySelector("[role=dialog] video").currentTime, a: [...document.querySelectorAll("[data-sound] audio")].map((e) => [Number(e.dataset.at), e.currentTime]) }));
+    const own = st.a.filter(([x]) => x <= to).pop();
+    ok("전사 조각 클릭 → 영상·소리가 그 시작으로", Math.abs(st.v - to) <= 0.5 && own && Math.abs(own[0] + own[1] - to) <= 0.5, `${to} ${JSON.stringify(st)}`);
+    ok("가짜 soniox 면 「가짜 전사」", !run.fakes.includes("soniox") || await lane.getByText("가짜 전사").count() === 1);
+    await page.screenshot({ path: `${OUT}sound.png` });
+    const w = await ctx.request.get(`${BASE}/api/qa/run/${SOUND}/audio/${snd.notes[0].sessions[0].id}.wav`);
+    const head = (await w.body()).subarray(0, 4).toString();
+    ok("wav 라우트 RIFF", w.status() === 200 && head === "RIFF" && w.headers()["content-type"] === "audio/wav", `${w.status()} ${head}`);
     await ctx.close();
   });
 

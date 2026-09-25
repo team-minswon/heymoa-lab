@@ -9,7 +9,7 @@ import { CopyButton, Id, When } from "@/components/Id";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   getGetQaCatalogQueryKey, useGetIdentSuspense, useGetQaCatalog, useGetQaCatalogSuspense, useGetQaFile,
-  useGetQaRunSuspense, useGetQaSuspense,
+  useGetQaRunSound, useGetQaRunSuspense, useGetQaSuspense,
 } from "@/api/gen";
 import {
   encPath, qaFile, type ComboEntry, type Deployment, type Qa, type QaFile, type QaHistory, type QaQuery, type QaRun, type QaRunDetail, type QaStep,
@@ -34,11 +34,15 @@ const ruleTone = (rule?: string | null) => notProduct(rule) ? "text-dim" : "text
 /** 확정 인프라로 실패한 실행은 「인프라」. 추정 인프라·테스트·업체 실패는 「실패」로 세되 강조색을 쓰지 않습니다. */
 const stateOf = (r: QaRun) => r.infra && r.state === "fail" ? { t: "인프라", c: "text-dim" }
   : r.state === "fail" && notProduct(r.cause) ? { t: "실패", c: "text-body" } : STATE[r.state];
-const verdict = (v: string | null) => v === "pass" ? "✓" : v === "fail" ? "✗" : null;
+
+function CheckFail({ r, name, v }: { r: QaRun; name: string; v: string | null }) {
+  if (v !== "fail") return null;
+  if (r.fakes.length) return <span className="text-dim">{name} 가짜-제외</span>;
+  return <span className={r.state === "pass" ? "text-warn" : "text-bad"}>{name} 판정 ✗</span>;
+}
 
 export function Result({ r }: { r: QaRun }) {
   const s = stateOf(r);
-  const tr = r.transcript && r.transcript !== "skip" ? r.transcript : null;
   return (
     <span className="num flex min-w-0 flex-wrap items-baseline gap-x-2.5 text-[12px]">
       <span className={cn("font-sans text-[12.5px] font-medium", s.c)}>{s.t}</span>
@@ -46,8 +50,8 @@ export function Result({ r }: { r: QaRun }) {
         <span className="text-dim">동선 {r.passed + (r.failed ?? 0) + (r.flaky ?? 0)}
           {!!r.failed && <span className={r.infra || notProduct(r.cause) ? undefined : "text-bad"}> · {r.failed}개 깨짐</span>}</span>
       )}
-      {tr && <span className={tr === "pass" ? "text-dim" : "text-bad"}>전사{verdict(tr)}</span>}
-      {r.chat && r.chat !== "skip" && <span className={r.chat === "pass" ? "text-dim" : "text-bad"}>채팅{verdict(r.chat)}</span>}
+      <CheckFail r={r} name="전사" v={r.transcript} />
+      <CheckFail r={r} name="채팅" v={r.chat} />
       {r.observations && <span className="text-warn">관찰 {r.observations}</span>}
     </span>
   );
@@ -629,9 +633,115 @@ function StepRow({ runId, s, title, head, at, onAt, d, slow, fresh, err, files, 
   );
 }
 
+/** 영상 아래 소리·전사·화자 줄. `start` 는 영상 0초의 벽시계(ms), `T` 는 지금 영상 초.
+ *  소리는 녹음 세션 구간에만 — 세션 started_at 을 벽시계로 놓고, 안은 서버가 capture 자리에 이어 붙인 wav 입니다. */
+function SoundLanes({ run, test, start, T, total, playing, onSeek }: {
+  run: QaRunDetail; test: string; start: number; T: number; total: number; playing: boolean; onSeek: (x: number) => void;
+}) {
+  const { data } = useGetQaRunSound(run.id, { query: { retry: false, staleTime: 60_000 } });
+  const notes = (data?.notes ?? []).filter((n) => n.test === test && n.sessions.length);
+  const [muted, setMuted] = React.useState(false);
+  const refs = React.useRef(new Map<string, HTMLAudioElement>());
+  const sess = notes.flatMap((n) => n.sessions.map((x) => ({ ...x, at: (Date.parse(x.startedAt) - start) / 1000, dur: x.samples / x.rate })));
+  /** 회의 축 ms → 영상 초. 그 ms 가 든 세션의 벽시계 시작 + 세션 안 거리. */
+  const place = (n: (typeof notes)[number], ms: number) => {
+    const x = [...n.sessions].reverse().find((y) => y.offsetMs <= ms) ?? n.sessions[0];
+    return (Date.parse(x.startedAt) - start) / 1000 + (ms - x.offsetMs) / 1000;
+  };
+  React.useEffect(() => {
+    for (const x of sess) {
+      const el = refs.current.get(x.id);
+      if (!el) continue;
+      const want = T - x.at, inside = want >= 0 && want < x.dur;
+      if (Math.abs(el.currentTime - Math.max(0, Math.min(want, x.dur))) > 0.3) el.currentTime = Math.max(0, Math.min(want, x.dur));
+      if (playing && inside) { if (el.paused) el.play().catch(() => {}); } else if (!el.paused) el.pause();
+    }
+  });
+  if (!notes.length) return null;
+  const pct = (x: number) => `${Math.max(0, Math.min(100, (x / (total || 1)) * 100))}%`;
+  const w = (a: number, b: number) => `${Math.max(0.2, ((b - a) / (total || 1)) * 100)}%`;
+  const fake = run.fakes.includes("soniox");
+  const row = (label: React.ReactNode, children: React.ReactNode) => (
+    <div className="grid grid-cols-[52px_minmax(0,1fr)] items-center gap-2">
+      <span className="text-[11px] text-white/60">{label}</span>
+      <div className="relative h-3.5 rounded-[2px] bg-white/5">{children}
+        <span className="pointer-events-none absolute top-0 h-full w-px bg-white" style={{ left: pct(T) }} /></div>
+    </div>
+  );
+  return (
+    <div data-sound className="flex flex-col gap-1 text-white/85">
+      {sess.map((x) => <audio key={x.id} ref={(el) => { if (el) refs.current.set(x.id, el); else refs.current.delete(x.id); }} data-session={x.id} data-at={x.at}
+        src={`/api/qa/run/${run.id}/audio/${x.id}.wav`} preload="auto" muted={muted} />)}
+      {row(<button type="button" onClick={() => setMuted((m) => !m)} aria-pressed={muted} className="cursor-pointer underline-offset-2 hover:underline">{muted ? "소리 끔" : "소리"}</button>, <>
+        {sess.map((x) => <button key={x.id} type="button" title={`세션 ${x.id} · ${x.dur.toFixed(1)}초`} onClick={() => onSeek(x.at)}
+          className="absolute top-0 h-full cursor-pointer rounded-[2px] bg-white/35" style={{ left: pct(x.at), width: w(x.at, x.at + x.dur) }} />)}
+      </>)}
+      {row(fake ? "가짜 전사" : "전사", <>
+        {notes.flatMap((n) => n.segments.map(([a, b, spk, text], i) => {
+          const x = place(n, a), y = place(n, b);
+          return <button key={`${n.id}${i}`} type="button" data-seg={x.toFixed(2)} onClick={() => onSeek(x)}
+            title={`${spk ?? "?"} · ${((b - a) / 1000).toFixed(1)}초 · ${text}`}
+            className={cn("absolute top-0 h-full cursor-pointer rounded-[2px] border-white", b - a > 60000 ? "border-2" : "border-r")}
+            style={{ left: pct(x), width: w(x, y), background: spk ? identColor(spk) : "rgba(255,255,255,.3)" }} />;
+        }))}
+      </>)}
+      {row("화자", <>
+        {notes.flatMap((n) => n.turns.map(([a, b, spk], i) => {
+          const x = place(n, a), y = place(n, b);
+          return <button key={`${n.id}${i}`} type="button" onClick={() => onSeek(x)} title={`${spk} · ${((b - a) / 1000).toFixed(1)}초`}
+            className="absolute top-0 h-full cursor-pointer rounded-[2px]" style={{ left: pct(x), width: w(x, y), background: identColor(spk) }} />;
+        }))}
+        {notes.every((n) => !n.turns.length) && <span className="absolute inset-0 pl-1 text-[11px] leading-[14px] text-white/40">결과 없음</span>}
+      </>)}
+    </div>
+  );
+}
+
+/** 영상 시작 벽시계: events.jsonl 의 `video-start`, 없으면(옛 실행) 파일 mtime − 길이. */
+function videoStarts(events: string, test: string) {
+  const m = new Map<string, number>();
+  for (const l of events.split("\n")) {
+    if (!l.includes('"video-start"')) continue;
+    try { const e = JSON.parse(l); if (e.kind === "video-start" && e.test === test && !m.has(e.who)) m.set(e.who, Date.parse(e.at)); } catch { /* 줄 하나 */ }
+  }
+  return m;
+}
+const VIDEO_RE = /^pw\/[^/]*-([A-Z]\d+)-[^/]*\/video-([A-Z])\/[^/]+\.webm$/;
+
+/** 한 영상 + 소리 줄. 영상의 자체 막대가 시각의 주인이고 소리 줄은 따라갑니다. */
+function VideoWithSound({ run, f, events }: { run: QaRunDetail; f: QaFile; events: string }) {
+  const [, test, who] = VIDEO_RE.exec(f.path) ?? [];
+  const ref = React.useRef<HTMLVideoElement>(null);
+  const [st, setSt] = React.useState({ T: 0, dur: 0, playing: false });
+  const up = () => { const v = ref.current; if (v) setSt({ T: v.currentTime, dur: Number.isFinite(v.duration) ? v.duration : 0, playing: !v.paused }); };
+  // 한 테스트·계정에 영상이 여럿이면(늦게 연 둘째 탭) video-start 는 가장 긴 첫 페이지 것입니다 — 나머지는 어림.
+  const main = run.files.filter((x) => { const m = VIDEO_RE.exec(x.path); return m?.[1] === test && m[2] === who; }).sort((x, y) => y.size - x.size)[0]?.path === f.path;
+  const mark = test && main ? videoStarts(events, test).get(who) : undefined;
+  const start = mark ?? (f.mtime && st.dur ? Date.parse(f.mtime) - st.dur * 1000 : null);
+  return (
+    <div className="flex max-h-full w-full max-w-full flex-col items-center gap-2">
+      <video ref={ref} key={f.path} src={qaFile(run.id, f.path)} controls autoPlay className="min-h-0 max-w-full flex-1"
+        onTimeUpdate={up} onSeeked={up} onPlay={up} onPause={up}
+        onLoadedMetadata={(e) => {
+          const el = e.currentTarget;
+          // Playwright webm 은 길이가 비어(Infinity) 있습니다 — 끝으로 한 번 보내 길이를 받고 되돌립니다.
+          if (!Number.isFinite(el.duration)) { el.ondurationchange = () => { if (Number.isFinite(el.duration)) { el.ondurationchange = null; el.currentTime = 0; up(); } }; el.currentTime = 1e7; }
+          else up();
+        }} />
+      {test && start != null && st.dur > 0 && (
+        <div className="w-full max-w-[1100px] px-1">
+          <SoundLanes run={run} test={test} start={start} T={st.T} total={st.dur} playing={st.playing}
+            onSeek={(x) => { if (ref.current) ref.current.currentTime = x; }} />
+          {mark == null && <span className="text-[11px] text-white/50">시작 추정</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** 캡처·영상 크게 보기. ←/→·스와이프로 넘기고 Esc·바깥으로 닫습니다. 주소 `?shot=<파일>` 이라 새로고침·공유해도 같은 장입니다. */
-function Viewer({ run, items, shot, onShot, onClose }: {
-  run: QaRunDetail; items: QaFile[]; shot: string; onShot: (path: string) => void; onClose: () => void;
+function Viewer({ run, items, shot, events, onShot, onClose }: {
+  run: QaRunDetail; items: QaFile[]; shot: string; events: string; onShot: (path: string) => void; onClose: () => void;
 }) {
   const i = Math.max(0, items.findIndex((f) => f.path === shot));
   const f = items[i];
@@ -666,7 +776,7 @@ function Viewer({ run, items, shot, onShot, onClose }: {
       </div>
       <div className="relative flex min-h-0 flex-1 items-center justify-center px-2 pb-3" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
         {f.path.endsWith(".webm")
-          ? <video key={f.path} src={qaFile(run.id, f.path)} controls autoPlay className="max-h-full max-w-full" />
+          ? <VideoWithSound key={f.path} run={run} f={f} events={events} />
           : <img key={f.path} src={qaFile(run.id, f.path)} alt={f.path} className="max-h-full max-w-full object-contain" draggable={false} />}
         {items.length > 1 && <>
           <button type="button" aria-label="이전" onClick={() => go(-1)} className="absolute top-1/2 left-2 -translate-y-1/2 cursor-pointer rounded-full bg-black/50 p-2 text-white"><ChevronLeft className="size-5" /></button>
@@ -689,14 +799,7 @@ function SyncView({ run, test, t, events, onClose, onT }: {
     }
     return [...by.entries()].sort(([a], [b]) => a.localeCompare(b));
   }, [run.files, test]);
-  const marks = React.useMemo(() => {
-    const m = new Map<string, number>();
-    for (const l of events.split("\n")) {
-      if (!l.includes('"video-start"')) continue;
-      try { const e = JSON.parse(l); if (e.kind === "video-start" && e.test === test && !m.has(e.who)) m.set(e.who, Date.parse(e.at)); } catch { /* 줄 하나 */ }
-    }
-    return m;
-  }, [events, test]);
+  const marks = React.useMemo(() => videoStarts(events, test), [events, test]);
   const refs = React.useRef<(HTMLVideoElement | null)[]>([]);
   const [lens, setLens] = React.useState<(number | null)[]>(() => vids.map(() => null));
   const starts = vids.map(([who, f], i) => marks.get(who) ?? (f.mtime && lens[i] != null ? Date.parse(f.mtime) - lens[i]! * 1000 : null));
@@ -775,6 +878,7 @@ function SyncView({ run, test, t, events, onClose, onT }: {
         ))}
       </div>
       <div className="flex flex-col gap-1 px-3 py-3">
+        {ready && <SoundLanes run={run} test={test} start={t0} T={T} total={total} playing={playing} onSeek={commit} />}
         <div className="relative h-4">
           {ticks.map(({ s, at: x }) => (
             <button key={s.step_id} type="button" data-tick={x.toFixed(2)} title={`${s.step_id} ${STEP[s.status] ?? s.status}`} onClick={() => commit(x)}
@@ -868,7 +972,7 @@ export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, 
       text, kind: /ERROR|Exception|✗|❌/.test(text) ? "err" : /WARN|⚠/.test(text) ? "warn" : undefined,
     })) } });
   const log = logPath && logPath !== WIN ? { path: logPath, lines: logQ.isError ? [{ text: "없음", kind: "meta" as const }] : logQ.data ?? [] } : null;
-  const events = useGetQaFile(id, encPath("events.jsonl"), { query: { enabled: !!sync && run.files.some((f) => f.path === "events.jsonl"), retry: false } }).data as string | undefined;
+  const events = useGetQaFile(id, encPath("events.jsonl"), { query: { enabled: !!(sync || shot) && run.files.some((f) => f.path === "events.jsonl"), retry: false } }).data as string | undefined;
   // `pw/<테스트 폴더>/video-A/page@….webm` → 테스트 id(폴더 이름의 `-F1-`)와 계정
   const vidOf = (path: string) => {
     const [, dir = path, who] = /^pw\/([^/]+)\/(?:video-([^/]+)\/)?/.exec(path) ?? [];
@@ -989,7 +1093,7 @@ export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, 
         </div>
       )}
 
-      {shot && <Viewer run={run} items={viewerItems} shot={shot} onShot={(p) => onQuery({ shot: p }, false)} onClose={() => closeLayer({ shot: undefined })} />}
+      {shot && <Viewer run={run} items={viewerItems} shot={shot} events={events ?? ""} onShot={(p) => onQuery({ shot: p }, false)} onClose={() => closeLayer({ shot: undefined })} />}
       {sync && <SyncView run={run} test={sync} t={t} events={events ?? ""} onClose={() => closeLayer({ sync: undefined, t: undefined })} onT={(x) => onQuery({ t: String(x) }, false)} />}
     </div>
   );

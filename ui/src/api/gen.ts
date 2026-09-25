@@ -641,6 +641,29 @@ export interface QaStep {
   key?: string;
 }
 
+export type QaSoundNotesItemSessionsItem = {
+  id: string;
+  startedAt: string;
+  offsetMs: number;
+  samples: number;
+  rate: number;
+};
+
+export type QaSoundNotesItem = {
+  id: string;
+  /** @nullable */
+  test: string | null;
+  sessions: QaSoundNotesItemSessionsItem[];
+  /** [시작ms, 끝ms, 화자|null, 본문] */
+  segments: ([number, number, string | null, string])[];
+  /** [시작ms, 끝ms, 화자] */
+  turns: [number, number, string][];
+};
+
+export interface QaSound {
+  notes: QaSoundNotesItem[];
+}
+
 export type QaFileWhere = typeof QaFileWhere[keyof typeof QaFileWhere];
 
 
@@ -3122,6 +3145,331 @@ export function useGetQaRunSuspense<TData = Awaited<ReturnType<typeof getQaRun>>
  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetQaRunSuspenseQueryOptions(id,params,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetQaRunSoundUrl = (id: RunId,) => {
+
+
+
+
+  return `/api/qa/run/${id}/sound`
+}
+
+/**
+ * @summary 실행이 만든 노트마다 녹음 세션·전사 조각·화자 분리 구간(회의 축 ms). 그 환경 DB 에서 읽고, 환경이 새로 떴으면 빈 목록
+ */
+export const getQaRunSound = async (id: RunId, options?: Parameters<typeof fetcher>[1]): Promise<QaSound> => {
+
+  return fetcher<QaSound>(getGetQaRunSoundUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetQaRunSoundQueryKey = (id: RunId,) => {
+    return [
+    `/api/qa/run/${id}/sound`
+    ] as const;
+    }
+
+
+export const getGetQaRunSoundQueryOptions = <TData = Awaited<ReturnType<typeof getQaRunSound>>, TError = ErrorType<ErrorResponse>>(id: RunId, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaRunSound>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetQaRunSoundQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getQaRunSound>>> = ({ signal }) => getQaRunSound(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getQaRunSound>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetQaRunSoundQueryResult = NonNullable<Awaited<ReturnType<typeof getQaRunSound>>>
+export type GetQaRunSoundQueryError = ErrorType<ErrorResponse>
+
+
+export function useGetQaRunSound<TData = Awaited<ReturnType<typeof getQaRunSound>>, TError = ErrorType<ErrorResponse>>(
+ id: RunId, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaRunSound>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getQaRunSound>>,
+          TError,
+          Awaited<ReturnType<typeof getQaRunSound>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof fetcher>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetQaRunSound<TData = Awaited<ReturnType<typeof getQaRunSound>>, TError = ErrorType<ErrorResponse>>(
+ id: RunId, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaRunSound>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getQaRunSound>>,
+          TError,
+          Awaited<ReturnType<typeof getQaRunSound>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof fetcher>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetQaRunSound<TData = Awaited<ReturnType<typeof getQaRunSound>>, TError = ErrorType<ErrorResponse>>(
+ id: RunId, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaRunSound>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary 실행이 만든 노트마다 녹음 세션·전사 조각·화자 분리 구간(회의 축 ms). 그 환경 DB 에서 읽고, 환경이 새로 떴으면 빈 목록
+ */
+
+export function useGetQaRunSound<TData = Awaited<ReturnType<typeof getQaRunSound>>, TError = ErrorType<ErrorResponse>>(
+ id: RunId, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaRunSound>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetQaRunSoundQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetQaRunSoundSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getQaRunSound>>, TError = ErrorType<ErrorResponse>>(id: RunId, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaRunSound>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetQaRunSoundQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getQaRunSound>>> = ({ signal }) => getQaRunSound(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaRunSound>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type GetQaRunSoundSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getQaRunSound>>>
+export type GetQaRunSoundSuspenseQueryError = ErrorType<ErrorResponse>
+
+
+export function useGetQaRunSoundSuspense<TData = Awaited<ReturnType<typeof getQaRunSound>>, TError = ErrorType<ErrorResponse>>(
+ id: RunId, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaRunSound>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetQaRunSoundSuspense<TData = Awaited<ReturnType<typeof getQaRunSound>>, TError = ErrorType<ErrorResponse>>(
+ id: RunId, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaRunSound>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetQaRunSoundSuspense<TData = Awaited<ReturnType<typeof getQaRunSound>>, TError = ErrorType<ErrorResponse>>(
+ id: RunId, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaRunSound>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary 실행이 만든 노트마다 녹음 세션·전사 조각·화자 분리 구간(회의 축 ms). 그 환경 DB 에서 읽고, 환경이 새로 떴으면 빈 목록
+ */
+
+export function useGetQaRunSoundSuspense<TData = Awaited<ReturnType<typeof getQaRunSound>>, TError = ErrorType<ErrorResponse>>(
+ id: RunId, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaRunSound>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetQaRunSoundSuspenseQueryOptions(id,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetQaRunAudioUrl = (id: RunId,
+    file: string,) => {
+
+
+
+
+  return `/api/qa/run/${id}/audio/${file}`
+}
+
+/**
+ * @summary 세션 하나의 서버 PCM 을 capture 자리에 놓은 wav(재인코딩 없음). S3 에 없으면 404 「소리 만료(S3 7일)」
+ */
+export const getQaRunAudio = async (id: RunId,
+    file: string, options?: Parameters<typeof fetcher>[1]): Promise<Blob | void> => {
+
+  return fetcher<Blob | void>(getGetQaRunAudioUrl(id,file),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetQaRunAudioQueryKey = (id: RunId,
+    file: string,) => {
+    return [
+    `/api/qa/run/${id}/audio/${file}`
+    ] as const;
+    }
+
+
+export const getGetQaRunAudioQueryOptions = <TData = Awaited<ReturnType<typeof getQaRunAudio>>, TError = ErrorType<ErrorResponse>>(id: RunId,
+    file: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaRunAudio>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetQaRunAudioQueryKey(id,file);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getQaRunAudio>>> = ({ signal }) => getQaRunAudio(id,file, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined && file !== null && file !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getQaRunAudio>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetQaRunAudioQueryResult = NonNullable<Awaited<ReturnType<typeof getQaRunAudio>>>
+export type GetQaRunAudioQueryError = ErrorType<ErrorResponse>
+
+
+export function useGetQaRunAudio<TData = Awaited<ReturnType<typeof getQaRunAudio>>, TError = ErrorType<ErrorResponse>>(
+ id: RunId,
+    file: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaRunAudio>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getQaRunAudio>>,
+          TError,
+          Awaited<ReturnType<typeof getQaRunAudio>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof fetcher>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetQaRunAudio<TData = Awaited<ReturnType<typeof getQaRunAudio>>, TError = ErrorType<ErrorResponse>>(
+ id: RunId,
+    file: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaRunAudio>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getQaRunAudio>>,
+          TError,
+          Awaited<ReturnType<typeof getQaRunAudio>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof fetcher>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetQaRunAudio<TData = Awaited<ReturnType<typeof getQaRunAudio>>, TError = ErrorType<ErrorResponse>>(
+ id: RunId,
+    file: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaRunAudio>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary 세션 하나의 서버 PCM 을 capture 자리에 놓은 wav(재인코딩 없음). S3 에 없으면 404 「소리 만료(S3 7일)」
+ */
+
+export function useGetQaRunAudio<TData = Awaited<ReturnType<typeof getQaRunAudio>>, TError = ErrorType<ErrorResponse>>(
+ id: RunId,
+    file: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQaRunAudio>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetQaRunAudioQueryOptions(id,file,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetQaRunAudioSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getQaRunAudio>>, TError = ErrorType<ErrorResponse>>(id: RunId,
+    file: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaRunAudio>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetQaRunAudioQueryKey(id,file);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getQaRunAudio>>> = ({ signal }) => getQaRunAudio(id,file, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaRunAudio>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type GetQaRunAudioSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getQaRunAudio>>>
+export type GetQaRunAudioSuspenseQueryError = ErrorType<ErrorResponse>
+
+
+export function useGetQaRunAudioSuspense<TData = Awaited<ReturnType<typeof getQaRunAudio>>, TError = ErrorType<ErrorResponse>>(
+ id: RunId,
+    file: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaRunAudio>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetQaRunAudioSuspense<TData = Awaited<ReturnType<typeof getQaRunAudio>>, TError = ErrorType<ErrorResponse>>(
+ id: RunId,
+    file: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaRunAudio>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetQaRunAudioSuspense<TData = Awaited<ReturnType<typeof getQaRunAudio>>, TError = ErrorType<ErrorResponse>>(
+ id: RunId,
+    file: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaRunAudio>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary 세션 하나의 서버 PCM 을 capture 자리에 놓은 wav(재인코딩 없음). S3 에 없으면 404 「소리 만료(S3 7일)」
+ */
+
+export function useGetQaRunAudioSuspense<TData = Awaited<ReturnType<typeof getQaRunAudio>>, TError = ErrorType<ErrorResponse>>(
+ id: RunId,
+    file: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getQaRunAudio>>, TError, TData>>, request?: SecondParameter<typeof fetcher>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetQaRunAudioSuspenseQueryOptions(id,file,options)
 
   const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

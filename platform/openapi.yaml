@@ -217,6 +217,26 @@ paths:
       responses:
         "200": { description: 실행, content: { application/json: { schema: { $ref: "#/components/schemas/QaRunDetail" } } } }
         "404": { $ref: "#/components/responses/Error" }
+  /api/qa/run/{id}/sound:
+    get:
+      operationId: getQaRunSound
+      summary: 실행이 만든 노트마다 녹음 세션·전사 조각·화자 분리 구간(회의 축 ms). 그 환경 DB 에서 읽고, 환경이 새로 떴으면 빈 목록
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/RunId" } }
+      responses:
+        "200": { description: 소리, content: { application/json: { schema: { $ref: "#/components/schemas/QaSound" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/qa/run/{id}/audio/{file}:
+    get:
+      operationId: getQaRunAudio
+      summary: 세션 하나의 서버 PCM 을 capture 자리에 놓은 wav(재인코딩 없음). S3 에 없으면 404 「소리 만료(S3 7일)」
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/RunId" } }
+        - { name: file, in: path, required: true, description: "<세션 id>.wav", schema: { type: string, pattern: "^[0-9A-Z]{13}\\.wav$" } }
+      responses:
+        "200": { description: wav, content: { audio/wav: { schema: { type: string, format: binary } } } }
+        "206": { description: 범위 요청 }
+        "404": { $ref: "#/components/responses/Error" }
   /api/qa/file/{id}/{path}:
     get:
       operationId: getQaFile
@@ -561,6 +581,26 @@ components:
         t1: { $ref: "#/components/schemas/NullableTime" }
         rule: { type: [string, "null"], description: "실패 단계의 분류 규칙 id(qa-observe 가 digest 에서 씀)" }
         key: { type: string, description: "실행 상세·카탈로그에서만. 기준 실행과 맞추는 열쇠 — step_id, 옛 행은 같은 제목의 id(없으면 ~제목)" }
+    QaSound:
+      type: object
+      required: [notes]
+      properties:
+        notes:
+          type: array
+          items:
+            type: object
+            required: [id, test, sessions, segments, turns]
+            properties:
+              id: { type: string }
+              test: { type: [string, "null"] }
+              sessions:
+                type: array
+                items:
+                  type: object
+                  required: [id, startedAt, offsetMs, samples, rate]
+                  properties: { id: { type: string }, startedAt: { type: string }, offsetMs: { type: integer }, samples: { type: integer }, rate: { type: integer } }
+              segments: { type: array, description: "[시작ms, 끝ms, 화자|null, 본문]", items: { type: array, prefixItems: [{ type: integer }, { type: integer }, { type: [string, "null"] }, { type: string }] } }
+              turns: { type: array, description: "[시작ms, 끝ms, 화자]", items: { type: array, prefixItems: [{ type: integer }, { type: integer }, { type: string }] } }
     QaFile:
       type: object
       required: [path, size, where]

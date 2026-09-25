@@ -32,6 +32,7 @@ const fill = {
   "/api/deploys": slot && `/api/deploys?slot=${slot}&limit=5`,
   "/api/ports": slot && `/api/ports?slot=${slot}`,
   "/api/qa/run/{id}": qa.runs?.[0] && `/api/qa/run/${qa.runs[0].id}`,
+  "/api/qa/run/{id}/sound": ran[0] && `/api/qa/run/${ran[0].id}/sound`,
   "/api/ident/{id}": deps[0] && `/api/ident/${deps[0].id}`,
 };
 const extra = [
@@ -42,7 +43,7 @@ const extra = [
   ["/api/qa/catalog", slot && `/api/qa/catalog?slot=${slot}`],
 ];
 // 스트림·파일은 JSON 이 아니라 뺍니다.
-const skip = new Set(["/api/env/{slot}/logs", "/api/job/{jobId}/stream", "/api/qa/file/{id}/{path}"]);
+const skip = new Set(["/api/env/{slot}/logs", "/api/job/{jobId}/stream", "/api/qa/file/{id}/{path}", "/api/qa/run/{id}/audio/{file}"]);
 
 const cases = [];
 for (const [p, ops] of Object.entries(spec.paths)) {

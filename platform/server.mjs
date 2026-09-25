@@ -20,7 +20,7 @@ import { createServer } from "node:http";
 import { spawn, spawnSync } from "node:child_process";
 import os from "node:os";
 import { statfs } from "node:fs/promises";
-import { appendFile, readFile, stat, rename } from "node:fs/promises";
+import { appendFile, mkdir, readFile, stat, rename, writeFile } from "node:fs/promises";
 import { statSync, createReadStream } from "node:fs";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { readdir, realpath } from "node:fs/promises";
@@ -806,7 +806,7 @@ async function runFiles(id) {
 }
 
 const QA_TYPES = {
-  ".webm": "video/webm", ".png": "image/png", ".zip": "application/zip",
+  ".webm": "video/webm", ".png": "image/png", ".zip": "application/zip", ".wav": "audio/wav",
   ".json": "application/json; charset=utf-8",
   ".md": "text/plain; charset=utf-8", ".log": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8",
   ".yml": "text/plain; charset=utf-8", ".jsonl": "text/plain; charset=utf-8",
@@ -820,6 +820,10 @@ async function sendRunFile(req, res, id, rel) {
   const base = await realpath(join(RUNS, id)).catch(() => null);
   const file = base ? await realpath(resolve(base, rel)).catch(() => null) : null;
   if (!file || !file.startsWith(base + sep)) return sendS3File(res, id, rel);
+  return sendLocal(req, res, file);
+}
+
+async function sendLocal(req, res, file) {
   const st = await stat(file);
   if (!st.isFile()) return json(res, 404, { error: "파일이 아닙니다" });
   const head = {
@@ -869,6 +873,77 @@ async function sendS3File(res, id, rel) {
   if (!signed) return json(res, 502, { error: "S3 주소를 못 만들었습니다" });
   res.writeHead(302, { location: signed.trim(), "cache-control": "private, max-age=600" });
   res.end();
+}
+
+/** 실행이 만든 노트 → 테스트 id. events.jsonl 의 `note` 줄(run.sh 의 DB 판정과 같은 출처). */
+async function runNotes(id) {
+  const m = new Map();
+  for (const l of (await readFile(join(RUNS, id, "events.jsonl"), "utf8").catch(() => "")).split("\n")) {
+    if (!l.includes('"note"')) continue;
+    try { const e = JSON.parse(l); const n = /\/notes\/([0-9A-Z]{13})\b/.exec(e.url ?? "")?.[1]; if (e.kind === "note" && n && !m.has(n)) m.set(n, e.test ?? null); } catch { /* 줄 하나 */ }
+  }
+  return m;
+}
+/** 그 실행이 돈 환경의 postgres 에 SQL 하나, 결과 한 칸을 JSON 으로. 환경이 내려갔거나 새로 떴으면 null. */
+function envJson(slot, sql) {
+  return new Promise((ok) => {
+    const c = spawn("docker", ["exec", "-i", `heymoa-env-${String(slot).padStart(3, "0")}-postgres-1`, "sh", "-c", 'psql -U "$POSTGRES_USER" -d heymoa -At -v ON_ERROR_STOP=1']);
+    let out = ""; c.stdout.on("data", (d) => (out += d));
+    c.on("close", (code) => { try { ok(code === 0 ? JSON.parse(out || "null") : null); } catch { ok(null); } });
+    c.on("error", () => ok(null));
+    c.stdin.end(sql);
+  });
+}
+const sqlIn = (ids) => ids.map((n) => `'${n}'`).join(",");   // id 는 위 정규식이 [0-9A-Z]{13} 로 거른 값만
+/** 실행의 노트마다 세션(벽시계 시작·회의 축 원점)·전사 조각·화자 분리 구간. 좌표는 전부 회의 축 ms. */
+async function runSound(id, slot) {
+  const notes = await runNotes(id);
+  if (!notes.size) return { notes: [] };
+  const rows = await envJson(slot, `select coalesce(json_agg(x), '[]') from (select n.id,
+    (select coalesce(json_agg(json_build_object('id', s.id, 'startedAt', s.started_at, 'offsetMs', s.note_offset_ms,
+       'samples', coalesce(s.audio_samples, (select max(a.capture_start_samples + a.bytes / 2) from audio_objects a where a.transcription_session_id = s.id), 0),
+       'rate', coalesce(s.sample_rate, 16000)) order by s.started_at), '[]')
+     from transcription_sessions s where s.note_id = n.id and s.note_offset_ms is not null and s.started_at is not null) sessions,
+    (select coalesce(json_agg(json_build_array(t.started_at_ms, t.ended_at_ms, t.speaker_label, t.text) order by t.sequence), '[]') from transcript_segments t where t.note_id = n.id) segments,
+    (select coalesce(json_agg(json_build_array(d.started_at_ms, d.ended_at_ms, d.speaker_label) order by d.started_at_ms), '[]') from diarization_turns d where d.note_id = n.id) turns
+    from notes n where n.id in (${sqlIn([...notes.keys()])})) x`);
+  return { notes: (rows ?? []).map((r) => ({ ...r, test: notes.get(r.id) })) };
+}
+const SOUND_CACHE = join(os.tmpdir(), "heymoa-lab-sound");
+/** 세션의 PCM 조각을 capture_start_samples 자리에 놓고 wav 머리만 붙입니다(재인코딩 없음). 형식은 세션 열
+ *  sample_rate·channel_count, 없으면 서버 CaptureContract(16kHz·모노·s16le). 실패면 사유 글자. */
+async function buildWav(id, slot, sid, file) {
+  const notes = [...(await runNotes(id)).keys()];
+  if (!notes.length) return "이 실행의 녹음이 아닙니다";
+  const s = await envJson(slot, `select json_build_object('rate', coalesce(s.sample_rate, 16000), 'ch', coalesce(s.channel_count, 1),
+    'objs', (select json_agg(json_build_array(a.s3_key, a.capture_start_samples, a.bytes) order by a.capture_start_samples)
+             from audio_objects a where a.transcription_session_id = s.id and a.state = 'COMMITTED'))
+    from transcription_sessions s where s.id = '${sid}' and s.note_id in (${sqlIn(notes)})`);
+  if (!s?.objs?.length) return "이 실행의 녹음이 아닙니다";
+  // .env 가 아니라 컨테이너 안 값을 봅니다 — secrets.env 로 들어가 .env 에는 없습니다(lab 의 envof_c 와 같은 이유).
+  const bucket = (await sh("docker", ["exec", `heymoa-env-${String(slot).padStart(3, "0")}-server-1`, "printenv", "AUDIO_S3_BUCKET"])).trim();
+  if (!bucket) return "소리 버킷이 없는 환경입니다";
+  const fb = 2 * s.ch;
+  const total = Math.max(...s.objs.map(([, cap, bytes]) => cap * fb + bytes));
+  // ponytail: 세션 하나를 통째로 메모리에(1시간 ≈ 115MB). 길어지면 조각별로 흘리고 Range 를 직접 계산.
+  const buf = Buffer.alloc(44 + total);
+  buf.write("RIFF", 0); buf.writeUInt32LE(36 + total, 4); buf.write("WAVEfmt ", 8);
+  buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(s.ch, 22);
+  buf.writeUInt32LE(s.rate, 24); buf.writeUInt32LE(s.rate * fb, 28); buf.writeUInt16LE(fb, 32); buf.writeUInt16LE(16, 34);
+  buf.write("data", 36); buf.writeUInt32LE(total, 40);
+  for (const [key, cap] of s.objs) {
+    const pcm = await new Promise((ok) => {
+      const c = spawn("aws", ["s3", "cp", "--region", "ap-northeast-2", "--quiet", `s3://${bucket}/${key}`, "-"]);
+      const out = []; c.stdout.on("data", (d) => out.push(d));
+      c.on("close", (code) => ok(code === 0 ? Buffer.concat(out) : null)); c.on("error", () => ok(null));
+    });
+    if (!pcm) return "소리 만료(S3 7일)";
+    pcm.copy(buf, 44 + cap * fb);
+  }
+  await mkdir(SOUND_CACHE, { recursive: true });
+  await writeFile(`${file}.part`, buf);
+  await rename(`${file}.part`, file);
+  return null;
 }
 
 /** 지금 스펙의 테스트·단계 id. 두 쪽 다 id 가 붙기 전 실행이어도 제목으로 id 를 찾습니다(`043522Z#F1.8`). */
@@ -970,6 +1045,16 @@ async function qaRoute(req, res, p, actor) {
       files, s3: `${QA_S3}/${m[1]}/`, digest: parseJson(r.digest),
       ...qaStepsAndBaseline(r, base, await specSteps()),
     });
+    return true;
+  }
+  if ((m = /^\/api\/qa\/run\/(\d{8}T\d{6}Z)\/(sound|audio\/([0-9A-Z]{13})\.wav)$/.exec(p))) {
+    const slot = db.prepare("SELECT slot FROM qa_runs WHERE id = ?").get(m[1])?.slot;
+    if (!slot) return json(res, 404, { error: "관제 DB 에 없는 실행입니다" }), true;
+    if (m[2] === "sound") return json(res, 200, await runSound(m[1], slot)), true;
+    const file = join(SOUND_CACHE, `${m[1]}-${m[3]}.wav`);
+    const err = existsSync(file) ? null : await buildWav(m[1], slot, m[3], file);
+    if (err) return json(res, 404, { error: err }), true;
+    await sendLocal(req, res, file);
     return true;
   }
   if ((m = /^\/api\/qa\/file\/(\d{8}T\d{6}Z)\/(.+)$/.exec(p))) {
