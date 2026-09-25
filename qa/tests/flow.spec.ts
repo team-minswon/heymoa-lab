@@ -1,4 +1,6 @@
-import { test, expect, snap, note, step, real, RUN, WS } from "./kit";
+import { test, expect, snap, note, step, real, waited, watch, WAIT, RUN, WS } from "./kit";
+import { resumeProblems } from "./resume";
+import type { Page } from "@playwright/test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 // 대표 동선. 앞 절반(녹음까지)과 뒤 절반(분석 이후)을 나눕니다 — 분석을 기다리는 동안 앞을 다시 돌 필요가 없게.
@@ -14,7 +16,7 @@ test("F1 대표 동선 1 — 프로젝트·노트·참여자·녹음", async ({ 
     await page.goto(`/w/${WS}`);
     await page.getByRole("button", { name: /^(첫 프로젝트 만들기|새 프로젝트)$/ }).first().click();
     await page.getByLabel("프로젝트 이름").fill(`QA ${stamp}`);
-    // 아직 읽는 곳이 없습니다. 4단계 F2.6 이 모듈 변수 stamp 대신 읽습니다 — soft 실패 하나로도 worker 가 다시 떠 stamp 가 바뀝니다.
+    // F2.6 이 모듈 변수 stamp 대신 읽습니다 — soft 실패 하나로도 worker 가 다시 떠 stamp 가 바뀝니다.
     writeFileSync(`${RUN}/note.project`, `QA ${stamp}`);
     await page.getByRole("dialog").getByRole("button", { name: /만들기/ }).click();
     // 생성 토스트도 role=dialog 라 대화상자로 판정하지 않습니다.
@@ -27,7 +29,7 @@ test("F1 대표 동선 1 — 프로젝트·노트·참여자·녹음", async ({ 
     await page.getByRole("button", { name: /^(새 노트|새 회의 만들기)$/ }).first().click();
     await page.getByLabel("회의 이름").fill(`QA 회의 ${stamp}`);
     await page.getByRole("dialog").getByRole("button", { name: /만들기/ }).click();
-    await expect(topBar(page).getByText("시작 전", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(topBar(page).getByText("시작 전", { exact: true })).toBeVisible({ timeout: WAIT.state });
     writeFileSync(NOTE_FILE, new URL(page.url()).pathname);
     note("note", { url: page.url() });
     await snap(page, "노트");
@@ -56,30 +58,46 @@ test("F1 대표 동선 1 — 프로젝트·노트·참여자·녹음", async ({ 
 
   // 가짜 마이크는 멈췄다 다시 켜면 wav 를 처음부터 다시 틉니다(2026-09-23 확인 — 앞 7줄만 두 번 전사되고 뒤 6줄은 0번).
   // 그래서 원고 전체(111.6초)를 한 번에 흘린 뒤에 중지·재개를 봅니다. 재개 뒤 10초는 첫 줄이 다시 들어와도 판정에 무해합니다.
+  // 녹음이 도는 사이 같은 노트를 두 번째 탭으로 늦게 열어, 거기에도 새 전사 줄이 오는지 봅니다(pub/sub 을 늦게 구독한 쪽). 판정은 F1.9.
+  let late: Promise<{ n0: number; n1: number; ok: boolean } | { error: string }> = Promise.resolve({ error: "녹음이 시작되지 않음" });
   await step("F1.4 녹음 시작 — 원고 전체를 한 번 흘린다", async () => {
     await dock(page).getByRole("button", { name: "회의 시작" }).click();
-    await expect(topBar(page).getByText("기록 중", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(topBar(page).getByText("기록 중", { exact: true })).toBeVisible({ timeout: WAIT.state });
+    // web 21661ca 부터 시작을 누르면 스크립트 탭으로 옮깁니다. 옛 web 을 위해 눌러 둡니다.
     await page.getByRole("tab", { name: "스크립트" }).click().catch(() => {});
-    await page.waitForTimeout(115_000);
+    late = lateSubscriber(page);
+    const panel = page.getByRole("tabpanel", { name: "스크립트" });
+    if (real("soniox", "가짜 soniox 는 원고를 흘리지 않아 마지막 어절이 오지 않습니다 — 120초 고정(L-149)")) {
+      // 원고 마지막 줄(「회의 마치겠습니다」)이 스크립트에 보일 때까지. 공백·문장부호를 빼고 봅니다.
+      const heard = () => panel.innerText().then((t) => t.replace(/[\s\p{P}]/gu, "").includes("회의마치겠습니다"), () => false);
+      const ok = await waited("record", (ms) => expect.poll(heard, { timeout: ms, intervals: [2_000] }).toBe(true));
+      expect.soft(ok, `[업체] 원고 마지막 어절이 ${WAIT.record / 1000}초 안에 전사되지 않았습니다`).toBe(true);
+    } else await waited("recordFake", (ms) => page.waitForTimeout(ms), "가짜 soniox");
     await snap(page, "녹음중");
+  });
+
+  await step("F1.9 늦게 연 두 번째 탭에도 전사 줄이 이어 들어오는가", async () => {
+    const r = await late;
+    note("late-sub", r);
+    expect("ok" in r && r.ok, `늦게 연 두 번째 탭에 새 전사 줄이 들어오지 않았습니다 — ${JSON.stringify(r)}`).toBe(true);
   });
 
   await step("F1.5 중지", async () => {
     await dock(page).getByRole("button", { name: "중지" }).click();
-    await expect(topBar(page).getByText("중지됨", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(topBar(page).getByText("중지됨", { exact: true })).toBeVisible({ timeout: WAIT.state });
     await page.waitForTimeout(5_000);
     await snap(page, "중지됨");
   });
 
   await step("F1.6 재개", async () => {
     await dock(page).getByRole("button", { name: "재개" }).click();
-    await expect(topBar(page).getByText("기록 중", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(topBar(page).getByText("기록 중", { exact: true })).toBeVisible({ timeout: WAIT.state });
     await page.waitForTimeout(10_000);
     await snap(page, "재개후");
   });
 
   await step("F1.7 종료 — 응답 원문과 직후 GET 을 남깁니다", async () => {
-    const endResp = page.waitForResponse((r) => r.request().method() === "POST" && /\/v1\/.*(end|meeting)/.test(r.url()), { timeout: 30_000 });
+    const endResp = page.waitForResponse((r) => r.request().method() === "POST" && /\/v1\/.*(end|meeting)/.test(r.url()), { timeout: WAIT.state });
     await page.getByRole("group", { name: "회의 상태 및 제어" }).getByRole("button", { name: "회의 종료" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "회의 종료" }).click();
     const r = await endResp;
@@ -97,7 +115,7 @@ test("F1 대표 동선 1 — 프로젝트·노트·참여자·녹음", async ({ 
     // 이 페이지는 회의 중에 연 노트 소켓이 래치로 살아 있습니다(60초 catch-up). 새로 연 화면은 동선 2 가 봅니다.
     await page.getByRole("tab", { name: "스크립트" }).click();
     const speakers = page.getByRole("tabpanel", { name: "스크립트" }).getByRole("combobox", { name: /화자 지정/ });
-    const live = await speakers.first().waitFor({ timeout: 4 * 60_000 }).then(() => true, () => false);
+    const live = await waited("speakersSame", (ms) => speakers.first().waitFor({ timeout: ms }));
     note("speakers-live-same-page", { live });
     expect.soft(live, "회의를 끝낸 화면에도 화자 분리 결과가 들어오지 않았습니다").toBe(true);
     await snap(page, "종료화면-화자");
@@ -116,13 +134,13 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     await view("transcript");
     // 종료 뒤 스크립트는 log 가 아니라 탭 패널 안 article 이고, 화자가 붙으면 줄마다 「화자 X 화자 지정」 콤보박스가 섭니다.
     const speakers = page.getByRole("tabpanel", { name: "스크립트" }).getByRole("combobox", { name: /화자 지정/ });
-    // 열어 둔 화면에 화자 결과가 스스로 들어오는지 3분 봅니다. 안 오면 새로고침해서 결과만 확인하고 그 사실을 남깁니다.
-    const live = await speakers.first().waitFor({ timeout: 3 * 60_000 }).then(() => true, () => false);
+    // 열어 둔 화면에 화자 결과가 스스로 들어오는지 봅니다. 안 오면 새로고침해서 결과만 확인하고 그 사실을 남깁니다.
+    const live = await waited("speakersNew", (ms) => speakers.first().waitFor({ timeout: ms }));
     note("speakers-live", { live });
     expect.soft(live, "종료 뒤 새로 연 화면에 화자 분리 결과가 들어오지 않았습니다(새로고침 필요)").toBe(true);
     if (!live) {
       await view("transcript");
-      await expect(speakers.first()).toBeVisible({ timeout: 5 * 60_000 });
+      expect(await waited("speakersReload", (ms) => speakers.first().waitFor({ timeout: ms })), "새로고침 뒤에도 화자 분리 결과가 없습니다").toBe(true);
     }
     const labels = [...new Set(await speakers.allInnerTexts())];
     note("speakers", { labels });
@@ -160,7 +178,7 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     await view("summary");
     const state = page.getByText(/^(검토 중|확정됨)$/).first();
     // 분석은 화자 분리 뒤 자동으로 요청돼야 합니다. 3분을 넘겨 「분석 요청」 버튼이 떠 있으면 자동 계기가 빠진 것 — 남기고 손으로 요청해 뒤를 계속 봅니다.
-    const auto = await state.waitFor({ timeout: 3 * 60_000 }).then(() => true, () => false);
+    const auto = await waited("analysis", (ms) => state.waitFor({ timeout: ms }));
     if (!auto) {
       const manual = page.getByRole("button", { name: "분석 요청" });
       const stuck = await manual.isVisible().catch(() => false);
@@ -169,7 +187,7 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
       await snap(page, "분석-대기");
       if (stuck) await manual.click();
     }
-    await expect(state).toBeVisible({ timeout: 10 * 60_000 });
+    expect(await waited("analysisDone", (ms) => state.waitFor({ timeout: ms })), "분석이 끝나지 않았습니다").toBe(true);
     reviewed = (await state.innerText()) === "확정됨";
     // 개요가 비면 SUMMARY 영역이 실패한 것입니다(INVALID_OUTPUT 등). 화면은 계속 쓸 수 있어 기록만.
     const failed = await page.getByText("요약을 만들지 못했습니다").isVisible();
@@ -191,33 +209,49 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
   if (!reviewed) await step("F2.5 검토 완료", async () => {
     await page.getByRole("button", { name: "검토 완료" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "검토 완료" }).click();
-    await expect(page.getByText("확정됨", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("확정됨", { exact: true })).toBeVisible({ timeout: WAIT.state });
     await snap(page, "검토완료");
   });
 
   await step("F2.6 할 일 확인·수정", async () => {
     const back = page.url();
+    // 이번 회의의 프로젝트만 봅니다. 워크스페이스 전체의 첫 할 일은 앞 실행이 남긴 것일 수 있습니다(025638Z 거짓 통과).
+    const project = await projectOf(page, path);
     await page.goto(`/w/${WS}/tasks`);
     await page.waitForLoadState("networkidle");
-    await snap(page, "할일-목록");
+    await page.getByRole("combobox", { name: "프로젝트" }).click();
+    await page.getByRole("option", { name: project, exact: true }).click();
+    await expect(page.getByRole("combobox", { name: "프로젝트" })).toContainText(project);
     // 「할 일 상태」는 목록 필터입니다. 행의 상태는 시트에서 바꿉니다.
     await page.getByRole("radiogroup", { name: "할 일 상태" }).getByRole("radio", { name: /^진행 중/ }).click();
+    await snap(page, "할일-목록");
     const done = page.getByRole("button", { name: / 완료로 표시$/ });
-    note("tasks", { open: await done.count(), items: (await done.evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")))).map((l) => l?.replace(/ 완료로 표시$/, "")) });
-    if (real("llm", "가짜 모델은 할 일을 만들지 않습니다(L-149)")) {
-      const content = (await done.first().getAttribute("aria-label"))!.replace(/ 완료로 표시$/, "");
-      await page.getByRole("button", { name: content, exact: true }).click();
-      const sheet = page.getByRole("dialog");
-      await sheet.getByRole("button", { name: "수정", exact: true }).click();
-      await sheet.getByLabel("내용").fill(`${content} (QA 수정)`);
-      await sheet.getByRole("button", { name: "저장", exact: true }).click();
-      await expect(sheet.getByText(`${content} (QA 수정)`).first()).toBeVisible();
-      await sheet.getByRole("button", { name: "완료로 표시" }).click();
-      await expect(sheet.getByRole("button", { name: "다시 열기" })).toBeVisible();
-      await sheet.getByRole("button", { name: "다시 열기" }).click();
-      await expect(sheet.getByRole("button", { name: "완료로 표시" })).toBeVisible();
-      await snap(page, "할일-수정");
-    }
+    const items = (await done.evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")))).map((l) => l!.replace(/ 완료로 표시$/, ""));
+    const named = await page.getByRole("button", { name: /^담당 (박지훈|이서연) 바꾸기$/ }).count();
+    const labeled = await page.getByRole("button", { name: /^담당 화자 \S+ 바꾸기$/ }).count();
+    note("tasks", { project, open: items.length, items, named, labeled });
+    if (!real("llm", "가짜 모델은 할 일을 만들지 않습니다(L-149)")) return void await page.goto(back);
+    expect(items.length, `이번 회의 프로젝트 「${project}」에 할 일이 없습니다`).toBeGreaterThan(0);
+    expect(named, "이번 회의의 할 일에 참여자 이름(박지훈·이서연) 담당이 하나도 없습니다").toBeGreaterThan(0);
+    expect.soft(labeled, `[업체] 담당이 화자 라벨(화자 A·B)로 남은 할 일 ${labeled}개`).toBe(0);
+    // 고칠 행을 고르는 것이지 단언이 아닙니다 — 같은 노트로 다시 돌면 이미 고친 행이 있습니다.
+    const content = items.find((c) => !c.includes("(QA 수정)"));
+    expect(content, "아직 (QA 수정) 이 아닌 할 일이 없습니다").toBeTruthy();
+    await page.getByRole("button", { name: content!, exact: true }).click();
+    const sheet = page.getByRole("dialog");
+    await sheet.getByRole("button", { name: "수정", exact: true }).click();
+    await sheet.getByLabel("내용").fill(`${content} (QA 수정)`);
+    const saved = page.waitForRequest((r) => r.method() !== "GET" && /\/tasks\/[^/?]+$/.test(r.url()));
+    await sheet.getByRole("button", { name: "저장", exact: true }).click();
+    const id = (await saved).url().split("/").pop();
+    // check.sh 의 db-tasks 가 이 줄의 id 로 DB 에 (QA 수정) 이 들어갔는지 봅니다.
+    note("tasks", { project, edited: { id, content } });
+    await expect(sheet.getByText(`${content} (QA 수정)`).first()).toBeVisible();
+    await sheet.getByRole("button", { name: "완료로 표시" }).click();
+    await expect(sheet.getByRole("button", { name: "다시 열기" })).toBeVisible();
+    await sheet.getByRole("button", { name: "다시 열기" }).click();
+    await expect(sheet.getByRole("button", { name: "완료로 표시" })).toBeVisible();
+    await snap(page, "할일-수정");
     await page.goto(back);
   });
 
@@ -242,9 +276,12 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     await page.getByRole("button", { name: "보내기", exact: true }).click();
     const body = await sent.then((r) => r.postDataJSON(), () => null);
     expect(String(body?.message ?? ""), "요청 본문 message 에 질문이 있나").toContain(q);
-    await expect(page.getByTestId("assistant-message")).toHaveCount(before + 1, { timeout: 60_000 });
-    await expect(page.getByRole("button", { name: "보내기", exact: true })).toBeVisible({ timeout: 3 * 60_000 });
+    await expect(page.getByTestId("assistant-message")).toHaveCount(before + 1, { timeout: WAIT.chat });
+    await expect(page.getByRole("button", { name: "보내기", exact: true })).toBeVisible({ timeout: WAIT.chat });
     const a = await page.getByTestId("assistant-message").last().innerText();
+    // 오류 문구가 와도 통과하던 자리(web chat-thread 의 StreamNotice: role=alert 「응답을 만들지 못했습니다」).
+    await expect.soft(page.getByRole("alert").filter({ hasText: "응답을 만들지 못했습니다" }), `채팅이 오류로 끝났습니다 — 「${q}」`).toHaveCount(0);
+    if (real("llm", "가짜 모델의 답은 스키마 최소값(8자)입니다(L-149)")) expect.soft(a.trim().length, `채팅 답이 20자 미만 — 「${q}」: ${a.slice(0, 80)}`).toBeGreaterThanOrEqual(20);
     lastScope = { noteIds: body?.noteIds ?? null, chips, message: body?.message ?? null };
     note("chat", { q, a: a.slice(0, 800), chips, message: body?.message ?? null, noteIds: body?.noteIds ?? null, projectIds: body?.projectIds ?? null });
     return a;
@@ -269,9 +306,142 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     const a = await ask(q);
     const names = ["박지훈", "이서연"].filter((n) => a.includes(n));
     const bad = ["확인되지 않", "발화자"].filter((w) => a.includes(w));
-    const verdict = names.length && !bad.length ? "pass" : "fail";
+    // 가짜 모델이면 판정하지 않고 skip 으로 남깁니다(chk:chat-assignee).
+    const judged = real("llm", "가짜 모델은 스키마 최소값으로 답합니다(L-149)");
+    const verdict = !judged ? "skip" : names.length && !bad.length ? "pass" : "fail";
     note("chat-assignee", { q, a: a.slice(0, 1500), names, bad, verdict, ...lastScope });
-    if (real("llm", "가짜 모델은 스키마 최소값으로 답합니다(L-149)")) expect.soft(verdict, `[업체] 채팅 답에 담당자 이름이 없습니다 — 이름 ${names.join(",") || "없음"} · 금지어 ${bad.join(",") || "없음"}`).toBe("pass");
+    if (judged) expect.soft(verdict, `[업체] 채팅 답에 담당자 이름이 없습니다 — 이름 ${names.join(",") || "없음"} · 금지어 ${bad.join(",") || "없음"}`).toBe("pass");
     await snap(page, "채팅-담당자");
   });
 });
+
+test("F3 채팅 이어받기 — 긴 답 도중 탭을 닫았다 다시 연다", async ({ a: page }) => {
+  // F2 와 같이 F1 의 노트를 범위로 씁니다. 서버는 턴의 프레임을 Valkey Stream 에 쌓고, 다시 연 화면은 GET /messages 의 cursor 뒤부터 이어 받습니다.
+  const ready = existsSync(`${RUN}/events.jsonl`) && readFileSync(`${RUN}/events.jsonl`, "utf8").includes('"kind":"note.ready"');
+  test.skip(!ready && !process.env.QA_NOTE_URL, "F1 을 따름 — F1 이 노트를 못 만듦");
+  const path = process.env.QA_NOTE_URL || readFileSync(NOTE_FILE, "utf8").trim();
+  const reply = (p: Page) => p.getByTestId("assistant-message").last();
+  const idle = (p: Page) => p.getByRole("button", { name: "보내기", exact: true });
+
+  const { chatId, turnId } = await step("F3.1 긴 답을 부르는 질문", async () => {
+    await page.goto(`${path}?view=full`);
+    await agentTab(page);
+    // 대화가 하나도 없으면 「새 대화」 없이 빈 대화가 열려 있습니다.
+    const fresh = page.getByRole("button", { name: "새 대화" });
+    if (await fresh.waitFor({ timeout: 5_000 }).then(() => true, () => false)) await fresh.click();
+    const box = page.getByLabel("메시지");
+    await expect(box.locator('[data-scope-chip="note"]'), "[입력] 보내기 전 회의록 칩").toHaveCount(1, { timeout: 10_000 });
+    await box.evaluate((el) => {
+      (el as HTMLElement).focus();
+      const r = document.createRange(); r.selectNodeContents(el); r.collapse(false);
+      const sel = getSelection()!; sel.removeAllRanges(); sel.addRange(r);
+    });
+    await page.keyboard.type("이 회의의 결정·할 일·열린 질문을 항목마다 근거 발화와 함께 자세히 정리해줘");
+    const posted = page.waitForResponse((r) => r.request().method() === "POST" && /\/v1\/agent-chats\/[^/]+\/messages$/.test(r.url()), { timeout: WAIT.state });
+    await page.getByRole("button", { name: "보내기", exact: true }).click();
+    const r = await posted;
+    const turnId: string = (await r.json().catch(() => null))?.data?.turnId;
+    const chatId = r.url().split("/").at(-2)!;
+    note("chat-turn", { chatId, turnId, status: r.status() });
+    expect(r.status(), "메시지 POST").toBe(202);
+    return { chatId, turnId };
+  });
+
+  // 답이 흐르는 도중인지. 닫기 전에 끝나면 이어받기를 판정할 수 없습니다 — 통과로 읽지 않게 「긴 답 아님」으로 남기고 F3.3·F3.4 를 건너뜁니다.
+  let prefix = "";
+  await step("F3.2 답이 흐르는 도중", async () => {
+    const streaming = page.locator('[data-testid="assistant-message"][data-streaming="true"]');
+    const state = async () => (await streaming.count())
+      ? ((await streaming.last().innerText()).trim().length >= 60 ? "흐름" : "")
+      : (await idle(page).isVisible()) && (await reply(page).count()) > 0 ? "끝남" : "";
+    const long = await waited("chat", (ms) => expect.poll(state, { timeout: ms, intervals: [300] }).not.toBe(""));
+    const text = long && (await streaming.count()) ? (await streaming.last().innerText()).trim() : "";
+    if (!text) {
+      test.info().annotations.push({ type: "긴 답 아님", description: "탭을 닫기 전에 답이 끝났습니다 — 이어받기 판정 불가" });
+      note("chat-short", { chars: (await reply(page).innerText().catch(() => "")).length });
+      return;
+    }
+    prefix = text.slice(0, 40);
+    note("chat-prefix", { chars: text.length, prefix });
+  });
+
+  let p = page;
+  if (prefix) await step("F3.3 탭 닫기", async () => {
+    await page.close();
+    await new Promise((r) => setTimeout(r, WAIT.tabClosed));
+  });
+
+  if (prefix) await step("F3.4 다시 열면 그 턴을 이어 받는다 — 재질문도, 처음부터 재생도 아님", async () => {
+    p = await page.context().newPage(); watch(p, "A");
+    let posts = 0, got: { activeTurnId: string | null; cursor: string | null } | null = null;
+    const afters: (string | null)[] = [];
+    p.on("request", (r) => {
+      if (r.method() === "POST" && /\/agent-chats\/[^/]+\/messages$/.test(r.url())) posts++;
+      if (r.url().includes(`/turns/${turnId}/events`)) afters.push(new URL(r.url()).searchParams.get("after"));
+    });
+    p.on("response", async (r) => {
+      if (got || r.request().method() !== "GET" || !r.url().includes(`/agent-chats/${chatId}/messages`)) return;
+      const d = (await r.json().catch(() => null))?.data;
+      if (d) got = { activeTurnId: d.activeTurn?.turnId ?? null, cursor: d.cursor ?? null };
+    });
+    await p.goto(`${path}?view=full`);
+    await agentTab(p);
+    await expect(reply(p)).toContainText(prefix.slice(0, 20), { timeout: WAIT.state });
+    expect(await waited("chat", (ms) => idle(p).waitFor({ timeout: ms })), "다시 연 뒤 답이 끝나지 않았습니다").toBe(true);
+    const final = (await reply(p).innerText()).trim();
+    await p.reload();
+    await agentTab(p);
+    await expect(reply(p)).toBeVisible({ timeout: WAIT.state });
+    const stored = (await reply(p).innerText()).trim();
+    const r = { turnId, postsAfterReopen: posts, activeTurnId: got?.activeTurnId ?? null, cursor: got?.cursor ?? null, afters, prefix, final, stored };
+    const problems = resumeProblems(r);
+    note("chat-resume", { ...r, final: final.slice(0, 300), stored: stored.slice(0, 300), finalChars: final.length, problems });
+    await snap(p, "이어받기");
+    expect(problems, "이어받기").toEqual([]);
+  });
+
+  await step("F3.5 턴이 끝난 뒤 다시 열어도 답 전체가 보인다", async () => {
+    if (!p.isClosed()) await idle(p).waitFor({ timeout: WAIT.chat });
+    const q = await page.context().newPage(); watch(q, "A");
+    await q.goto(`${path}?view=full`);
+    await agentTab(q);
+    await expect(reply(q)).toBeVisible({ timeout: WAIT.state });
+    expect((await reply(q).innerText()).trim().length, "다시 연 화면에 답이 비었습니다").toBeGreaterThan(0);
+    await snap(q, "다시열기");
+    await q.close();
+  });
+});
+
+/** F2.6 이 볼 프로젝트 이름. 이번 실행이면 F1.1 이 쓴 note.project, QA_NOTE_URL 로 뒤만 돌면 그 노트의 projectName(GET /v1/notes). */
+async function projectOf(page: Page, path: string) {
+  if (!process.env.QA_NOTE_URL && existsSync(`${RUN}/note.project`)) return readFileSync(`${RUN}/note.project`, "utf8").trim();
+  const r = await page.request.get(`/v1/notes/${path.split("/").pop()}`);
+  return String((await r.json()).data.projectName);
+}
+
+/** 녹음 30초쯤 같은 노트를 두 번째 탭으로 열고, 처음 그린 줄 수보다 줄이 늘어나는지 봅니다. 녹음 대기와 나란히 돕니다. */
+async function lateSubscriber(page: Page) {
+  try {
+    await page.waitForTimeout(30_000);
+    const p2 = await page.context().newPage(); watch(p2, "A2");
+    try {
+      await p2.goto(`${new URL(page.url()).pathname}?view=full&tab=transcript`);
+      const lines = p2.getByRole("tabpanel", { name: "스크립트" }).getByRole("article");
+      await lines.first().waitFor({ timeout: WAIT.lateLine });
+      const n0 = await lines.count();
+      const ok = await waited("lateLine", (ms) => expect.poll(() => lines.count(), { timeout: ms }).toBeGreaterThan(n0));
+      const n1 = await lines.count();
+      await snap(p2, "늦은구독", "F1.9");
+      return { n0, n1, ok };
+    } finally { await p2.close(); }
+  } catch (e) { return { error: String(e).split("\n")[0] }; }
+}
+
+/** 새로 연 노트의 「내 에이전트」 탭. hydrate 전에 누른 클릭은 먹지 않아서 선택될 때까지 다시 누릅니다. */
+async function agentTab(p: Page) {
+  const tab = p.getByRole("tab", { name: "내 에이전트" });
+  await expect(async () => {
+    await tab.click();
+    await expect(tab).toHaveAttribute("aria-selected", "true", { timeout: 1_000 });
+  }).toPass({ timeout: WAIT.state });
+}
