@@ -11,6 +11,7 @@ cd "$(dirname "$0")"
 COMBOS='smoke||tests/flow.spec.ts|기본 흐름|녹음 → 분석 → 요약·할 일 → 채팅 (계정 1)
 two-accounts||tests/special.spec.ts|두 계정 충돌|녹음 중 상대가 종료 · 번갈아 녹음 (계정 2)
 all||tests/flow.spec.ts tests/special.spec.ts|전체|둘 다
+invite||tests/invite.spec.ts|초대|A 가 새 워크스페이스에 B 를 초대 → B 가 알림에서 수락 (계정 2)
 explore||tests/explore.spec.ts|탐색|QA_PATH 를 열어 접근성 트리만 뜹니다 (라벨 찾기)'
 
 # 한 줄에 조합 하나(`이름 보이는이름 — 뜻  [스펙]`) — 관제 화면(platform/server.mjs)이 이 모양으로 읽습니다.
