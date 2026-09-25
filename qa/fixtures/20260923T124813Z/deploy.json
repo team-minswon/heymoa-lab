@@ -1,0 +1,102 @@
+{
+  "run": "20260923T124813Z",
+  "slot": "env-001",
+  "deployment": {
+    "id": "dep_01M374VBMCK23J05KRY1X795FT",
+    "slot": 1,
+    "action": "up",
+    "status": "ok",
+    "actor": "ec2-user",
+    "req_server": "ebbd3b5d05b33613cfd84c14c886a945421ddb8d",
+    "req_ai": "5179b3d60aca510a2d9747f4c7537f7b5a6a5eaf",
+    "req_web": "8951cce311b6abdd4a59b51587bbf19712b8a80c",
+    "act_server": "ebbd3b5d05b33613cfd84c14c886a945421ddb8d",
+    "act_ai": "5179b3d60aca510a2d9747f4c7537f7b5a6a5eaf",
+    "act_web": "8951cce311b6abdd4a59b51587bbf19712b8a80c",
+    "images": {
+      "server": {
+        "state": "running",
+        "startedAt": "2026-09-23T12:13:34.318798388Z",
+        "tag": "110080810555.dkr.ecr.ap-northeast-2.amazonaws.com/heymoa-server:ebbd3b5d05b33613cfd84c14c886a945421ddb8d",
+        "image": "sha256:6e2c40986d639a383de027362e8020110f663be5b25b0e525e3403d579b6761d",
+        "digests": [
+          "110080810555.dkr.ecr.ap-northeast-2.amazonaws.com/heymoa-server@sha256:b8757b3f3a6c1fca9773f68a43d7152767d2385a19f992c3c0b7e4d1996a2fe4"
+        ]
+      },
+      "ai": {
+        "state": "running",
+        "startedAt": "2026-09-23T12:14:27.648552276Z",
+        "tag": "110080810555.dkr.ecr.ap-northeast-2.amazonaws.com/heymoa-ai:5179b3d60aca510a2d9747f4c7537f7b5a6a5eaf",
+        "image": "sha256:4b91cbb52961b8f90c8b0e93cfb8601fabf1e90eacb408f860de57b2e4ca7566",
+        "digests": [
+          "110080810555.dkr.ecr.ap-northeast-2.amazonaws.com/heymoa-ai@sha256:324bb6c7e2ed21873b42e984df83d1e5eda1dafcc0ab12bf7178dcbef965d251"
+        ]
+      },
+      "web": {
+        "state": "running",
+        "startedAt": "2026-09-23T12:46:51.649144402Z",
+        "src": "/home/ec2-user/heymoa-web/.worktrees/lab-env-001",
+        "head": "8951cce311b6abdd4a59b51587bbf19712b8a80c",
+        "dirty": false,
+        "stale": false
+      }
+    },
+    "config": {
+      "env": {
+        "LAB_ENV": "env-001",
+        "PORT_SERVER": "12101",
+        "PORT_ACTUATOR": "12102",
+        "PORT_AI": "12103",
+        "PORT_POSTGRES": "12104",
+        "PORT_VALKEY": "sha256:e5f4b2245661",
+        "PORT_PYANNOTE": "12106",
+        "PORT_WEB": "12107",
+        "PORT_AWS": "12108",
+        "PORT_SONIOX": "12109",
+        "LAB_ORIGIN": "https://env-001.realillust.com",
+        "LAB_COOKIE_DOMAIN": "",
+        "AUTH_ACCESS_TOKEN_COOKIE_NAME": "sha256:86b3901eea37",
+        "AUTH_REFRESH_TOKEN_COOKIE_NAME": "sha256:6c8a7d4aa217",
+        "SERVER_IMAGE": "110080810555.dkr.ecr.ap-northeast-2.amazonaws.com/heymoa-server:ebbd3b5d05b33613cfd84c14c886a945421ddb8d",
+        "LAB_REF_SERVER": "ebbd3b5d05b33613cfd84c14c886a945421ddb8d",
+        "AI_IMAGE": "110080810555.dkr.ecr.ap-northeast-2.amazonaws.com/heymoa-ai:5179b3d60aca510a2d9747f4c7537f7b5a6a5eaf",
+        "LAB_REF_AI": "5179b3d60aca510a2d9747f4c7537f7b5a6a5eaf",
+        "WEB_SOURCE": "/home/ec2-user/heymoa-lab/../heymoa-web/.worktrees/lab-env-001",
+        "LAB_REF_WEB": "8951cce311b6abdd4a59b51587bbf19712b8a80c",
+        "LAB_FAKE": "",
+        "LAB_PROFILES": "web"
+      },
+      "svcEnv": {},
+      "compose": "259b120ff2ec",
+      "profiles": "web",
+      "fakes": [],
+      "secrets": {
+        "SONIOX_API_KEY": "sha256:90617750c7ea",
+        "OAUTH2_GOOGLE_CLIENT_ID": "sha256:3ae243a9d560",
+        "OAUTH2_GOOGLE_CLIENT_SECRET": "sha256:ebb28367cc23",
+        "PYANNOTE_API_KEY": "sha256:c021218aaa1a",
+        "PYANNOTE_WEBHOOK_SECRET": "sha256:7fc6e4b7f2d2",
+        "AUDIO_S3_BUCKET": "sha256:5c1ea9be7d1f",
+        "LLM_API_KEY": "sha256:573b3989e4df",
+        "GATEWAY_BASE_URL": "sha256:76ef4ad6f0c8"
+      }
+    },
+    "config_hash": "33f8c4ff9742",
+    "data_gen_id": "data_01M374W02SYFYJS0P0TS0ZJGF6",
+    "lab_sha": "330bc55ed6e80079780caf24f59fa004d4608095",
+    "exit_code": 0,
+    "note": null,
+    "started_at": "2026-09-23T12:46:32.599Z",
+    "finished_at": "2026-09-23T12:46:53.535Z",
+    "ended_at": null
+  },
+  "data_generation": {
+    "id": "data_01M374W02SYFYJS0P0TS0ZJGF6",
+    "slot": 1,
+    "volume": "heymoa-env-001_postgres_data",
+    "volume_created_at": "2026-09-23T08:56:51Z",
+    "reason": "volume",
+    "started_at": "2026-09-23T12:46:53.529Z",
+    "ended_at": null
+  }
+}

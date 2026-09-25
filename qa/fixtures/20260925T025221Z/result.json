@@ -1,0 +1,257 @@
+{
+  "config": {
+    "argv": [
+      "/usr/bin/node",
+      "/qa/node_modules/.bin/playwright",
+      "test",
+      "tests/flow.spec.ts"
+    ],
+    "configFile": "/qa/playwright.config.ts",
+    "rootDir": "/qa/tests",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/qa/runs/20260925T025221Z/pw",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "/qa/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 1200000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "runs/20260925T025221Z/result.json"
+        }
+      ],
+      [
+        "html",
+        {
+          "outputFolder": "runs/20260925T025221Z/html",
+          "open": "never"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.61.1",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "flow.spec.ts",
+      "file": "flow.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "대표 동선 1 — 프로젝트·노트·참여자·녹음",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 1200000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 22984,
+                  "error": {
+                    "message": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: /^(첫 프로젝트 만들기|새 프로젝트)$/ }).first()\u001b[22m\n\u001b[2m    - waiting for\" https://env-001.realillust.com/?session=expired\" navigation to finish...\u001b[22m\n\u001b[2m    - navigated to \"https://env-001.realillust.com/?session=expired\"\u001b[22m\n",
+                    "stack": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: /^(첫 프로젝트 만들기|새 프로젝트)$/ }).first()\u001b[22m\n\u001b[2m    - waiting for\" https://env-001.realillust.com/?session=expired\" navigation to finish...\u001b[22m\n\u001b[2m    - navigated to \"https://env-001.realillust.com/?session=expired\"\u001b[22m\n\n    at /qa/tests/flow.spec.ts:15:79\n    at /qa/tests/flow.spec.ts:13:3",
+                    "location": {
+                      "file": "/qa/tests/flow.spec.ts",
+                      "column": 79,
+                      "line": 15
+                    },
+                    "snippet": "  13 |   await test.step(\"프로젝트 생성\", async () => {\n  14 |     await page.goto(`/w/${WS}`);\n> 15 |     await page.getByRole(\"button\", { name: /^(첫 프로젝트 만들기|새 프로젝트)$/ }).first().click();\n     |                                                                               ^\n  16 |     await page.getByLabel(\"프로젝트 이름\").fill(`QA ${stamp}`);\n  17 |     await page.getByRole(\"dialog\").getByRole(\"button\", { name: /만들기/ }).click();\n  18 |     // 생성 토스트도 role=dialog 라 대화상자로 판정하지 않습니다."
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/qa/tests/flow.spec.ts",
+                        "column": 79,
+                        "line": 15
+                      },
+                      "message": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: /^(첫 프로젝트 만들기|새 프로젝트)$/ }).first()\u001b[22m\n\u001b[2m    - waiting for\" https://env-001.realillust.com/?session=expired\" navigation to finish...\u001b[22m\n\u001b[2m    - navigated to \"https://env-001.realillust.com/?session=expired\"\u001b[22m\n\n\n  13 |   await test.step(\"프로젝트 생성\", async () => {\n  14 |     await page.goto(`/w/${WS}`);\n> 15 |     await page.getByRole(\"button\", { name: /^(첫 프로젝트 만들기|새 프로젝트)$/ }).first().click();\n     |                                                                               ^\n  16 |     await page.getByLabel(\"프로젝트 이름\").fill(`QA ${stamp}`);\n  17 |     await page.getByRole(\"dialog\").getByRole(\"button\", { name: /만들기/ }).click();\n  18 |     // 생성 토스트도 role=dialog 라 대화상자로 판정하지 않습니다.\n    at /qa/tests/flow.spec.ts:15:79\n    at /qa/tests/flow.spec.ts:13:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "프로젝트 생성",
+                      "duration": 16483,
+                      "error": {
+                        "message": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: /^(첫 프로젝트 만들기|새 프로젝트)$/ }).first()\u001b[22m\n\u001b[2m    - waiting for\" https://env-001.realillust.com/?session=expired\" navigation to finish...\u001b[22m\n\u001b[2m    - navigated to \"https://env-001.realillust.com/?session=expired\"\u001b[22m\n",
+                        "stack": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: /^(첫 프로젝트 만들기|새 프로젝트)$/ }).first()\u001b[22m\n\u001b[2m    - waiting for\" https://env-001.realillust.com/?session=expired\" navigation to finish...\u001b[22m\n\u001b[2m    - navigated to \"https://env-001.realillust.com/?session=expired\"\u001b[22m\n\n    at /qa/tests/flow.spec.ts:15:79\n    at /qa/tests/flow.spec.ts:13:3",
+                        "location": {
+                          "file": "/qa/tests/flow.spec.ts",
+                          "column": 79,
+                          "line": 15
+                        },
+                        "snippet": "  13 |   await test.step(\"프로젝트 생성\", async () => {\n  14 |     await page.goto(`/w/${WS}`);\n> 15 |     await page.getByRole(\"button\", { name: /^(첫 프로젝트 만들기|새 프로젝트)$/ }).first().click();\n     |                                                                               ^\n  16 |     await page.getByLabel(\"프로젝트 이름\").fill(`QA ${stamp}`);\n  17 |     await page.getByRole(\"dialog\").getByRole(\"button\", { name: /만들기/ }).click();\n  18 |     // 생성 토스트도 role=dialog 라 대화상자로 판정하지 않습니다."
+                      }
+                    }
+                  ],
+                  "startTime": "2026-09-25T02:53:36.309Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/qa/runs/20260925T025221Z/pw/flow-대표-동선-1-—-프로젝트·노트·참여자·녹음/test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/qa/runs/20260925T025221Z/pw/flow-대표-동선-1-—-프로젝트·노트·참여자·녹음/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/qa/runs/20260925T025221Z/pw/flow-대표-동선-1-—-프로젝트·노트·참여자·녹음/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/qa/tests/flow.spec.ts",
+                    "column": 79,
+                    "line": 15
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "f353db48c569834dc22b-4ca02b5e40b02727760f",
+          "file": "flow.spec.ts",
+          "line": 12,
+          "column": 5
+        },
+        {
+          "title": "대표 동선 2 — 분석 이후",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 1200000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 989,
+                  "error": {
+                    "message": "Error: 이번 실행에서 동선 1 이 노트를 만들지 못했습니다 — 동선 2 를 돌리지 않습니다 (QA_NOTE_URL 로 지정 가능)",
+                    "stack": "Error: 이번 실행에서 동선 1 이 노트를 만들지 못했습니다 — 동선 2 를 돌리지 않습니다 (QA_NOTE_URL 로 지정 가능)\n    at /qa/tests/flow.spec.ts:104:65",
+                    "location": {
+                      "file": "/qa/tests/flow.spec.ts",
+                      "column": 65,
+                      "line": 104
+                    },
+                    "snippet": "  102 |\n  103 | test(\"대표 동선 2 — 분석 이후\", async ({ a: page }) => {\n> 104 |   if (!process.env.QA_NOTE_URL && !existsSync(NOTE_FILE)) throw new Error(\"이번 실행에서 동선 1 이 노트를 만들지 못했습니다 — 동선 2 를 돌리지 않습니다 (QA_NOTE_URL 로 지정 가능)\");\n      |                                                                 ^\n  105 |   const path = process.env.QA_NOTE_URL || readFileSync(NOTE_FILE, \"utf8\").trim();\n  106 |   const view = (tab: string) => page.goto(`${path}?view=full&tab=${tab}`);\n  107 |"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/qa/tests/flow.spec.ts",
+                        "column": 65,
+                        "line": 104
+                      },
+                      "message": "Error: 이번 실행에서 동선 1 이 노트를 만들지 못했습니다 — 동선 2 를 돌리지 않습니다 (QA_NOTE_URL 로 지정 가능)\n\n  102 |\n  103 | test(\"대표 동선 2 — 분석 이후\", async ({ a: page }) => {\n> 104 |   if (!process.env.QA_NOTE_URL && !existsSync(NOTE_FILE)) throw new Error(\"이번 실행에서 동선 1 이 노트를 만들지 못했습니다 — 동선 2 를 돌리지 않습니다 (QA_NOTE_URL 로 지정 가능)\");\n      |                                                                 ^\n  105 |   const path = process.env.QA_NOTE_URL || readFileSync(NOTE_FILE, \"utf8\").trim();\n  106 |   const view = (tab: string) => page.goto(`${path}?view=full&tab=${tab}`);\n  107 |\n    at /qa/tests/flow.spec.ts:104:65"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-09-25T02:54:00.945Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/qa/runs/20260925T025221Z/pw/flow-대표-동선-2-—-분석-이후/test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/qa/runs/20260925T025221Z/pw/flow-대표-동선-2-—-분석-이후/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/qa/runs/20260925T025221Z/pw/flow-대표-동선-2-—-분석-이후/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/qa/tests/flow.spec.ts",
+                    "column": 65,
+                    "line": 104
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "f353db48c569834dc22b-f8e44ed5a50db8a01906",
+          "file": "flow.spec.ts",
+          "line": 103,
+          "column": 5
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-09-25T02:53:35.405Z",
+    "duration": 26756.703,
+    "expected": 0,
+    "skipped": 0,
+    "unexpected": 2,
+    "flaky": 0
+  }
+}

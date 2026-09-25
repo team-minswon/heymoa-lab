@@ -1,0 +1,76 @@
+{
+ "run": {
+  "id": "20260925T025221Z",
+  "slot": 1,
+  "deployment_id": "dep_01M3B7KYQZCPTECXVCT9AQWYYW",
+  "data_gen_id": "data_01M38CJCFNX4ZA3R6ZHNATNCYT",
+  "combo": "smoke",
+  "specs": "[\"tests/flow.spec.ts\"]",
+  "actor": "ec2-user",
+  "source": "cli",
+  "pid": 1440623,
+  "status": "fail",
+  "exit_code": 1,
+  "passed": 0,
+  "failed": 2,
+  "flaky": 0,
+  "skipped": 0,
+  "ms": 26757,
+  "started_at": "2026-09-25T02:52:22.244Z",
+  "ended_at": "2026-09-25T02:54:02.993Z",
+  "queued_at": null,
+  "note": null,
+  "pruned_at": null
+ },
+ "steps": [
+  {
+   "run_id": "20260925T025221Z",
+   "test": "대표 동선 1 — 프로젝트·노트·참여자·녹음",
+   "idx": -1,
+   "title": "대표 동선 1 — 프로젝트·노트·참여자·녹음",
+   "status": "failed",
+   "ms": 22984,
+   "error": null
+  },
+  {
+   "run_id": "20260925T025221Z",
+   "test": "대표 동선 1 — 프로젝트·노트·참여자·녹음",
+   "idx": 0,
+   "title": "프로젝트 생성",
+   "status": "failed",
+   "ms": 16483,
+   "error": "TimeoutError: locator.click: Timeout 15000ms exceeded."
+  },
+  {
+   "run_id": "20260925T025221Z",
+   "test": "대표 동선 2 — 분석 이후",
+   "idx": -1,
+   "title": "대표 동선 2 — 분석 이후",
+   "status": "failed",
+   "ms": 989,
+   "error": null
+  }
+ ],
+ "checks": [
+  {
+   "run_id": "20260925T025221Z",
+   "name": "transcript",
+   "verdict": "skip",
+   "summary": "{\"reason\":\"대표 동선 노트가 없습니다 (two-accounts 만 돈 실행)\"}"
+  }
+ ],
+ "deployment": {
+  "id": "dep_01M3B7KYQZCPTECXVCT9AQWYYW",
+  "slot": 1,
+  "status": "ok",
+  "req_server": "74e0848462ad8377b368c960dac33b39c5825468",
+  "req_ai": "f632f60a9f3740b92f4b34c6457fe03c58ea6209",
+  "req_web": "8d7196350b3164db476a6c83f8c10db4e21e280a",
+  "act_server": "74e0848462ad8377b368c960dac33b39c5825468",
+  "act_ai": "f632f60a9f3740b92f4b34c6457fe03c58ea6209",
+  "act_web": "8d7196350b3164db476a6c83f8c10db4e21e280a",
+  "lab_sha": "6ba60efeee2df3c717410e773e9b9639f57247f0",
+  "period": "dep_01M38CFTMQ4Z08393PVNC9NH4D"
+ },
+ "dumped_from": "platform/data/lab.db 2026-09-25"
+}

@@ -1,0 +1,251 @@
+{
+  "config": {
+    "argv": [
+      "/usr/bin/node",
+      "/qa/node_modules/.bin/playwright",
+      "test",
+      "tests/flow.spec.ts"
+    ],
+    "configFile": "/qa/playwright.config.ts",
+    "rootDir": "/qa/tests",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/qa/runs/20260923T131958Z/pw",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "/qa/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 1200000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "runs/20260923T131958Z/result.json"
+        }
+      ],
+      [
+        "html",
+        {
+          "outputFolder": "runs/20260923T131958Z/html",
+          "open": "never"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.61.1",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "flow.spec.ts",
+      "file": "flow.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "대표 동선 1 — 프로젝트·노트·참여자·녹음",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 1200000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 232998,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "프로젝트 생성",
+                      "duration": 9698
+                    },
+                    {
+                      "title": "노트 생성",
+                      "duration": 7717
+                    },
+                    {
+                      "title": "참여자 추가·수정",
+                      "duration": 10243
+                    },
+                    {
+                      "title": "녹음 시작 — 원고 전체를 한 번 흘린다",
+                      "duration": 125519
+                    },
+                    {
+                      "title": "중지",
+                      "duration": 10277
+                    },
+                    {
+                      "title": "재개",
+                      "duration": 14261
+                    },
+                    {
+                      "title": "종료 — 응답 원문과 직후 GET 을 남깁니다",
+                      "duration": 9636
+                    },
+                    {
+                      "title": "종료한 그 화면에 화자 분리 결과가 스스로 들어오는가",
+                      "duration": 20156
+                    }
+                  ],
+                  "startTime": "2026-09-23T13:22:27.312Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/qa/runs/20260923T131958Z/pw/flow-대표-동선-1-—-프로젝트·노트·참여자·녹음/test-finished-1.png"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/qa/runs/20260923T131958Z/pw/flow-대표-동선-1-—-프로젝트·노트·참여자·녹음/trace.zip"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "f353db48c569834dc22b-4ca02b5e40b02727760f",
+          "file": "flow.spec.ts",
+          "line": 12,
+          "column": 5
+        },
+        {
+          "title": "대표 동선 2 — 분석 이후",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 1200000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 58310,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "화자 분리 결과",
+                      "duration": 4106
+                    },
+                    {
+                      "title": "화자 지정 — 두 화자에 참여자를 붙인다",
+                      "duration": 3015
+                    },
+                    {
+                      "title": "분석 → 요약 검토 화면",
+                      "duration": 5970
+                    },
+                    {
+                      "title": "요약 수정",
+                      "duration": 2015
+                    },
+                    {
+                      "title": "검토 완료",
+                      "duration": 2060
+                    },
+                    {
+                      "title": "할 일 확인·수정",
+                      "duration": 7373
+                    },
+                    {
+                      "title": "에이전트 채팅 — 질의·연속 질의·새 대화",
+                      "duration": 22387
+                    },
+                    {
+                      "title": "에이전트 채팅 — 담당자를 참여자 이름으로 답하는가",
+                      "duration": 6694
+                    }
+                  ],
+                  "startTime": "2026-09-23T13:26:25.788Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/qa/runs/20260923T131958Z/pw/flow-대표-동선-2-—-분석-이후/test-finished-1.png"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/qa/runs/20260923T131958Z/pw/flow-대표-동선-2-—-분석-이후/trace.zip"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "f353db48c569834dc22b-f8e44ed5a50db8a01906",
+          "file": "flow.spec.ts",
+          "line": 103,
+          "column": 5
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-09-23T13:22:25.737Z",
+    "duration": 301902.12,
+    "expected": 2,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

@@ -1,0 +1,329 @@
+{
+  "config": {
+    "argv": [
+      "/usr/bin/node",
+      "/qa/node_modules/.bin/playwright",
+      "test",
+      "tests/flow.spec.ts"
+    ],
+    "configFile": "/qa/playwright.config.ts",
+    "rootDir": "/qa/tests",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/qa/runs/20260924T043522Z/pw",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "/qa/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 1200000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "runs/20260924T043522Z/result.json"
+        }
+      ],
+      [
+        "html",
+        {
+          "outputFolder": "runs/20260924T043522Z/html",
+          "open": "never"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.61.1",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "flow.spec.ts",
+      "file": "flow.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "대표 동선 1 — 프로젝트·노트·참여자·녹음",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 1200000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 494620,
+                  "error": {
+                    "message": "Error: 회의를 끝낸 화면에도 화자 분리 결과가 들어오지 않았습니다\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m",
+                    "stack": "Error: 회의를 끝낸 화면에도 화자 분리 결과가 들어오지 않았습니다\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n    at /qa/tests/flow.spec.ts:98:59\n    at /qa/tests/flow.spec.ts:92:3",
+                    "location": {
+                      "file": "/qa/tests/flow.spec.ts",
+                      "column": 59,
+                      "line": 98
+                    },
+                    "snippet": "   96 |     const live = await speakers.first().waitFor({ timeout: 4 * 60_000 }).then(() => true, () => false);\n   97 |     note(\"speakers-live-same-page\", { live });\n>  98 |     expect.soft(live, \"회의를 끝낸 화면에도 화자 분리 결과가 들어오지 않았습니다\").toBe(true);\n      |                                                           ^\n   99 |     await snap(page, \"종료화면-화자\");\n  100 |   });\n  101 | });"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/qa/tests/flow.spec.ts",
+                        "column": 59,
+                        "line": 98
+                      },
+                      "message": "Error: 회의를 끝낸 화면에도 화자 분리 결과가 들어오지 않았습니다\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\n   96 |     const live = await speakers.first().waitFor({ timeout: 4 * 60_000 }).then(() => true, () => false);\n   97 |     note(\"speakers-live-same-page\", { live });\n>  98 |     expect.soft(live, \"회의를 끝낸 화면에도 화자 분리 결과가 들어오지 않았습니다\").toBe(true);\n      |                                                           ^\n   99 |     await snap(page, \"종료화면-화자\");\n  100 |   });\n  101 | });\n    at /qa/tests/flow.spec.ts:98:59\n    at /qa/tests/flow.spec.ts:92:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "프로젝트 생성",
+                      "duration": 4365
+                    },
+                    {
+                      "title": "노트 생성",
+                      "duration": 7592
+                    },
+                    {
+                      "title": "참여자 추가·수정",
+                      "duration": 5400
+                    },
+                    {
+                      "title": "녹음 시작 — 원고 전체를 한 번 흘린다",
+                      "duration": 117654
+                    },
+                    {
+                      "title": "중지",
+                      "duration": 7097
+                    },
+                    {
+                      "title": "재개",
+                      "duration": 12293
+                    },
+                    {
+                      "title": "종료 — 응답 원문과 직후 GET 을 남깁니다",
+                      "duration": 3763
+                    },
+                    {
+                      "title": "종료한 그 화면에 화자 분리 결과가 스스로 들어오는가",
+                      "duration": 240915,
+                      "error": {
+                        "message": "Error: 회의를 끝낸 화면에도 화자 분리 결과가 들어오지 않았습니다\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m",
+                        "stack": "Error: 회의를 끝낸 화면에도 화자 분리 결과가 들어오지 않았습니다\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n    at /qa/tests/flow.spec.ts:98:59\n    at /qa/tests/flow.spec.ts:92:3",
+                        "location": {
+                          "file": "/qa/tests/flow.spec.ts",
+                          "column": 59,
+                          "line": 98
+                        },
+                        "snippet": "   96 |     const live = await speakers.first().waitFor({ timeout: 4 * 60_000 }).then(() => true, () => false);\n   97 |     note(\"speakers-live-same-page\", { live });\n>  98 |     expect.soft(live, \"회의를 끝낸 화면에도 화자 분리 결과가 들어오지 않았습니다\").toBe(true);\n      |                                                           ^\n   99 |     await snap(page, \"종료화면-화자\");\n  100 |   });\n  101 | });"
+                      }
+                    }
+                  ],
+                  "startTime": "2026-09-24T04:35:25.968Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/qa/runs/20260924T043522Z/pw/flow-대표-동선-1-—-프로젝트·노트·참여자·녹음/test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/qa/runs/20260924T043522Z/pw/flow-대표-동선-1-—-프로젝트·노트·참여자·녹음/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/qa/runs/20260924T043522Z/pw/flow-대표-동선-1-—-프로젝트·노트·참여자·녹음/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/qa/tests/flow.spec.ts",
+                    "column": 59,
+                    "line": 98
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "f353db48c569834dc22b-4ca02b5e40b02727760f",
+          "file": "flow.spec.ts",
+          "line": 12,
+          "column": 5
+        },
+        {
+          "title": "대표 동선 2 — 분석 이후",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 1200000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 62358,
+                  "error": {
+                    "message": "Error: 보내기 전 회의록 칩 — 「그중 가장 급한 건 뭐야?」\n\n\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveCount\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator:  getByLabel('메시지').locator('[data-scope-chip=\"note\"]')\nExpected: \u001b[32m1\u001b[39m\nReceived: \u001b[31m0\u001b[39m\nTimeout:  10000ms\n\nCall log:\n\u001b[2m  - 보내기 전 회의록 칩 — 「그중 가장 급한 건 뭐야?」 with timeout 10000ms\u001b[22m\n\u001b[2m  - waiting for getByLabel('메시지').locator('[data-scope-chip=\"note\"]')\u001b[22m\n\u001b[2m    24 × locator resolved to 0 elements\u001b[22m\n\u001b[2m       - unexpected value \"0\"\u001b[22m\n",
+                    "stack": "Error: 보내기 전 회의록 칩 — 「그중 가장 급한 건 뭐야?」\n\n\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveCount\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator:  getByLabel('메시지').locator('[data-scope-chip=\"note\"]')\nExpected: \u001b[32m1\u001b[39m\nReceived: \u001b[31m0\u001b[39m\nTimeout:  10000ms\n\nCall log:\n\u001b[2m  - 보내기 전 회의록 칩 — 「그중 가장 급한 건 뭐야?」 with timeout 10000ms\u001b[22m\n\u001b[2m  - waiting for getByLabel('메시지').locator('[data-scope-chip=\"note\"]')\u001b[22m\n\u001b[2m    24 × locator resolved to 0 elements\u001b[22m\n\u001b[2m       - unexpected value \"0\"\u001b[22m\n\n    at ask (/qa/tests/flow.spec.ts:222:88)\n    at /qa/tests/flow.spec.ts:248:5\n    at /qa/tests/flow.spec.ts:245:3",
+                    "location": {
+                      "file": "/qa/tests/flow.spec.ts",
+                      "column": 88,
+                      "line": 222
+                    },
+                    "snippet": "  220 |     const before = await page.getByTestId(\"assistant-message\").count();\n  221 |     const box = page.getByLabel(\"메시지\");\n> 222 |     await expect.soft(box.locator('[data-scope-chip=\"note\"]'), `보내기 전 회의록 칩 — 「${q}」`).toHaveCount(1, { timeout: 10_000 });\n      |                                                                                        ^\n  223 |     const chips = await box.locator('[data-scope-chip=\"note\"]').count();\n  224 |     // 🔴 click()+End 로는 캐럿이 칩(contenteditable=false) 쪽에 걸려 글자가 안 들어갔습니다 — 칩만 보내고 통과로 읽혔습니다(run 20260923T133810Z).\n  225 |     //    캐럿을 편집기 맨 끝에 직접 두고 치고, 편집기와 요청 본문 둘 다에 질문이 들어갔는지 봅니다."
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/qa/tests/flow.spec.ts",
+                        "column": 88,
+                        "line": 222
+                      },
+                      "message": "Error: 보내기 전 회의록 칩 — 「그중 가장 급한 건 뭐야?」\n\n\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveCount\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator:  getByLabel('메시지').locator('[data-scope-chip=\"note\"]')\nExpected: \u001b[32m1\u001b[39m\nReceived: \u001b[31m0\u001b[39m\nTimeout:  10000ms\n\nCall log:\n\u001b[2m  - 보내기 전 회의록 칩 — 「그중 가장 급한 건 뭐야?」 with timeout 10000ms\u001b[22m\n\u001b[2m  - waiting for getByLabel('메시지').locator('[data-scope-chip=\"note\"]')\u001b[22m\n\u001b[2m    24 × locator resolved to 0 elements\u001b[22m\n\u001b[2m       - unexpected value \"0\"\u001b[22m\n\n\n  220 |     const before = await page.getByTestId(\"assistant-message\").count();\n  221 |     const box = page.getByLabel(\"메시지\");\n> 222 |     await expect.soft(box.locator('[data-scope-chip=\"note\"]'), `보내기 전 회의록 칩 — 「${q}」`).toHaveCount(1, { timeout: 10_000 });\n      |                                                                                        ^\n  223 |     const chips = await box.locator('[data-scope-chip=\"note\"]').count();\n  224 |     // 🔴 click()+End 로는 캐럿이 칩(contenteditable=false) 쪽에 걸려 글자가 안 들어갔습니다 — 칩만 보내고 통과로 읽혔습니다(run 20260923T133810Z).\n  225 |     //    캐럿을 편집기 맨 끝에 직접 두고 치고, 편집기와 요청 본문 둘 다에 질문이 들어갔는지 봅니다.\n    at ask (/qa/tests/flow.spec.ts:222:88)\n    at /qa/tests/flow.spec.ts:248:5\n    at /qa/tests/flow.spec.ts:245:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "화자 분리 결과",
+                      "duration": 4563
+                    },
+                    {
+                      "title": "화자 지정 — 두 화자에 참여자를 붙인다",
+                      "duration": 3355
+                    },
+                    {
+                      "title": "분석 → 요약 검토 화면",
+                      "duration": 3304
+                    },
+                    {
+                      "title": "요약 수정",
+                      "duration": 2266
+                    },
+                    {
+                      "title": "검토 완료",
+                      "duration": 2663
+                    },
+                    {
+                      "title": "할 일 확인·수정",
+                      "duration": 6422
+                    },
+                    {
+                      "title": "에이전트 채팅 — 질의·연속 질의·새 대화",
+                      "duration": 27954,
+                      "error": {
+                        "message": "Error: 보내기 전 회의록 칩 — 「그중 가장 급한 건 뭐야?」\n\n\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveCount\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator:  getByLabel('메시지').locator('[data-scope-chip=\"note\"]')\nExpected: \u001b[32m1\u001b[39m\nReceived: \u001b[31m0\u001b[39m\nTimeout:  10000ms\n\nCall log:\n\u001b[2m  - 보내기 전 회의록 칩 — 「그중 가장 급한 건 뭐야?」 with timeout 10000ms\u001b[22m\n\u001b[2m  - waiting for getByLabel('메시지').locator('[data-scope-chip=\"note\"]')\u001b[22m\n\u001b[2m    24 × locator resolved to 0 elements\u001b[22m\n\u001b[2m       - unexpected value \"0\"\u001b[22m\n",
+                        "stack": "Error: 보내기 전 회의록 칩 — 「그중 가장 급한 건 뭐야?」\n\n\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveCount\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator:  getByLabel('메시지').locator('[data-scope-chip=\"note\"]')\nExpected: \u001b[32m1\u001b[39m\nReceived: \u001b[31m0\u001b[39m\nTimeout:  10000ms\n\nCall log:\n\u001b[2m  - 보내기 전 회의록 칩 — 「그중 가장 급한 건 뭐야?」 with timeout 10000ms\u001b[22m\n\u001b[2m  - waiting for getByLabel('메시지').locator('[data-scope-chip=\"note\"]')\u001b[22m\n\u001b[2m    24 × locator resolved to 0 elements\u001b[22m\n\u001b[2m       - unexpected value \"0\"\u001b[22m\n\n    at ask (/qa/tests/flow.spec.ts:222:88)\n    at /qa/tests/flow.spec.ts:248:5\n    at /qa/tests/flow.spec.ts:245:3",
+                        "location": {
+                          "file": "/qa/tests/flow.spec.ts",
+                          "column": 88,
+                          "line": 222
+                        },
+                        "snippet": "  220 |     const before = await page.getByTestId(\"assistant-message\").count();\n  221 |     const box = page.getByLabel(\"메시지\");\n> 222 |     await expect.soft(box.locator('[data-scope-chip=\"note\"]'), `보내기 전 회의록 칩 — 「${q}」`).toHaveCount(1, { timeout: 10_000 });\n      |                                                                                        ^\n  223 |     const chips = await box.locator('[data-scope-chip=\"note\"]').count();\n  224 |     // 🔴 click()+End 로는 캐럿이 칩(contenteditable=false) 쪽에 걸려 글자가 안 들어갔습니다 — 칩만 보내고 통과로 읽혔습니다(run 20260923T133810Z).\n  225 |     //    캐럿을 편집기 맨 끝에 직접 두고 치고, 편집기와 요청 본문 둘 다에 질문이 들어갔는지 봅니다."
+                      }
+                    },
+                    {
+                      "title": "에이전트 채팅 — 담당자를 참여자 이름으로 답하는가",
+                      "duration": 6390
+                    }
+                  ],
+                  "startTime": "2026-09-24T04:43:46.784Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/qa/runs/20260924T043522Z/pw/flow-대표-동선-2-—-분석-이후/test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/qa/runs/20260924T043522Z/pw/flow-대표-동선-2-—-분석-이후/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/qa/runs/20260924T043522Z/pw/flow-대표-동선-2-—-분석-이후/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/qa/tests/flow.spec.ts",
+                    "column": 88,
+                    "line": 222
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "f353db48c569834dc22b-f8e44ed5a50db8a01906",
+          "file": "flow.spec.ts",
+          "line": 103,
+          "column": 5
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-09-24T04:35:24.989Z",
+    "duration": 568100.592,
+    "expected": 0,
+    "skipped": 0,
+    "unexpected": 2,
+    "flaky": 0
+  }
+}

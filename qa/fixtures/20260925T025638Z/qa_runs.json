@@ -1,0 +1,223 @@
+{
+ "run": {
+  "id": "20260925T025638Z",
+  "slot": 1,
+  "deployment_id": "dep_01M3B7KYQZCPTECXVCT9AQWYYW",
+  "data_gen_id": "data_01M38CJCFNX4ZA3R6ZHNATNCYT",
+  "combo": "smoke",
+  "specs": "[\"tests/flow.spec.ts\"]",
+  "actor": "ec2-user",
+  "source": "cli",
+  "pid": 1444504,
+  "status": "pass",
+  "exit_code": 0,
+  "passed": 2,
+  "failed": 0,
+  "flaky": 0,
+  "skipped": 0,
+  "ms": 275031,
+  "started_at": "2026-09-25T02:56:38.754Z",
+  "ended_at": "2026-09-25T03:01:18.990Z",
+  "queued_at": null,
+  "note": null,
+  "pruned_at": null
+ },
+ "steps": [
+  {
+   "run_id": "20260925T025638Z",
+   "test": "대표 동선 1 — 프로젝트·노트·참여자·녹음",
+   "idx": -1,
+   "title": "대표 동선 1 — 프로젝트·노트·참여자·녹음",
+   "status": "passed",
+   "ms": 198611,
+   "error": null
+  },
+  {
+   "run_id": "20260925T025638Z",
+   "test": "대표 동선 1 — 프로젝트·노트·참여자·녹음",
+   "idx": 0,
+   "title": "프로젝트 생성",
+   "status": "passed",
+   "ms": 3357,
+   "error": null
+  },
+  {
+   "run_id": "20260925T025638Z",
+   "test": "대표 동선 1 — 프로젝트·노트·참여자·녹음",
+   "idx": 1,
+   "title": "노트 생성",
+   "status": "passed",
+   "ms": 6948,
+   "error": null
+  },
+  {
+   "run_id": "20260925T025638Z",
+   "test": "대표 동선 1 — 프로젝트·노트·참여자·녹음",
+   "idx": 2,
+   "title": "참여자 추가·수정",
+   "status": "passed",
+   "ms": 4260,
+   "error": null
+  },
+  {
+   "run_id": "20260925T025638Z",
+   "test": "대표 동선 1 — 프로젝트·노트·참여자·녹음",
+   "idx": 3,
+   "title": "녹음 시작 — 원고 전체를 한 번 흘린다",
+   "status": "passed",
+   "ms": 117412,
+   "error": null
+  },
+  {
+   "run_id": "20260925T025638Z",
+   "test": "대표 동선 1 — 프로젝트·노트·참여자·녹음",
+   "idx": 4,
+   "title": "중지",
+   "status": "passed",
+   "ms": 6951,
+   "error": null
+  },
+  {
+   "run_id": "20260925T025638Z",
+   "test": "대표 동선 1 — 프로젝트·노트·참여자·녹음",
+   "idx": 5,
+   "title": "재개",
+   "status": "passed",
+   "ms": 11911,
+   "error": null
+  },
+  {
+   "run_id": "20260925T025638Z",
+   "test": "대표 동선 1 — 프로젝트·노트·참여자·녹음",
+   "idx": 6,
+   "title": "종료 — 응답 원문과 직후 GET 을 남깁니다",
+   "status": "passed",
+   "ms": 3257,
+   "error": null
+  },
+  {
+   "run_id": "20260925T025638Z",
+   "test": "대표 동선 1 — 프로젝트·노트·참여자·녹음",
+   "idx": 7,
+   "title": "종료한 그 화면에 화자 분리 결과가 스스로 들어오는가",
+   "status": "passed",
+   "ms": 35404,
+   "error": null
+  },
+  {
+   "run_id": "20260925T025638Z",
+   "test": "대표 동선 2 — 분석 이후",
+   "idx": -1,
+   "title": "대표 동선 2 — 분석 이후",
+   "status": "passed",
+   "ms": 64171,
+   "error": null
+  },
+  {
+   "run_id": "20260925T025638Z",
+   "test": "대표 동선 2 — 분석 이후",
+   "idx": 0,
+   "title": "화자 분리 결과",
+   "status": "passed",
+   "ms": 4505,
+   "error": null
+  },
+  {
+   "run_id": "20260925T025638Z",
+   "test": "대표 동선 2 — 분석 이후",
+   "idx": 1,
+   "title": "화자 지정 — 두 화자에 참여자를 붙인다",
+   "status": "passed",
+   "ms": 3490,
+   "error": null
+  },
+  {
+   "run_id": "20260925T025638Z",
+   "test": "대표 동선 2 — 분석 이후",
+   "idx": 2,
+   "title": "분석 → 요약 검토 화면",
+   "status": "passed",
+   "ms": 21075,
+   "error": null
+  },
+  {
+   "run_id": "20260925T025638Z",
+   "test": "대표 동선 2 — 분석 이후",
+   "idx": 3,
+   "title": "요약 수정",
+   "status": "passed",
+   "ms": 1597,
+   "error": null
+  },
+  {
+   "run_id": "20260925T025638Z",
+   "test": "대표 동선 2 — 분석 이후",
+   "idx": 4,
+   "title": "검토 완료",
+   "status": "passed",
+   "ms": 1594,
+   "error": null
+  },
+  {
+   "run_id": "20260925T025638Z",
+   "test": "대표 동선 2 — 분석 이후",
+   "idx": 5,
+   "title": "할 일 확인·수정",
+   "status": "passed",
+   "ms": 7305,
+   "error": null
+  },
+  {
+   "run_id": "20260925T025638Z",
+   "test": "대표 동선 2 — 분석 이후",
+   "idx": 6,
+   "title": "에이전트 채팅 — 질의·연속 질의·새 대화",
+   "status": "passed",
+   "ms": 15487,
+   "error": null
+  },
+  {
+   "run_id": "20260925T025638Z",
+   "test": "대표 동선 2 — 분석 이후",
+   "idx": 7,
+   "title": "에이전트 채팅 — 담당자를 참여자 이름으로 답하는가",
+   "status": "passed",
+   "ms": 4245,
+   "error": null
+  }
+ ],
+ "checks": [
+  {
+   "run_id": "20260925T025638Z",
+   "name": "chat-assignee",
+   "verdict": "pass",
+   "summary": "{\"q\":\"누가 무슨 할 일을 맡았어? 담당자 이름으로 알려줘\",\"a\":\"박지훈\\n\\n오늘 오후까지 마케팅팀에 푸시 알림 문구 검토 요청 보내기\\n고객 문의 대응 매뉴얼 작성\\n결제 실패 사례와 환불 절차를 추가해 금요일까지 매뉴얼 정리\\n이번 주 안에 부하 테스트를 한 번 더 실행하고 다음 회의에서 결과 공유\\n\\n이서연\\n\\n수요일까지 출시 공지 초안 작성 및 공유\",\"names\":[\"박지훈\",\"이서연\"],\"bad\":[]}"
+  },
+  {
+   "run_id": "20260925T025638Z",
+   "name": "observations",
+   "verdict": "note",
+   "summary": "{\"items\":[{\"kind\":\"speaker-assignee\",\"text\":\"담당이 화자 라벨(A·B)로 남은 할 일 5/5\"}]}"
+  },
+  {
+   "run_id": "20260925T025638Z",
+   "name": "transcript",
+   "verdict": "pass",
+   "summary": "{\"note\":\"0RQG5WV8VCGPS\",\"heard\":13,\"total\":13,\"mean\":0.966,\"labeled\":13,\"misassigned\":0,\"voice_label\":{\"Yuna\":\"A\",\"Reed\":\"B\"},\"reasons\":[]}"
+  }
+ ],
+ "deployment": {
+  "id": "dep_01M3B7KYQZCPTECXVCT9AQWYYW",
+  "slot": 1,
+  "status": "ok",
+  "req_server": "74e0848462ad8377b368c960dac33b39c5825468",
+  "req_ai": "f632f60a9f3740b92f4b34c6457fe03c58ea6209",
+  "req_web": "8d7196350b3164db476a6c83f8c10db4e21e280a",
+  "act_server": "74e0848462ad8377b368c960dac33b39c5825468",
+  "act_ai": "f632f60a9f3740b92f4b34c6457fe03c58ea6209",
+  "act_web": "8d7196350b3164db476a6c83f8c10db4e21e280a",
+  "lab_sha": "6ba60efeee2df3c717410e773e9b9639f57247f0",
+  "period": "dep_01M38CFTMQ4Z08393PVNC9NH4D"
+ },
+ "dumped_from": "platform/data/lab.db 2026-09-25"
+}

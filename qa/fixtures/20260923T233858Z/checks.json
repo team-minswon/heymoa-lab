@@ -1,0 +1,32 @@
+[
+ {
+  "name": "chat-assignee",
+  "verdict": "pass",
+  "summary": {
+   "q": "누가 무슨 할 일을 맡았어? 담당자 이름으로 알려줘",
+   "a": "박지훈\n\n오늘 오후까지 마케팅팀에 푸시 알림 문구 검토 요청 보내기\n결제 실패 사례와 환불 절차를 추가한 고객 문의 대응 매뉴얼을 금요일까지 정리하기\n서버 부하 테스트를 이번 주 안에 한 번 더 실행하고, 결과를 다음 회의 때 공유하기\n\n이서연\n\n출시 공지 초안을 수요일까지 작성해 공유하기",
+   "names": [
+    "박지훈",
+    "이서연"
+   ],
+   "bad": []
+  }
+ },
+ {
+  "name": "transcript",
+  "verdict": "pass",
+  "summary": {
+   "note": "0RQ4F26CTE8P9",
+   "heard": 13,
+   "total": 13,
+   "mean": 0.973,
+   "labeled": 13,
+   "misassigned": 0,
+   "voice_label": {
+    "Yuna": "A",
+    "Reed": "B"
+   },
+   "reasons": []
+  }
+ }
+]

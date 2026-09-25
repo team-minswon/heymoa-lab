@@ -1,0 +1,5 @@
+2026-09-25T02:53:37.069453658Z 2026-09-25T02:53:37.069Z  INFO [d05c8b40aa024370] 1 --- [nio-8080-exec-6] c.h.c.p.api.GlobalExceptionHandler       : InvalidRefreshTokenException 401 POST /v1/auth/refresh: 리프레시 요청 쿠키에 리프레시 토큰이 없습니다.
+2026-09-25T02:53:37.296170768Z 2026-09-25T02:53:37.295Z  INFO [bc9b63e09823495f] 1 --- [nio-8080-exec-8] c.h.c.p.api.GlobalExceptionHandler       : InvalidRefreshTokenException 401 POST /v1/auth/refresh: 리프레시 요청 쿠키에 리프레시 토큰이 없습니다.
+2026-09-25T02:53:38.224730137Z 2026-09-25T02:53:38.223Z  INFO [949373dc053e4253] 1 --- [nio-8080-exec-2] c.h.c.p.api.GlobalExceptionHandler       : InvalidRefreshTokenException 401 POST /v1/auth/refresh: 리프레시 요청 쿠키에 리프레시 토큰이 없습니다.
+2026-09-25T02:53:38.427409537Z 2026-09-25T02:53:38.427Z  INFO [798e0b47456e41f3] 1 --- [nio-8080-exec-9] c.h.c.p.api.GlobalExceptionHandler       : InvalidRefreshTokenException 401 POST /v1/auth/refresh: 리프레시 요청 쿠키에 리프레시 토큰이 없습니다.
+2026-09-25T02:53:39.950198659Z 2026-09-25T02:53:39.949Z  INFO [6ce66eb3ff4e4605] 1 --- [io-8080-exec-10] c.h.c.p.api.GlobalExceptionHandler       : InvalidRefreshTokenException 401 POST /v1/auth/refresh: 리프레시 요청 쿠키에 리프레시 토큰이 없습니다.

@@ -1,0 +1,40 @@
+2026-09-23T13:22:13.241862231Z   Finished TypeScript in 60s ...
+2026-09-23T13:22:13.271195657Z   Collecting page data using 1 worker ...
+2026-09-23T13:22:14.366194412Z ⚠ Using edge runtime on a page currently disables static generation for that page
+2026-09-23T13:22:14.648876730Z   Generating static pages using 1 worker (0/12) ...
+2026-09-23T13:22:14.865008351Z ⚠ metadataBase property in metadata export is not set for resolving social open graph or twitter images, using "http://localhost:3000". See https://nextjs.org/docs/app/api-reference/functions/generate-metadata#metadatabase
+2026-09-23T13:22:15.296530095Z   Generating static pages using 1 worker (3/12) 
+2026-09-23T13:22:15.659131468Z   Generating static pages using 1 worker (6/12) 
+2026-09-23T13:22:15.690898289Z   Generating static pages using 1 worker (9/12) 
+2026-09-23T13:22:15.714659344Z ✓ Generating static pages using 1 worker (12/12) in 1068ms
+2026-09-23T13:22:15.723566691Z   Finalizing page optimization ...
+2026-09-23T13:22:15.741522693Z 
+2026-09-23T13:22:15.744921844Z Route (app)
+2026-09-23T13:22:15.744943144Z ┌ ƒ /
+2026-09-23T13:22:15.745045895Z ├ ○ /_not-found
+2026-09-23T13:22:15.745068951Z ├ ƒ /auth/callback
+2026-09-23T13:22:15.745073226Z ├ ƒ /invite
+2026-09-23T13:22:15.745075663Z ├ ƒ /mock-oauth
+2026-09-23T13:22:15.745077936Z ├ ƒ /mock-review
+2026-09-23T13:22:15.745079987Z ├ ƒ /opengraph-image
+2026-09-23T13:22:15.745082235Z ├ ○ /privacy
+2026-09-23T13:22:15.745084262Z ├ ○ /robots.txt
+2026-09-23T13:22:15.745086395Z ├ ƒ /settings/integrations
+2026-09-23T13:22:15.745088430Z ├ ○ /sitemap.xml
+2026-09-23T13:22:15.745090571Z ├ ○ /terms
+2026-09-23T13:22:15.745092549Z ├ ƒ /w/[workspaceId]
+2026-09-23T13:22:15.745094674Z ├ ƒ /w/[workspaceId]/notes/[noteId]
+2026-09-23T13:22:15.745096799Z └ ƒ /w/[workspaceId]/tasks
+2026-09-23T13:22:15.745099179Z 
+2026-09-23T13:22:15.745101107Z 
+2026-09-23T13:22:15.745103125Z ƒ Proxy (Middleware)
+2026-09-23T13:22:15.745109246Z 
+2026-09-23T13:22:15.745111535Z ○  (Static)   prerendered as static content
+2026-09-23T13:22:15.745113693Z ƒ  (Dynamic)  server-rendered on demand
+2026-09-23T13:22:15.745115868Z 
+2026-09-23T13:22:16.225405619Z $ next start
+2026-09-23T13:22:16.828028625Z ▲ Next.js 16.3.3
+2026-09-23T13:22:16.828263673Z - Local:         http://localhost:3000
+2026-09-23T13:22:16.828272551Z - Network:       http://192.168.48.7:3000
+2026-09-23T13:22:16.828643319Z ✓ Ready in 327ms
+2026-09-23T13:22:16.911172587Z ✓ Running next.config.ts took 81ms

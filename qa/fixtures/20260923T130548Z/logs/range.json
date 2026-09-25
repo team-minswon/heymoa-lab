@@ -1,0 +1,29 @@
+{
+ "source": "qa/runs/20260923T130548Z/logs",
+ "pad_s": 60,
+ "windows": [
+  {
+   "test": "대표 동선 2 — 분석 이후",
+   "step": 7,
+   "from": "2026-09-23T13:09:51.876Z",
+   "to": "2026-09-23T13:12:03.445Z"
+  }
+ ],
+ "files": {
+  "server.log": {
+   "lines": 58,
+   "first": 54,
+   "last": 111
+  },
+  "ai.log": {
+   "lines": 75,
+   "first": 54,
+   "last": 128
+  },
+  "web.log": {
+   "lines": 0,
+   "first": null,
+   "last": null
+  }
+ }
+}

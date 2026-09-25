@@ -1,0 +1,41 @@
+{
+ "run": {
+  "id": "20260923T124813Z",
+  "slot": 1,
+  "deployment_id": "dep_01M374VBMCK23J05KRY1X795FT",
+  "data_gen_id": "data_01M374W02SYFYJS0P0TS0ZJGF6",
+  "combo": "smoke",
+  "specs": "[\"tests/flow.spec.ts\"]",
+  "actor": "ec2-user",
+  "source": "cli",
+  "pid": 342947,
+  "status": "cut",
+  "exit_code": 143,
+  "passed": null,
+  "failed": null,
+  "flaky": null,
+  "skipped": null,
+  "ms": null,
+  "started_at": "2026-09-23T12:48:14.473Z",
+  "ended_at": "2026-09-23T12:50:29.232Z",
+  "queued_at": null,
+  "note": null,
+  "pruned_at": null
+ },
+ "steps": [],
+ "checks": [],
+ "deployment": {
+  "id": "dep_01M374VBMCK23J05KRY1X795FT",
+  "slot": 1,
+  "status": "ok",
+  "req_server": "ebbd3b5d05b33613cfd84c14c886a945421ddb8d",
+  "req_ai": "5179b3d60aca510a2d9747f4c7537f7b5a6a5eaf",
+  "req_web": "8951cce311b6abdd4a59b51587bbf19712b8a80c",
+  "act_server": "ebbd3b5d05b33613cfd84c14c886a945421ddb8d",
+  "act_ai": "5179b3d60aca510a2d9747f4c7537f7b5a6a5eaf",
+  "act_web": "8951cce311b6abdd4a59b51587bbf19712b8a80c",
+  "lab_sha": "330bc55ed6e80079780caf24f59fa004d4608095",
+  "period": "dep_01M374VBMCK23J05KRY1X795FT"
+ },
+ "dumped_from": "platform/data/lab.db 2026-09-25"
+}

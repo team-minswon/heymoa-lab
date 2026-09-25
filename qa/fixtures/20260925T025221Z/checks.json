@@ -1,0 +1,9 @@
+[
+ {
+  "name": "transcript",
+  "verdict": "skip",
+  "summary": {
+   "reason": "대표 동선 노트가 없습니다 (two-accounts 만 돈 실행)"
+  }
+ }
+]

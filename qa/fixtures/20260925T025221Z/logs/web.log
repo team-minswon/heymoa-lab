@@ -1,0 +1,48 @@
+2026-09-25T02:52:57.899795370Z ✓ Compiled successfully in 30.3s
+2026-09-25T02:52:57.932336201Z   Running TypeScript ...
+2026-09-25T02:53:29.165428085Z   Finished TypeScript in 31.2s ...
+2026-09-25T02:53:29.172120542Z   Collecting page data using 1 worker ...
+2026-09-25T02:53:29.819691996Z ⚠ Using edge runtime on a page currently disables static generation for that page
+2026-09-25T02:53:30.034818093Z   Generating static pages using 1 worker (0/12) ...
+2026-09-25T02:53:30.198282520Z ⚠ metadataBase property in metadata export is not set for resolving social open graph or twitter images, using "http://localhost:3000". See https://nextjs.org/docs/app/api-reference/functions/generate-metadata#metadatabase
+2026-09-25T02:53:30.546558509Z   Generating static pages using 1 worker (3/12) 
+2026-09-25T02:53:30.663925576Z   Generating static pages using 1 worker (6/12) 
+2026-09-25T02:53:30.700523704Z   Generating static pages using 1 worker (9/12) 
+2026-09-25T02:53:30.723159976Z ✓ Generating static pages using 1 worker (12/12) in 688ms
+2026-09-25T02:53:30.731329629Z   Finalizing page optimization ...
+2026-09-25T02:53:30.738600070Z 
+2026-09-25T02:53:30.742202984Z Route (app)
+2026-09-25T02:53:30.742224424Z ┌ ƒ /
+2026-09-25T02:53:30.742229018Z ├ ○ /_not-found
+2026-09-25T02:53:30.742231775Z ├ ƒ /auth/callback
+2026-09-25T02:53:30.742234606Z ├ ƒ /invite
+2026-09-25T02:53:30.742236838Z ├ ƒ /mock-oauth
+2026-09-25T02:53:30.742239053Z ├ ƒ /mock-review
+2026-09-25T02:53:30.742241367Z ├ ƒ /opengraph-image
+2026-09-25T02:53:30.742261067Z ├ ○ /privacy
+2026-09-25T02:53:30.742263701Z ├ ○ /robots.txt
+2026-09-25T02:53:30.742266277Z ├ ƒ /settings/integrations
+2026-09-25T02:53:30.742268714Z ├ ○ /sitemap.xml
+2026-09-25T02:53:30.742270831Z ├ ○ /terms
+2026-09-25T02:53:30.742272932Z ├ ƒ /w/[workspaceId]
+2026-09-25T02:53:30.742274983Z ├ ƒ /w/[workspaceId]/notes/[noteId]
+2026-09-25T02:53:30.742277149Z └ ƒ /w/[workspaceId]/tasks
+2026-09-25T02:53:30.742283549Z 
+2026-09-25T02:53:30.742285830Z 
+2026-09-25T02:53:30.742288004Z ƒ Proxy (Middleware)
+2026-09-25T02:53:30.742430804Z 
+2026-09-25T02:53:30.742691206Z ○  (Static)   prerendered as static content
+2026-09-25T02:53:30.742702414Z ƒ  (Dynamic)  server-rendered on demand
+2026-09-25T02:53:30.742838240Z 
+2026-09-25T02:53:31.060761778Z $ next start
+2026-09-25T02:53:31.446646948Z ▲ Next.js 16.3.3
+2026-09-25T02:53:31.446938095Z - Local:         http://localhost:3000
+2026-09-25T02:53:31.446969823Z - Network:       http://192.168.80.6:3000
+2026-09-25T02:53:31.447379983Z ✓ Ready in 219ms
+2026-09-25T02:53:31.502949227Z ✓ Running next.config.ts took 54ms
+2026-09-25T02:53:37.335211566Z ⨯ Error [AuthRefreshError]: Authentication refresh failed.
+2026-09-25T02:53:37.335245051Z     at <unknown> (.next/server/chunks/ssr/_051wul6._.js:1:1559)
+2026-09-25T02:53:37.335249244Z     at async m (.next/server/chunks/ssr/_051wul6._.js:1:2373) {
+2026-09-25T02:53:37.335252025Z   expired: true,
+2026-09-25T02:53:37.335254273Z   digest: '3415157185'
+2026-09-25T02:53:37.335256727Z }

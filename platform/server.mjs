@@ -936,7 +936,10 @@ function qaBaseline(r, base) {
       FROM qa_runs r LEFT JOIN deployments d ON d.id = r.deployment_id`;
   if (!base && !r.combo) return null;
   const b = base ? db.prepare(`${cols} WHERE r.id = ?`).get(base)
-    : db.prepare(`${cols} WHERE r.combo = ? AND r.status = 'pass' AND r.started_at < ? ORDER BY r.started_at DESC LIMIT 1`).get(r.combo, r.started_at);
+    // 가짜 업체 실행과 진짜 실행은 서로의 기준이 되지 않습니다 — 소요·새 실패가 섞입니다(fakes 가 같은 배포끼리만).
+    : db.prepare(`${cols} WHERE r.combo = ? AND r.status = 'pass' AND r.started_at < ?
+        AND COALESCE(json_extract(d.config, '$.fakes'), '[]') = COALESCE((SELECT json_extract(config, '$.fakes') FROM deployments WHERE id = ?), '[]')
+        ORDER BY r.started_at DESC LIMIT 1`).get(r.combo, r.started_at, r.deployment_id ?? null);
   // 없으면 null — undefined 면 JSON 에서 키가 빠져 명세(QaRunDetail.baseline 필수)와 어긋납니다.
   return !b ? null : { id: b.id, at: b.started_at, deploymentId: b.deployment_id,
     wallMs: b.ended_at ? Date.parse(b.ended_at) - Date.parse(b.started_at) : null,

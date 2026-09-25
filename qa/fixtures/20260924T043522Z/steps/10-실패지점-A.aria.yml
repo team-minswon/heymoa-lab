@@ -1,0 +1,179 @@
+# https://env-001.realillust.com/w/0QA000000W001/notes/0RQ6JX8HVCGQW?view=full&tab=transcript
+- link "본문으로 건너뛰기":
+  - /url: "#main"
+- main:
+  - button "워크스페이스 전환": Q QA 워크스페이스
+  - navigation "워크스페이스":
+    - list:
+      - listitem:
+        - button "모든 노트"
+      - listitem:
+        - link "할 일":
+          - /url: /w/0QA000000W001/tasks
+    - button "프로젝트"
+    - button "새 프로젝트"
+    - list:
+      - listitem:
+        - button "QA 09-24 04:35:25"
+        - button "QA 09-24 04:35:25 프로젝트 메뉴"
+  - button "박 박지훈 qa-a@lab.invalid":
+    - text: 박
+    - paragraph: 박지훈
+    - paragraph: qa-a@lab.invalid
+  - main:
+    - navigation "현재 위치": HeyMoa / QA 09-24 04:35:25
+    - button "새 노트"
+    - button "알림"
+    - heading "QA 09-24 04:35:25" [level=2]
+    - paragraph: 1개의 회의 기록 · 발화와 결정이 시간순으로 보관됩니다.
+    - heading "2026년 9월 24일 (목)" [level=2]
+    - article:
+      - link "QA 회의 09-24 04:35:25 노트 열기":
+        - /url: /w/0QA000000W001/notes/0RQ6JX8HVCGQW?view=side&tab=details
+        - heading "QA 회의 09-24 04:35:25" [level=3]
+        - text: 종료됨 기록 2분 참여 2명
+      - button "QA 회의 09-24 04:35:25 노트 메뉴"
+    - status "회의 상태 변경": 회의 상태가 종료됨으로 변경되었습니다.
+    - group "창 제어":
+      - button "목록으로"
+      - button "사이드 뷰로 보기"
+    - text: 종료됨 QA 회의 09-24 04:35:25
+    - tablist:
+      - tab "정보"
+      - tab "스크립트" [selected]
+      - tab "요약"
+    - button "노트 메뉴"
+    - tabpanel "스크립트":
+      - button "복사"
+      - article:
+        - time: 00:00
+        - paragraph: 회의를 시작하겠습니다.
+      - article:
+        - time: 00:01
+        - paragraph: 먼저 결제 화면 진행 상황부터 공유해 주시겠어요?
+      - article:
+        - time: 00:04
+        - paragraph: 네, 결제 화면은 디자인 검수를 마쳤고 카드 결제 연동은 어제 테스트 환경에서 성공했습니다.
+      - article:
+        - time: 00:12
+        - paragraph: 다만 간편 결제는 아직 심사 중입니다.
+      - article:
+        - time: 00:16
+        - paragraph: 간편 결제 심사는 언제쯤 끝날 것 같나요?
+      - article:
+        - time: 00:19
+        - paragraph: 출시 일정에 영향이 있으면 미리 알아야 해서요.
+      - article:
+        - time: 00:22
+        - paragraph: 업체 답변으로는 목요일까지 결과가 나온다고 합니다.
+      - article:
+        - time: 00:26
+        - paragraph: 늦어지면 간편 결제는 빼고 카드 결제만으로 먼저 출시하는 게 좋겠습니다.
+      - article:
+        - time: 00:33
+        - paragraph: 좋습니다.
+      - article:
+        - time: 00:33
+        - paragraph: 그럼 간편 결제는 선택 사항으로 두고, 목요일에 다시 판단하죠.
+      - article:
+        - time: 00:37
+        - paragraph: 다음은 알림 기능입니다.
+      - article:
+        - time: 00:39
+        - paragraph: 푸시 알림 문구 검토는 끝났나요?
+      - article:
+        - time: 00:42
+        - paragraph: 문구는 마케팅팀 검토가 남아 있습니다.
+      - article:
+        - time: 00:45
+        - paragraph: 제가 오늘 오후까지 마케팅팀에 검토 요청을 보내겠습니다.
+      - article:
+        - time: 00:50
+        - paragraph: 네, 부탁드립니다.
+      - article:
+        - time: 00:51
+        - paragraph: 저는 출시 공지 초안을 수요일까지 작성해서 공유하겠습니다.
+      - article:
+        - time: 00:55
+        - paragraph: 그리고 고객 문의 대응 매뉴얼은 지훈 님이 맡아 주시겠어요?
+      - article:
+        - time: 00:59
+        - paragraph: 네, 매뉴얼은 제가 맡을게요.
+      - article:
+        - time: 01:01
+        - paragraph: 결제 실패 사례와 환불 절차를 추가해서 금요일까지 정리하겠습니다.
+      - article:
+        - time: 01:07
+        - paragraph: 좋아요.
+      - article:
+        - time: 01:08
+        - paragraph: 마지막으로 서버 부하 테스트는 어떻게 할까요?
+      - article:
+        - time: 01:10
+        - paragraph: 지난번에 동시 접속이 몰렸을 때 응답이 느려졌잖아요.
+      - article:
+        - time: 01:14
+        - paragraph: 이번 주 안에 부하 테스트를 한 번 더 돌리고 결과를 다음 회의 때 공유하겠습니다.
+      - article:
+        - time: 01:20
+        - paragraph: 목표는 동시 접속 1,000명에서 응답 시간 1초 이내입니다.
+      - article:
+        - time: 01:25
+        - paragraph: 정리하면, 간편 결제는 목요일에 판단하고, 알림 문구 검토 요청은 오늘, 매뉴얼은 금요일까지 지훈 님이, 출시 공지는 수요일까지 제가 맡습니다.
+      - article:
+        - time: 01:34
+        - paragraph: 부하 테스트는 이번 주 안입니다.
+      - article:
+        - time: 01:36
+        - paragraph: 다른 의견 있으신가요?
+      - article:
+        - time: 01:38
+        - paragraph: 없습니다.
+      - article:
+        - time: 01:39
+        - paragraph: 서연 님, 이대로 진행하면 될 것 같습니다.
+      - article:
+        - time: 01:43
+        - paragraph: 네, 수고하셨습니다.
+      - article:
+        - time: 01:45
+        - paragraph: 회의 마치겠습니다.
+      - article:
+        - time: 01:47
+        - paragraph: 안녕하세요.
+      - article:
+        - time: 01:47
+        - paragraph: 오늘은 다음 주 출시 준비 회의를 시작하겠습니다.
+      - article:
+        - time: 01:50
+        - paragraph: 먼저 결제 화면 진행합니다.
+      - time: 01:56
+      - paragraph: 잠깐 중지했습니다
+      - article:
+        - time: 01:56
+        - paragraph: 다음 주 출시 준비 회의를 시작하겠습니다.
+      - article:
+        - time: 01:58
+        - paragraph: 먼저 결제 화면 진행 상황부터 공유해 주시겠어요?
+      - article:
+        - time: 02:02
+        - paragraph: 네, 결제 화면은 디자인 검수를 마쳤고 카드 결제 연동은 어제 테스트 완료입니다.
+      - button "맨 아래로"
+    - tablist "에이전트":
+      - tab "실시간 정리"
+      - tab "내 에이전트" [selected]
+    - paragraph: 나만 보는 대화 · 현재 회의 범위
+    - tabpanel "내 에이전트":
+      - complementary "개인 챗봇":
+        - paragraph: 새 대화
+        - paragraph
+        - button "새 대화"
+        - button "기록"
+        - paragraph: 아직 시작된 대화가 없습니다.
+        - button "지난 회의에서 정한 것만 정리해줘"
+        - button "남은 액션 아이템이 뭐야?"
+        - button "논의된 이슈를 Linear 이슈로 만들어줘"
+        - textbox "메시지": "@로 프로젝트·회의록을 참조해 물어보세요"
+        - button "보내기"
+- alert
+- region "Notifications"

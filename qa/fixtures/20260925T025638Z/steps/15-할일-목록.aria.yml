@@ -1,0 +1,121 @@
+# https://env-001.realillust.com/w/0QA000000W001/tasks
+- link "본문으로 건너뛰기":
+  - /url: "#main"
+- main:
+  - button "워크스페이스 전환": Q QA 워크스페이스
+  - navigation "워크스페이스":
+    - list:
+      - listitem:
+        - button "모든 노트"
+      - listitem:
+        - link "할 일":
+          - /url: /w/0QA000000W001/tasks
+    - button "프로젝트"
+    - button "새 프로젝트"
+    - list:
+      - listitem:
+        - button "QA 09-25 02:56:41"
+        - button "QA 09-25 02:56:41 프로젝트 메뉴"
+      - listitem:
+        - button "QA 09-24 04:35:25"
+        - button "QA 09-24 04:35:25 프로젝트 메뉴"
+  - button "박지훈 qa-a@lab.invalid":
+    - paragraph: 박지훈
+    - paragraph: qa-a@lab.invalid
+  - main:
+    - navigation "현재 위치": HeyMoa / 할 일
+    - button "새 노트"
+    - button "알림"
+    - heading "할 일" [level=2]
+    - paragraph: 프로젝트 2개 · 진행 중 11개
+    - radiogroup "할 일 상태":
+      - radio "진행 중 11" [checked]
+      - radio "완료 0"
+      - radio "취소 0"
+    - button "내 할 일"
+    - combobox "프로젝트": 프로젝트 전체
+    - button "할 일 추가"
+    - text: 내용 프로젝트 담당 기한
+    - region "기한 지남":
+      - heading "기한 지남 2" [level=3]
+      - list:
+        - listitem:
+          - button "오늘 오후까지 마케팅팀에 푸시 알림 문구 검토 요청을 보낸다. (QA 수정) 완료로 표시"
+          - button "오늘 오후까지 마케팅팀에 푸시 알림 문구 검토 요청을 보낸다. (QA 수정)"
+          - text: QA 09-24 04:35:25
+          - combobox "담당 박지훈 바꾸기": 박지훈
+          - button "기한 9월 24일 (목) 바꾸기": 9월 24일 (목)
+        - listitem:
+          - button "오늘까지 마케팅팀에 푸시 알림 문구 검토 요청을 보낸다. 완료로 표시"
+          - button "오늘까지 마케팅팀에 푸시 알림 문구 검토 요청을 보낸다."
+          - text: QA 09-24 04:35:25
+          - combobox "담당 박지훈 바꾸기": 박지훈
+          - button "기한 9월 24일 (목) 바꾸기": 9월 24일 (목)
+    - region "이번 주":
+      - heading "이번 주 5" [level=3]
+      - list:
+        - listitem:
+          - button "결제 실패 사례와 환불 절차를 추가한 고객 문의 대응 매뉴얼을 금요일까지 정리한다. 완료로 표시"
+          - button "결제 실패 사례와 환불 절차를 추가한 고객 문의 대응 매뉴얼을 금요일까지 정리한다."
+          - button "이력"
+          - button "수정"
+          - text: QA 09-25 02:56:41
+          - combobox "담당 박지훈 바꾸기": 박지훈
+          - button "기한 9월 25일 (금) 바꾸기": 9월 25일 (금)
+        - listitem:
+          - button "금요일까지 지훈 님이 고객 문의 대응 매뉴얼을 정리한다. 완료로 표시"
+          - button "금요일까지 지훈 님이 고객 문의 대응 매뉴얼을 정리한다."
+          - text: QA 09-24 04:35:25
+          - combobox "담당 박지훈 바꾸기": 박지훈
+          - button "기한 9월 25일 (금) 바꾸기": 9월 25일 (금)
+        - listitem:
+          - button "오늘 오후까지 마케팅팀에 푸시 알림 문구 검토 요청을 보낸다. 완료로 표시"
+          - button "오늘 오후까지 마케팅팀에 푸시 알림 문구 검토 요청을 보낸다."
+          - text: QA 09-25 02:56:41
+          - combobox "담당 박지훈 바꾸기": 박지훈
+          - button "기한 9월 25일 (금) 바꾸기": 9월 25일 (금)
+        - listitem:
+          - button "이번 주 안에 부하 테스트를 진행한다. 완료로 표시"
+          - button "이번 주 안에 부하 테스트를 진행한다."
+          - text: QA 09-24 04:35:25
+          - combobox "담당 박지훈 바꾸기": 박지훈
+          - button "기한 9월 27일 (일) 바꾸기": 9월 27일 (일)
+        - listitem:
+          - button "이번 주 안에 부하 테스트를 한 번 더 실행하고 결과를 다음 회의에서 공유한다. 완료로 표시"
+          - button "이번 주 안에 부하 테스트를 한 번 더 실행하고 결과를 다음 회의에서 공유한다."
+          - text: QA 09-25 02:56:41
+          - combobox "담당 박지훈 바꾸기": 박지훈
+          - button "기한 9월 27일 (일) 바꾸기": 9월 27일 (일)
+    - region "다음 주 이후":
+      - heading "다음 주 이후 3" [level=3]
+      - list:
+        - listitem:
+          - button "수요일까지 출시 공지 초안을 작성해서 공유한다. 완료로 표시"
+          - button "수요일까지 출시 공지 초안을 작성해서 공유한다."
+          - text: QA 09-24 04:35:25
+          - combobox "담당 이서연 바꾸기": 이서연
+          - button "기한 9월 30일 (수) 바꾸기": 9월 30일 (수)
+        - listitem:
+          - button "수요일까지 출시 공지 초안을 작성해서 공유한다. 완료로 표시"
+          - button "수요일까지 출시 공지 초안을 작성해서 공유한다."
+          - text: QA 09-24 04:35:25
+          - combobox "담당 이서연 바꾸기": 이서연
+          - button "기한 9월 30일 (수) 바꾸기": 9월 30일 (수)
+        - listitem:
+          - button "수요일까지 출시 공지 초안을 작성해서 공유한다. 완료로 표시"
+          - button "수요일까지 출시 공지 초안을 작성해서 공유한다."
+          - text: QA 09-25 02:56:41
+          - combobox "담당 이서연 바꾸기": 이서연
+          - button "기한 9월 30일 (수) 바꾸기": 9월 30일 (수)
+    - region "기한 없음":
+      - heading "기한 없음 1" [level=3]
+      - list:
+        - listitem:
+          - button "고객 문의 대응 매뉴얼을 맡아 작성한다. 완료로 표시"
+          - button "고객 문의 대응 매뉴얼을 맡아 작성한다."
+          - text: QA 09-25 02:56:41
+          - combobox "담당 박지훈 바꾸기": 박지훈
+          - button "기한 정하기"
+  - button "개인 챗봇 열기"
+- alert
+- region "Notifications"

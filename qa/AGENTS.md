@@ -24,6 +24,8 @@ Playwright 단계 결과(`qa_steps`)·전사 대조와 채팅 담당자 판정(`
 aws s3 sync s3://heymoa-lab-audio/qa/runs/<ID>/ ~/Desktop/heymoa/lab-evidence/qa-runs/<ID>/ --profile heymoa
 ```
 
+`qa/runs` 는 prune 과 S3 만료로 사라집니다. 분류 규칙이 읽는 실행 조각은 `qa/fixtures/<RUN>/` 에 **복사해** git 에 둡니다(prune 대상 아님). 무엇이 들었는지는 [`fixtures/README.md`](fixtures/README.md).
+
 ## 조합
 
 정본은 `run.sh` 맨 위 `COMBOS` — `qa/run.sh --list`. 고를 테스트만 보기: `qa/run.sh 1 <조합> --list`.

@@ -1,0 +1,427 @@
+{
+  "config": {
+    "argv": [
+      "/usr/bin/node",
+      "/qa/node_modules/.bin/playwright",
+      "test",
+      "tests/flow.spec.ts",
+      "tests/special.spec.ts"
+    ],
+    "configFile": "/qa/playwright.config.ts",
+    "rootDir": "/qa/tests",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/qa/runs/20260923T130548Z/pw",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "/qa/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 1200000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "runs/20260923T130548Z/result.json"
+        }
+      ],
+      [
+        "html",
+        {
+          "outputFolder": "runs/20260923T130548Z/html",
+          "open": "never"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.61.1",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "flow.spec.ts",
+      "file": "flow.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "대표 동선 1 — 프로젝트·노트·참여자·녹음",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 1200000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 185632,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "프로젝트 생성",
+                      "duration": 4610
+                    },
+                    {
+                      "title": "노트 생성",
+                      "duration": 7264
+                    },
+                    {
+                      "title": "참여자 추가·수정",
+                      "duration": 5916
+                    },
+                    {
+                      "title": "녹음 시작 — 원고 전체를 한 번 흘린다",
+                      "duration": 118561
+                    },
+                    {
+                      "title": "중지",
+                      "duration": 7007
+                    },
+                    {
+                      "title": "재개",
+                      "duration": 11921
+                    },
+                    {
+                      "title": "종료 — 응답 원문과 직후 GET 을 남깁니다",
+                      "duration": 3026
+                    },
+                    {
+                      "title": "종료한 그 화면에 화자 분리 결과가 스스로 들어오는가",
+                      "duration": 20413
+                    }
+                  ],
+                  "startTime": "2026-09-23T13:06:48.722Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/qa/runs/20260923T130548Z/pw/flow-대표-동선-1-—-프로젝트·노트·참여자·녹음/test-finished-1.png"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/qa/runs/20260923T130548Z/pw/flow-대표-동선-1-—-프로젝트·노트·참여자·녹음/trace.zip"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "f353db48c569834dc22b-4ca02b5e40b02727760f",
+          "file": "flow.spec.ts",
+          "line": 12,
+          "column": 5
+        },
+        {
+          "title": "대표 동선 2 — 분석 이후",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 1200000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 63883,
+                  "error": {
+                    "message": "Error: 채팅 답에 담당자 이름이 없습니다 — 이름 없음 · 금지어 없음\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m\"pass\"\u001b[39m\nReceived: \u001b[31m\"fail\"\u001b[39m",
+                    "stack": "Error: 채팅 답에 담당자 이름이 없습니다 — 이름 없음 · 금지어 없음\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m\"pass\"\u001b[39m\nReceived: \u001b[31m\"fail\"\u001b[39m\n    at /qa/tests/flow.spec.ts:247:111\n    at /qa/tests/flow.spec.ts:238:3",
+                    "location": {
+                      "file": "/qa/tests/flow.spec.ts",
+                      "column": 111,
+                      "line": 247
+                    },
+                    "snippet": "  245 |     const verdict = names.length && !bad.length ? \"pass\" : \"fail\";\n  246 |     note(\"chat-assignee\", { q, a: a.slice(0, 1500), names, bad, verdict });\n> 247 |     expect.soft(verdict, `채팅 답에 담당자 이름이 없습니다 — 이름 ${names.join(\",\") || \"없음\"} · 금지어 ${bad.join(\",\") || \"없음\"}`).toBe(\"pass\");\n      |                                                                                                               ^\n  248 |     await snap(page, \"채팅-담당자\");\n  249 |   });\n  250 | });"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/qa/tests/flow.spec.ts",
+                        "column": 111,
+                        "line": 247
+                      },
+                      "message": "Error: 채팅 답에 담당자 이름이 없습니다 — 이름 없음 · 금지어 없음\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m\"pass\"\u001b[39m\nReceived: \u001b[31m\"fail\"\u001b[39m\n\n  245 |     const verdict = names.length && !bad.length ? \"pass\" : \"fail\";\n  246 |     note(\"chat-assignee\", { q, a: a.slice(0, 1500), names, bad, verdict });\n> 247 |     expect.soft(verdict, `채팅 답에 담당자 이름이 없습니다 — 이름 ${names.join(\",\") || \"없음\"} · 금지어 ${bad.join(\",\") || \"없음\"}`).toBe(\"pass\");\n      |                                                                                                               ^\n  248 |     await snap(page, \"채팅-담당자\");\n  249 |   });\n  250 | });\n    at /qa/tests/flow.spec.ts:247:111\n    at /qa/tests/flow.spec.ts:238:3"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "화자 분리 결과",
+                      "duration": 5007
+                    },
+                    {
+                      "title": "화자 지정 — 두 화자에 참여자를 붙인다",
+                      "duration": 3279
+                    },
+                    {
+                      "title": "분석 → 요약 검토 화면",
+                      "duration": 15293
+                    },
+                    {
+                      "title": "요약 수정",
+                      "duration": 2001
+                    },
+                    {
+                      "title": "검토 완료",
+                      "duration": 2240
+                    },
+                    {
+                      "title": "할 일 확인·수정",
+                      "duration": 7214
+                    },
+                    {
+                      "title": "에이전트 채팅 — 질의·연속 질의·새 대화",
+                      "duration": 17280
+                    },
+                    {
+                      "title": "에이전트 채팅 — 담당자를 참여자 이름으로 답하는가",
+                      "duration": 6513,
+                      "error": {
+                        "message": "Error: 채팅 답에 담당자 이름이 없습니다 — 이름 없음 · 금지어 없음\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m\"pass\"\u001b[39m\nReceived: \u001b[31m\"fail\"\u001b[39m",
+                        "stack": "Error: 채팅 답에 담당자 이름이 없습니다 — 이름 없음 · 금지어 없음\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m\"pass\"\u001b[39m\nReceived: \u001b[31m\"fail\"\u001b[39m\n    at /qa/tests/flow.spec.ts:247:111\n    at /qa/tests/flow.spec.ts:238:3",
+                        "location": {
+                          "file": "/qa/tests/flow.spec.ts",
+                          "column": 111,
+                          "line": 247
+                        },
+                        "snippet": "  245 |     const verdict = names.length && !bad.length ? \"pass\" : \"fail\";\n  246 |     note(\"chat-assignee\", { q, a: a.slice(0, 1500), names, bad, verdict });\n> 247 |     expect.soft(verdict, `채팅 답에 담당자 이름이 없습니다 — 이름 ${names.join(\",\") || \"없음\"} · 금지어 ${bad.join(\",\") || \"없음\"}`).toBe(\"pass\");\n      |                                                                                                               ^\n  248 |     await snap(page, \"채팅-담당자\");\n  249 |   });\n  250 | });"
+                      }
+                    }
+                  ],
+                  "startTime": "2026-09-23T13:09:59.562Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/qa/runs/20260923T130548Z/pw/flow-대표-동선-2-—-분석-이후/test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/qa/runs/20260923T130548Z/pw/flow-대표-동선-2-—-분석-이후/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/qa/runs/20260923T130548Z/pw/flow-대표-동선-2-—-분석-이후/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/qa/tests/flow.spec.ts",
+                    "column": 111,
+                    "line": 247
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "f353db48c569834dc22b-f8e44ed5a50db8a01906",
+          "file": "flow.spec.ts",
+          "line": 103,
+          "column": 5
+        }
+      ]
+    },
+    {
+      "title": "special.spec.ts",
+      "file": "special.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "S1 — A 가 녹음하는 중에 B 가 회의를 종료한다",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 1200000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 92668,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "A 녹음 시작 → B 화면이 따라온다",
+                      "duration": 37172
+                    },
+                    {
+                      "title": "B 종료 — A 의 ACTIVE 세션이 서버에서 끊긴다",
+                      "duration": 24375
+                    }
+                  ],
+                  "startTime": "2026-09-23T13:11:07.368Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/qa/runs/20260923T130548Z/pw/special-S1-—-A-가-녹음하는-중에-B-가-회의를-종료한다/test-finished-1.png"
+                    },
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/qa/runs/20260923T130548Z/pw/special-S1-—-A-가-녹음하는-중에-B-가-회의를-종료한다/test-finished-2.png"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/qa/runs/20260923T130548Z/pw/special-S1-—-A-가-녹음하는-중에-B-가-회의를-종료한다/trace.zip"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "0721ef9c1646b2af75cb-7d642246a0686ef3023c",
+          "file": "special.spec.ts",
+          "line": 46,
+          "column": 5
+        },
+        {
+          "title": "S4 — A·B 교대: 거부 → A 중지 → B 재개 → B 중지 → A 종료",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 1200000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 122278,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "A 시작 · B 는 녹음 중에 시작할 수 없다",
+                      "duration": 27968
+                    },
+                    {
+                      "title": "A 중지 → B 화면 중지됨",
+                      "duration": 7203
+                    },
+                    {
+                      "title": "B 재개 → A 화면 기록 중",
+                      "duration": 26198
+                    },
+                    {
+                      "title": "B 중지 → A 종료",
+                      "duration": 5912
+                    }
+                  ],
+                  "startTime": "2026-09-23T13:12:42.520Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/qa/runs/20260923T130548Z/pw/special-S4-—-A·B-교대-거부-→-A-중지-→-B-재개-→-B-중지-→-A-종료/test-finished-1.png"
+                    },
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/qa/runs/20260923T130548Z/pw/special-S4-—-A·B-교대-거부-→-A-중지-→-B-재개-→-B-중지-→-A-종료/test-finished-2.png"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/qa/runs/20260923T130548Z/pw/special-S4-—-A·B-교대-거부-→-A-중지-→-B-재개-→-B-중지-→-A-종료/trace.zip"
+                    }
+                  ]
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "0721ef9c1646b2af75cb-37c63c0889eac002197f",
+          "file": "special.spec.ts",
+          "line": 84,
+          "column": 5
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-09-23T13:06:47.752Z",
+    "duration": 479532.843,
+    "expected": 3,
+    "skipped": 0,
+    "unexpected": 1,
+    "flaky": 0
+  }
+}

@@ -1,0 +1,14 @@
+{"at":"2026-09-25T02:53:38.235Z","kind":"http","who":"A","status":401,"method":"GET","url":"https://env-001.realillust.com/v1/users/me"}
+{"at":"2026-09-25T02:53:38.235Z","kind":"console","who":"A","text":"Failed to load resource: the server responded with a status of 401 ()"}
+{"at":"2026-09-25T02:53:38.373Z","kind":"http","who":"A","status":401,"method":"POST","url":"https://env-001.realillust.com/v1/auth/refresh"}
+{"at":"2026-09-25T02:53:38.373Z","kind":"console","who":"A","text":"Failed to load resource: the server responded with a status of 401 ()"}
+{"at":"2026-09-25T02:53:38.429Z","kind":"pageerror","who":"A","text":"Error: Minified React error #419; visit https://react.dev/errors/419 for the full message or use the non-minified dev environment for full errors and additional helpful warnings."}
+{"at":"2026-09-25T02:53:38.429Z","kind":"http","who":"A","status":401,"method":"GET","url":"https://env-001.realillust.com/v1/workspaces/0QA000000W001"}
+{"at":"2026-09-25T02:53:38.429Z","kind":"console","who":"A","text":"Failed to load resource: the server responded with a status of 401 ()"}
+{"at":"2026-09-25T02:53:38.457Z","kind":"http","who":"A","status":401,"method":"POST","url":"https://env-001.realillust.com/v1/auth/refresh"}
+{"at":"2026-09-25T02:53:38.457Z","kind":"console","who":"A","text":"Failed to load resource: the server responded with a status of 401 ()"}
+{"at":"2026-09-25T02:53:38.703Z","kind":"console","who":"A","text":"SessionExpiredError: Session expired.\n    at p (https://env-001.realillust.com/_next/static/chunks/3u112i4bkpn2-.js:1:1951)\n    at f (https://env-001.realillust.com/_next/static/chunks/3u112i4bkpn2-.js:1:2574)\n    at c (https://env-001.realillust.com/_next/static/chunks/3u112i4bkpn2-.js:1:3498)\n    at queryFn (https://env-001.realillust.com/_next/static/chunks/3u112i4bkpn2-.js:1:6417)\n    at Object.c [as fn] (https://env-001.realillust.com/_next/static/chunks/3u112i4bkpn2-.js:1:13537)\n    at b ("}
+{"at":"2026-09-25T02:53:39.938Z","kind":"http","who":"A","status":401,"method":"GET","url":"https://env-001.realillust.com/v1/users/me"}
+{"at":"2026-09-25T02:53:39.938Z","kind":"console","who":"A","text":"Failed to load resource: the server responded with a status of 401 ()"}
+{"at":"2026-09-25T02:53:40.004Z","kind":"http","who":"A","status":401,"method":"POST","url":"https://env-001.realillust.com/v1/auth/refresh"}
+{"at":"2026-09-25T02:53:40.005Z","kind":"console","who":"A","text":"Failed to load resource: the server responded with a status of 401 ()"}
