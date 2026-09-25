@@ -28,7 +28,7 @@ import { dirname, extname, join, resolve, sep, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { request as httpRequest } from "node:http";
-import { KEEP, PERIOD_OF_SLOT, QA_S3, alignSteps, baselineRun, comboRuns, kst, openDb, parseSpec, slotFakes, ulid, prunePlan, qaAbandon, qaCancelQueued, qaDispatch, qaEnqueue, qaReap } from "./labdb.mjs";
+import { KEEP, PERIOD_OF_SLOT, QA_S3, alignSteps, baselineRun, comboRuns, ecrImages, kst, openDb, parseSpec, slotFakes, ulid, prunePlan, qaAbandon, qaCancelQueued, qaDispatch, qaEnqueue, qaNote, qaReap } from "./labdb.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
@@ -261,26 +261,6 @@ function sh(cmd, args, opts = {}) {
 }
 
 const REPOS = { server: "heymoa-server", ai: "heymoa-ai", web: "heymoa-web" };
-// ECR 목록은 느립니다(수백 ms). 폴링마다 부르면 화면이 끕니다.
-let ecrCache = { at: 0, tags: {}, order: {} };
-
-async function ecrTags() {
-  if (Date.now() - ecrCache.at < 60_000) return ecrCache.tags;
-  const tags = {}, order = {};
-  for (const svc of ["server", "ai"]) {   // web 은 소스 마운트라 이미지가 없습니다
-    const out = await sh("aws", ["ecr", "describe-images",
-      "--repository-name", REPOS[svc], "--region", "ap-northeast-2",
-      "--query", "reverse(sort_by(imageDetails[?imageTags], &imagePushedAt))[].[imagePushedAt, join(' ', imageTags)]",
-      "--output", "text"]);
-    const rows = out.split("\n").map((l) => l.split("\t")).filter((r) => r[1]);
-    tags[svc] = new Set(rows.flatMap((r) => r[1].split(" ")));
-    // 박스는 server·ai 를 fetch 못 해서 origin/dev 가 낡아 있습니다. 올린 순서가 dev 의 최신입니다.
-    order[svc] = rows.flatMap(([at, t]) => t.split(" ").filter((x) => /^[0-9a-f]{40}$/.test(x)).map((sha) => ({ sha, at })));
-  }
-  ecrCache = { at: Date.now(), tags, order };
-  return tags;
-}
-
 /** 호스트 한 대의 형편. 🔴 **못 읽은 값을 0 으로 내지 않습니다** -- 화면이
  *  「하나도 안 찼습니다」라고 말하게 됩니다. 못 읽으면 그 칸만 0 이 아니라 total 0 이라
  *  막대가 아예 안 그려집니다. */
@@ -311,7 +291,7 @@ async function hostInfo() {
 }
 
 async function refs() {
-  const tags = await ecrTags();
+  const { tags, order } = await ecrImages();
   const out = {};
   for (const [svc, repo] of Object.entries(REPOS)) {
     const dir = join(ROOT, "..", repo);
@@ -334,7 +314,7 @@ async function refs() {
     //    그 중 브랜치 팁이 아닌 것을 최근 것부터 다섯. **SHA 만 늘어놓으면 못 고릅니다** --
     //    커밋 제목과 날짜를 같이 냅니다.
     const past = [];
-    for (const { sha, at } of (ecrCache.order[svc] ?? []).slice(0, 5)) {
+    for (const { sha, at } of (order[svc] ?? []).slice(0, 5)) {
       const subject = (await sh("git", ["-C", dir, "log", "-1", "--format=%s", sha])).trim();
       past.push({ sha, subject, when: kst(at) });
     }
@@ -723,9 +703,11 @@ async function pumpQueue() {
       const job = runLab(["qa", String(q.slot), combo.name], {
         actor: q.actor ?? "local", slot: q.slot, combo: combo.name, detached: true, cmd: "bash",
         env: { QA_SOURCE: q.source ?? "ui", QA_QUEUE_ID: q.id },
-        cmdArgs: ["-c", 'qa/seed.sh "$1" && exec qa/run.sh "$@"', "qa", String(q.slot), ...combo.args],
+        // seed 는 run.sh 가 qa-start 뒤에 돌립니다(pf:seed) — 여기서 먼저 돌리면 seed 실패가 RUN id 없이 사라집니다.
+        cmdArgs: ["-c", 'exec qa/run.sh "$@"', "qa", String(q.slot), ...combo.args],
         onClose: async (j) => {
-          qaAbandon(db, q.id, `seed 실패 · exit ${j.code ?? "?"}`);
+          // run.sh 가 qa-start 전에 끝났을 때(잠금·환경 없음)만 남은 줄입니다. 시작한 것은 run.sh 가 닫습니다.
+          qaAbandon(db, q.id, `시작 전에 끝남 · exit ${j.code ?? "?"}`);
           qaJobs.delete(j.id);
           setTimeout(pumpQueue, 500);
           return { run: qaRunId(j), queue: q.id, ...(j.cancelledBy ? { cancelledBy: j.cancelledBy } : {}) };
@@ -920,10 +902,7 @@ async function qaRoute(req, res, p, actor) {
       return json(res, 400, { error: "떠 있는 환경 번호가 아닙니다" }), true;
     const combo = (await qaCombos()).combos.find((c) => c.name === b.combo);
     if (!combo) return json(res, 400, { error: `모르는 조합입니다: ${String(b.combo).slice(0, 60)}` }), true;
-    // 실패 배포 위에서는 run.sh 가 어차피 멈춥니다. 넣기 전에 말합니다.
-    const dep = db.prepare("SELECT d.id, d.status, d.note FROM slots s JOIN deployments d ON d.id = s.deployment_id WHERE s.slot = ?").get(Number(slot));
-    if (dep?.status === "failed")
-      return json(res, 409, { error: `env-00${slot} 의 지금 배포가 실패 상태입니다 — ${dep.id} · ${dep.note}` }), true;
+    // 실패 배포여도 줄에 넣습니다 — run.sh 의 pf:deploy 가 막고 그 실행이 RUN id·infra/preflight 로 목록에 남습니다.
     // 🔵 **거절하지 않고 줄 세웁니다.** 도는 것이 있으면 뒤에 서고, 앞 것이 끝나면 pumpQueue 가 띄웁니다.
     const id = qaEnqueue(db, { slot: Number(slot), combo: combo.name, specs: combo.specs, actor, source: "ui" });
     await pumpQueue();
@@ -941,6 +920,9 @@ async function qaRoute(req, res, p, actor) {
     const job = [...qaJobs.values()].find((j) => !j.done && (j.id === b.jobId || (row && j.child.pid === row.pid)));
     if (!job) return json(res, 409, { error: row ? "터미널에서 돈 실행입니다 — 거기서 멈추세요" : "대기 중이거나 도는 실행이 아닙니다" }), true;
     job.cancelledBy = actor;
+    // kill 전에 사유를 씁니다 — 뒤따르는 run.sh 의 SIGTERM 사유는 coalesce 라 이것을 덮지 않습니다.
+    const runId = row ? id : qaRunId(job);
+    if (runId) qaNote(db, runId, `취소 · ${actor}`);
     // 그룹째 칩니다. `docker run` 은 받은 신호를 컨테이너 안 playwright 에 넘깁니다.
     try { process.kill(-job.child.pid, "SIGTERM"); } catch { /* 이미 끝났으면 그만입니다 */ }
     json(res, 202, { jobId: job.id });
