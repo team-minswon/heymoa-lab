@@ -1,4 +1,4 @@
-import { test, expect, snap, note, RUN, WS } from "./kit";
+import { test, expect, snap, note, step, RUN, WS } from "./kit";
 import { writeFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 
@@ -43,12 +43,15 @@ async function endMeeting(p: Page, file: string) {
   writeFileSync(`${RUN}/${file}-get.json`, JSON.stringify({ status: g.status(), body: await g.json().catch(() => null) }, null, 2));
 }
 
-test("A 가 녹음하는 중에 B 가 회의를 종료한다", async ({ a, b }) => {
-  const path = await newMeeting(a, "상대 종료");
-  await b.goto(`${path}?view=full`);
-  await status(b, "시작 전");
+test("S1 A 가 녹음하는 중에 B 가 회의를 종료한다", async ({ a, b }) => {
+  const path = await step("S1.1 회의 준비", async () => {
+    const path = await newMeeting(a, "상대 종료");
+    await b.goto(`${path}?view=full`);
+    await status(b, "시작 전");
+    return path;
+  });
 
-  await test.step("A 녹음 시작 → B 화면이 따라온다", async () => {
+  await step("S1.2 A 녹음 시작 → B 화면이 따라온다", async () => {
     await dock(a).getByRole("button", { name: "회의 시작" }).click();
     await status(a, "기록 중");
     await status(b, "기록 중");
@@ -57,7 +60,7 @@ test("A 가 녹음하는 중에 B 가 회의를 종료한다", async ({ a, b }) 
     await snap(b, "상대종료-B-보는중");
   });
 
-  await test.step("B 종료 — A 의 ACTIVE 세션이 서버에서 끊긴다", async () => {
+  await step("S1.3 B 종료 — A 의 ACTIVE 세션이 서버에서 끊긴다", async () => {
     // W0 web 은 비시작자에게 종료 버튼을 그리지 않습니다. 그땐 그 사실을 남기고 B 의 쿠키로 API 를 직접 불러 서버 경로를 봅니다.
     const bEnd = b.getByRole("group", { name: "회의 상태 및 제어" }).getByRole("button", { name: "회의 종료" });
     const uiEnd = await bEnd.isVisible().catch(() => false);
@@ -81,11 +84,13 @@ test("A 가 녹음하는 중에 B 가 회의를 종료한다", async ({ a, b }) 
   });
 });
 
-test("A·B 교대: 거부 → A 중지 → B 재개 → B 중지 → A 종료", async ({ a, b }) => {
-  const path = await newMeeting(a, "교대");
-  await b.goto(`${path}?view=full`);
+test("S4 A·B 교대: 거부 → A 중지 → B 재개 → B 중지 → A 종료", async ({ a, b }) => {
+  await step("S4.1 준비", async () => {
+    const path = await newMeeting(a, "교대");
+    await b.goto(`${path}?view=full`);
+  });
 
-  await test.step("A 시작 · B 는 녹음 중에 시작할 수 없다", async () => {
+  await step("S4.2 A 시작 · B 는 녹음 중에 시작할 수 없다", async () => {
     await dock(a).getByRole("button", { name: "회의 시작" }).click();
     await status(a, "기록 중");
     await status(b, "기록 중");
@@ -96,14 +101,14 @@ test("A·B 교대: 거부 → A 중지 → B 재개 → B 중지 → A 종료", 
     await a.waitForTimeout(20_000);
   });
 
-  await test.step("A 중지 → B 화면 중지됨", async () => {
+  await step("S4.3 A 중지 → B 화면 중지됨", async () => {
     await dock(a).getByRole("button", { name: "중지" }).click();
     await status(a, "중지됨");
     await status(b, "중지됨");
     await snap(b, "교대-B-중지됨");
   });
 
-  await test.step("B 재개 → A 화면 기록 중", async () => {
+  await step("S4.4 B 재개 → A 화면 기록 중", async () => {
     // W0 web 은 「진행자 · 기록 제어 권한」을 그립니다. B 에게 재개가 안 보이면 server 는 허용하는데 화면이 막는 것입니다.
     const resume = dock(b).getByRole("button", { name: "재개" });
     const visible = await resume.isVisible().catch(() => false);
@@ -116,7 +121,7 @@ test("A·B 교대: 거부 → A 중지 → B 재개 → B 중지 → A 종료", 
     await snap(a, "교대-A-B녹음중");
   });
 
-  await test.step("B 중지 → A 종료", async () => {
+  await step("S4.5 B 중지 → A 종료", async () => {
     await dock(b).getByRole("button", { name: "중지" }).click();
     await status(b, "중지됨");
     await status(a, "중지됨");
