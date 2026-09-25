@@ -669,9 +669,9 @@ function SoundLanes({ run, test, start, T, total, playing, onSeek }: {
   const pct = (x: number) => `${Math.max(0, Math.min(100, (x / (total || 1)) * 100))}%`;
   const w = (a: number, b: number) => `${Math.max(0.2, ((b - a) / (total || 1)) * 100)}%`;
   const fake = run.fakes.includes("soniox");
-  const row = (label: React.ReactNode, children: React.ReactNode) => (
+  const row = (label: React.ReactNode, children: React.ReactNode, hint: string) => (
     <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
-      <span className="text-[11px] text-white/60">{label}</span>
+      <span className="cursor-help text-[11px] text-white/60" title={hint}>{label}</span>
       <div className="relative h-3.5 rounded-[2px] bg-white/5">{children}
         <span className="pointer-events-none absolute top-0 h-full w-px bg-white" style={{ left: pct(T) }} /></div>
     </div>
@@ -687,7 +687,7 @@ function SoundLanes({ run, test, start, T, total, playing, onSeek }: {
           title={guess(x.id) ? `원고(추정) · ${why} — 원고 wav 를 ${notes.length ? "세션" : `${x.id}`} 시작에 놓음` : `세션 ${x.id} · ${x.dur.toFixed(1)}초`}
           className={cn("absolute top-0 h-full cursor-pointer rounded-[2px]", guess(x.id) ? "border border-dashed border-white/50" : "bg-white/35")}
           style={{ left: pct(x.at), width: w(x.at, x.at + x.dur) }} />)}
-      </>)}
+      </>, "서버가 실제로 받은 녹음 구간 — 막대 하나가 녹음 세션 하나, 빈칸은 중지. 이름을 누르면 소리 끔/켬")}
       {notes.length > 0 && row(fake ? "가짜 전사" : "전사", <>
         {notes.flatMap((n) => n.segments.map(([a, b, spk, text], i) => {
           const x = place(n, a), y = place(n, b);
@@ -696,7 +696,7 @@ function SoundLanes({ run, test, start, T, total, playing, onSeek }: {
             className={cn("absolute top-0 h-full cursor-pointer rounded-[2px] border-white", b - a > 60000 ? "border-2" : "border-r")}
             style={{ left: pct(x), width: w(x, y), background: spk ? identColor(spk) : "rgba(255,255,255,.3)" }} />;
         }))}
-      </>)}
+      </>, "STT(Soniox) 전사 조각 — 막대 하나가 문장 하나, 색은 최종 배정된 화자. 60초 넘는 조각은 굵은 테두리")}
       {notes.length > 0 && row("화자", <>
         {notes.flatMap((n) => n.turns.map(([a, b, spk], i) => {
           const x = place(n, a), y = place(n, b);
@@ -704,7 +704,7 @@ function SoundLanes({ run, test, start, T, total, playing, onSeek }: {
             className="absolute top-0 h-full cursor-pointer rounded-[2px]" style={{ left: pct(x), width: w(x, y), background: identColor(spk) }} />;
         }))}
         {notes.every((n) => !n.turns.length) && <span className="absolute inset-0 pl-1 text-[11px] leading-[14px] text-white/40">결과 없음</span>}
-      </>)}
+      </>, "pyannote 화자 분리 구간 — 색은 pyannote 가 본 화자. 위 전사 줄과 색이 다르면 매핑이 어긋난 자리")}
     </div>
   );
 }
