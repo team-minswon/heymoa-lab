@@ -651,18 +651,19 @@ components:
         detail: { type: string }
     ComboEntry:
       type: object
-      required: [name, label, desc, specs, needsSet, history, tests, post, estimateMs, samples, last]
+      required: [name, label, desc, specs, needsSet, history, tests, post, estimateMs, samples, infra, last]
       properties:
         name: { type: string, description: 실행 인자·주소·DB 값 (smoke·two-accounts·all) }
         label: { type: string, description: "화면에 보이는 이름 (qa/run.sh COMBOS 넷째 칸). 없으면 name" }
         desc: { type: string }
         specs: { type: array, items: { type: string } }
         needsSet: { type: [string, "null"] }
-        history: { type: array, items: { $ref: "#/components/schemas/QaHistory" }, description: "끝난 실행 최근 12건(최신 먼저). slot 을 주면 그 환경의 지금 기간만" }
+        history: { type: array, items: { $ref: "#/components/schemas/QaHistory" }, description: "끝난 실행 최근 12건(최신 먼저). 확정 인프라는 빼고 infra 로 셉니다. slot 을 주면 그 환경의 지금 기간만" }
         tests: { type: array, items: { $ref: "#/components/schemas/FlowTest" } }
         post: { type: array, items: { $ref: "#/components/schemas/PostCheck" } }
         estimateMs: { type: [integer, "null"], description: 최근 끝난 실행(최대 5)의 시작~끝 중앙값 }
         samples: { type: integer }
+        infra: { type: integer, description: "확정 인프라 실행 수(끊김·사전 점검 막힘·exp 로 증명된 토큰). history·estimateMs 에서 빠진 것. slot 을 주면 지금 기간만" }
         last:
           anyOf:
             - type: "null"

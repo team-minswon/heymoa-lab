@@ -28,7 +28,7 @@ import { dirname, extname, join, resolve, sep, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { request as httpRequest } from "node:http";
-import { KEEP, PERIOD_OF_SLOT, QA_S3, alignSteps, baselineRun, comboRuns, ecrImages, kst, openDb, parseSpec, slotFakes, ulid, prunePlan, qaAbandon, qaCancelQueued, qaDispatch, qaEnqueue, qaNote, qaReap } from "./labdb.mjs";
+import { KEEP, PERIOD_OF_SLOT, QA_S3, alignSteps, baselineRun, comboInfra, comboRuns, ecrImages, kst, openDb, parseSpec, slotFakes, ulid, prunePlan, qaAbandon, qaCancelQueued, qaDispatch, qaEnqueue, qaNote, qaReap } from "./labdb.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
@@ -597,7 +597,7 @@ async function qaCatalog(slot = null) {
     out.push({
       name: c.name, label: c.label, desc: c.desc, specs: c.specs, needsSet: c.needsSet, history,
       tests: parsed.flatMap((p) => p.tests), post,
-      estimateMs: walls.length ? Math.round(median(walls)) : null, samples: walls.length,
+      estimateMs: walls.length ? Math.round(median(walls)) : null, samples: walls.length, infra: comboInfra(db, c.name, { slot }),
       last: lastRow ? {
         id: lastRow.id, at: lastRow.started_at, status: lastRow.status,
         wallMs: lastRow.ended_at ? Date.parse(lastRow.ended_at) - Date.parse(lastRow.started_at) : null,

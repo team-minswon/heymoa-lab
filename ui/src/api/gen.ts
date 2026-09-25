@@ -785,7 +785,7 @@ export interface ComboEntry {
   specs: string[];
   /** @nullable */
   needsSet: string | null;
-  /** 끝난 실행 최근 12건(최신 먼저). slot 을 주면 그 환경의 지금 기간만 */
+  /** 끝난 실행 최근 12건(최신 먼저). 확정 인프라는 빼고 infra 로 셉니다. slot 을 주면 그 환경의 지금 기간만 */
   history: QaHistory[];
   tests: FlowTest[];
   post: PostCheck[];
@@ -795,6 +795,8 @@ export interface ComboEntry {
      */
   estimateMs: number | null;
   samples: number;
+  /** 확정 인프라 실행 수(끊김·사전 점검 막힘·exp 로 증명된 토큰). history·estimateMs 에서 빠진 것. slot 을 주면 지금 기간만 */
+  infra: number;
   last: ComboEntryLast;
 }
 
