@@ -858,7 +858,8 @@ function SyncView({ run, test, t, events, onClose, onT }: {
   React.useEffect(() => { refs.current.forEach((el, i) => { if (el && el.readyState >= 1 && vids[i]) measure(el, vids[i][0]); }); }, [vids]); // eslint-disable-line react-hooks/exhaustive-deps
   const vstarts = vids.map(([, f]) => videoStart(f, run.files, events));
   const starts = vstarts.map((x) => x?.at ?? null);
-  const ready = starts.every((x) => x != null);
+  // 길이를 재는 동안(끝으로 보냈다 0 으로 되돌림) 맞춘 자리가 지워집니다 — 길이까지 다 잰 뒤에 맞춥니다.
+  const ready = starts.every((x) => x != null) && lens.every((l) => l != null);
   const guess = vstarts.some((x) => !x?.exact);
   const t0 = ready ? Math.min(...(starts as number[])) : 0;
   const off = starts.map((s) => (s == null ? 0 : (s - t0) / 1000));
@@ -885,7 +886,7 @@ function SyncView({ run, test, t, events, onClose, onT }: {
         if (!el) return;
         const want = x - off[i];
         if (want < 0 || want > (lens[i] ?? 0)) { el.pause(); return; }
-        if (Math.abs(el.currentTime - want) > 0.3) el.currentTime = want;
+        if (Math.abs(el.currentTime - want) > 0.1) el.currentTime = want;
         if (el.paused) el.play().catch(() => {});
       });
       raf = requestAnimationFrame(loop);
