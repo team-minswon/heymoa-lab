@@ -296,6 +296,10 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
 
   await step("F2.7 에이전트 채팅 — 질의·연속 질의·새 대화", async () => {
     await page.getByRole("tab", { name: "내 에이전트" }).click();
+    // 탭은 워크스페이스의 가장 최근 대화를 엽니다 — 앞 실행 F4 의 대화(답 2개)가 늦게 떠 답 수가 0→3 으로 뛰고 질문도 그 대화로 갔습니다(20260926T082827Z).
+    const fresh = page.getByRole("button", { name: "새 대화" });
+    if (await fresh.waitFor({ timeout: 5_000 }).then(() => true, () => false)) await fresh.click();
+    await expect(page.getByTestId("assistant-message")).toHaveCount(0);
     await ask("방금 끝난 QA 회의에서 정해진 할 일을 담당자와 함께 알려줘");
     await ask("그중 가장 급한 건 뭐야?");
     await snap(page, "채팅-연속질의");
