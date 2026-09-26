@@ -143,6 +143,15 @@ const member = (who: "A" | "B", state?: string) =>
       timezoneId: "Asia/Seoul",
       recordVideo: { dir: `${info.outputDir}/video-${who}`, size: { width: 1440, height: 900 } },
     });
+    // 녹음 막대(role=meter) 값이 DOM 에서 바뀐 벽시계 — 화면 프레임(표시 시각)과 대면 「막대가 얼마나 늦게 그려지나」가 나옵니다.
+    await ctx.exposeFunction("__qaMeter", (b: [number, number][]) => note("meter", { who, b }));
+    await ctx.addInitScript(() => {
+      const buf: [number, number][] = [];
+      const start = () => new MutationObserver((ms) => { const t = Date.now(); for (const m of ms) { const el = m.target as Element; if (el.getAttribute("role") === "meter") buf.push([t, Number(el.getAttribute("aria-valuenow"))]); } })
+        .observe(document.body, { subtree: true, attributes: true, attributeFilter: ["aria-valuenow"] });
+      if (document.body) start(); else addEventListener("DOMContentLoaded", start);
+      setInterval(() => { const w = window as unknown as { __qaMeter?: (b: [number, number][]) => void }; if (buf.length && w.__qaMeter) w.__qaMeter(buf.splice(0)); }, 1000);
+    });
     const page = await ctx.newPage(); watch(page, who);
     await use(page);
     if (info.status !== info.expectedStatus) await snap(page, `실패-${who}`, ID_RE.exec(info.title)?.[1] ?? "X");
