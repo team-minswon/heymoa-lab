@@ -272,7 +272,7 @@ for path in (f"/qa/run/{foot['run']}?at={foot['step']}", f"/api/qa/run/{foot['ru
     assert code == "200", (path, code)
 
 # ── DB 판정(check.sh 가 부르는 report.py checks) ──────────────────────────────
-# 233858Z(진짜 smoke 통과)의 db.txt 로 F1 판정, 065521Z(가짜 two-accounts 통과)에서 줄인 표로 S1·S4 판정을 봅니다.
+# 233858Z(진짜 smoke 통과)의 db.txt 로 F1 판정, 065521Z(가짜 two-accounts 통과)에서 줄인 표로 S1·S4 판정을 봅니다. S1 표는 APP-694 흐름(A 중지 → B 종료)으로 고쳐 씀.
 def checks(text, test, fake=""):
     p = subprocess.run([sys.executable, str(report), "checks", test], input=text, capture_output=True, text=True, env={**os.environ, "QA_FAKE": fake})
     assert p.returncode == 0, p.stderr
@@ -298,13 +298,13 @@ assert checks(F1DB.replace("       34\n", "        0\n") + EDITED, "F1")["db-seg
 S1DB = """== 노트
  meeting_status | recording_seal | audio_retained |    starter    |      meeting_started_at       |       meeting_ended_at
 ----------------+----------------+----------------+---------------+-------------------------------+-------------------------------
- ENDED          | TRUNCATED      | t              | 0QA00000000A1 | 2026-09-25 15:55:51.782016+09 | 2026-09-25 15:56:29.634476+09
+ ENDED          | COMPLETE       | t              | 0QA00000000A1 | 2026-09-25 15:55:51.782016+09 | 2026-09-25 15:56:29.634476+09
 (1 row)
 
 == 전사 세션 (note_offset_ms 가 앞 세션 뒤로 이어지는지 · end_reason · 소유자)
-      id       |     owner     |   status    |  end_reason   | note_offset_ms | audio_s |          started_at           |           ended_at
----------------+---------------+-------------+---------------+----------------+---------+-------------------------------+-------------------------------
- 0RQHWKACHK4Q4 | 0QA00000000A1 | INTERRUPTED | MEETING_ENDED |              0 |    34.5 | 2026-09-25 15:55:51.782016+09 | 2026-09-25 15:56:29.636003+09
+      id       |     owner     |  status   | end_reason | note_offset_ms | audio_s |          started_at           |           ended_at
+---------------+---------------+-----------+------------+----------------+---------+-------------------------------+-------------------------------
+ 0RQHWKACHK4Q4 | 0QA00000000A1 | COMPLETED |            |              0 |    34.5 | 2026-09-25 15:55:51.782016+09 | 2026-09-25 15:56:29.636003+09
 (1 row)
 
 == 오디오 객체
@@ -334,7 +334,10 @@ S4DB = """== 노트
 (2 rows)
 """
 assert checks(S1DB, "S1") == {"db-closed:S1": "pass", "db-s1-end:S1": "pass"}, checks(S1DB, "S1")
-assert checks(S1DB.replace("TRUNCATED  ", "COMPLETE   "), "S1")["db-s1-end:S1"] == "fail"
+# APP-694: 녹음 중엔 종료가 막혀 A 가 중지로 끝냅니다 — 세션 COMPLETED·end_reason 없음·seal COMPLETE.
+assert checks(S1DB.replace("COMPLETE       |", "TRUNCATED      |"), "S1")["db-s1-end:S1"] == "fail"          # 끝까지 못 받음
+assert checks(S1DB.replace("COMPLETED |            |", "INTERRUPTED | MEETING_ENDED |"), "S1")["db-s1-end:S1"] == "fail"  # 녹음 중 종료가 통과됨(옛 흐름)
+assert checks(S1DB.replace("0QA00000000A1 | COMPLETED", "0QA00000000B1 | COMPLETED"), "S1")["db-s1-end:S1"] == "fail"  # A 세션 없음
 assert checks(S4DB, "S4") == {"db-closed:S4": "pass", "db-s4-turns:S4": "pass"}, checks(S4DB, "S4")
 assert checks(S4DB.replace("0QA00000000B1", "0QA00000000A1"), "S4")["db-s4-turns:S4"] == "fail"             # 교대 없음
 assert checks(S4DB.replace("15:57:53.609525", "15:57:40.000000"), "S4")["db-s4-turns:S4"] == "fail"         # 시간이 겹침

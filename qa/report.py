@@ -856,8 +856,10 @@ def db_checks(text: str, test: str, fake: set) -> list:
             check("db-tasks", len(tasks) > 0 and "(QA 수정)" in got,
                   f"할 일 {len(tasks)} · 고친 할 일 {edited[0][0] if edited else '없음'} {'(QA 수정) 있음' if '(QA 수정)' in got else '(QA 수정) 없음'}")
     if test == "S1":
-        a_end = [r[3] for r in ses if r[1] == A_USER]
-        check("db-s1-end", "MEETING_ENDED" in a_end and note[1] == "TRUNCATED", f"A end_reason {','.join(a_end) or '없음'} · seal {note[1]}")
+        # APP-694: 녹음 중엔 누구도 못 끝냅니다. A 가 중지(stop)로 세션을 닫으면 COMPLETED·end_reason 없음, 끝까지 받았으니 seal COMPLETE.
+        a = [(r[2], r[3]) for r in ses if r[1] == A_USER]
+        check("db-s1-end", bool(a) and all(x == ("COMPLETED", "") for x in a) and note[1] == "COMPLETE",
+              f"A 세션 {','.join(st + '/' + (er or '-') for st, er in a) or '없음'} · seal {note[1]}")
     if test == "S4":
         owners = [r[1] for r in ses]
         turn = any(owners[i] == A_USER and owners[i + 1] == B_USER for i in range(len(owners) - 1))
