@@ -111,8 +111,15 @@ export function watch(page: Page, who: string, role?: string) {
   page.on("websocket", (ws) => {
     note("ws-open", { who, url: ws.url() });
     // 첫 오디오 프레임(이진) 시각 = 세션 wav 0초 + 배치 하나. 서버 startedAt 은 캡처 전에 찍혀 2~8초 앞섭니다 — 관제 소리 줄의 정답 자리.
-    let sent = false;
-    ws.on("framesent", (f) => { if (!sent && typeof f.payload !== "string") { sent = true; note("audio-first", { who, url: ws.url() }); } });
+    // 오디오 프레임(100ms 배치)마다 보낸 시각. 캡처가 실시간보다 느리면(20260926T013553Z S1 89%) 소리 n초 ≠ 벽시계 n초라,
+    // 관제가 이 목록으로 소리 위치 ↔ 벽시계를 조각조각 잇습니다. 소켓이 닫힐 때 한 줄로(첫 시각 + ms 간격).
+    const sentAt: number[] = [];
+    ws.on("framesent", (f) => {
+      if (typeof f.payload === "string") return;
+      if (!sentAt.length) note("audio-first", { who, url: ws.url() });
+      sentAt.push(Date.now());
+    });
+    ws.on("close", () => { if (sentAt.length) note("audio-frames", { who, first: new Date(sentAt[0]).toISOString(), gaps: sentAt.slice(1).map((t, i) => t - sentAt[i]) }); });
     ws.on("close", () => note("ws-close", { who, url: ws.url() }));
   });
 }

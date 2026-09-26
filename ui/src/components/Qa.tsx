@@ -636,14 +636,41 @@ function StepRow({ runId, s, title, head, at, onAt, d, slow, fresh, err, files, 
 
 /** 영상 아래 소리·전사·화자 줄. `start` 는 영상 0초의 벽시계(ms), `T` 는 지금 영상 초.
  *  소리는 녹음 세션 구간에만 — 세션 started_at 을 벽시계로 놓고, 안은 서버가 capture 자리에 이어 붙인 wav 입니다. */
-/** kit 가 남긴 녹음자의 첫 오디오 프레임 시각들(오름차순). 세션 wav 0초의 정답입니다. */
-function audioFirsts(events: string) {
-  const out: number[] = [];
+/** 소켓 하나가 보낸 오디오 프레임(100ms 배치)들의 「프레임 끝 내용이 캡처된 벽시계」. kit 의 audio-frames 에서 뜹니다.
+ *  보낸 시각은 메인 스레드가 몰아 보내 0~600ms 흔들립니다(20260926T014013Z) — 「보낸 시각 − 내용 위치」를 앞뒤 15프레임 중앙값으로 폅니다. */
+function frameRuns(events: string) {
+  const out: { first: number; ends: number[] }[] = [];
   for (const l of events.split("\n")) {
-    if (!l.includes('"audio-first"')) continue;
-    try { out.push(Date.parse(JSON.parse(l).at)); } catch { /* 줄 하나 */ }
+    if (!l.includes('"audio-frames"')) continue;
+    try {
+      const e = JSON.parse(l); const t = [Date.parse(e.first)];
+      for (const g of e.gaps as number[]) t.push(t[t.length - 1] + g);
+      const lag = t.map((x, k) => x - 100 * (k + 1));
+      const ends = t.map((_, k) => { const w = lag.slice(Math.max(0, k - 15), k + 16).sort((x, y) => x - y); return w[w.length >> 1] + 100 * (k + 1); });
+      for (let k = 1; k < ends.length; k++) if (ends[k] < ends[k - 1]) ends[k] = ends[k - 1];
+      out.push({ first: t[0], ends });
+    } catch { /* 줄 하나 */ }
   }
-  return out.sort((a, b) => a - b);
+  return out.sort((x, y) => x.first - y.first);
+}
+/** 꺾은선 보간. 범위 밖은 기울기 1 로 잇습니다. */
+function lerp(xs: number[], ys: number[], v: number) {
+  const n = xs.length - 1;
+  if (v <= xs[0]) return ys[0] + (v - xs[0]);
+  if (v >= xs[n]) return ys[n] + (v - xs[n]);
+  let lo = 0, hi = n;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (xs[m] <= v) lo = m; else hi = m; }
+  return ys[lo] + ((v - xs[lo]) / ((xs[hi] - xs[lo]) || 1)) * (ys[hi] - ys[lo]);
+}
+type SoundClock = { exact: boolean; wall: (wavSec: number) => number; wav: (wallMs: number) => number; rate: (wallMs: number) => number };
+/** 세션 wav 초 ↔ 벽시계 ms. 캡처가 실시간보다 느려(87~97%, 내용은 빠짐없이 늘어짐 — 원고 대조 평균 0.97) 한 점으로는 못 맞춥니다.
+ *  서버 startedAt 은 첫 프레임보다 0.2~0.4초 앞이고, 끝 − 길이는 이 늘어짐 때문에 2~4초 틀립니다(20260926T013011Z) — 프레임 기록이 없으면 startedAt 부터 1배속(추정). */
+function soundClock(runs: ReturnType<typeof frameRuns>, x: { startedAt: string; endedAt?: string | null; cap0?: number; rate: number }): SoundClock {
+  const s0 = Date.parse(x.startedAt), e0 = x.endedAt ? Date.parse(x.endedAt) : Infinity, cap0 = ((x.cap0 ?? 0) / x.rate) * 1000;
+  const r = runs.find((y) => y.first >= s0 - 1000 && y.first < e0);
+  if (!r) return { exact: false, wall: (sec) => s0 + sec * 1000, wav: (ms) => (ms - s0) / 1000, rate: () => 1 };
+  const X = [cap0, ...r.ends.map((_, k) => cap0 + 100 * (k + 1))], Y = [r.ends[0] - 100, ...r.ends];
+  return { exact: true, wall: (sec) => lerp(X, Y, sec * 1000), wav: (ms) => lerp(Y, X, ms) / 1000, rate: (ms) => (lerp(Y, X, ms + 1000) - lerp(Y, X, ms - 1000)) / 2000 };
 }
 
 function SoundLanes({ run, test, start, T, total, playing, onSeek, events }: {
@@ -657,34 +684,33 @@ function SoundLanes({ run, test, start, T, total, playing, onSeek, events }: {
   // 소리 0초의 벽시계. web 은 소켓을 먼저 열고(서버가 startedAt 을 찍음) 그 뒤에 AudioContext·워클릿을 띄워 캡처를 시작합니다 —
   // 그 사이가 부하에서 2.6~7.8초라(20260926T002559Z·011220Z) startedAt 에 놓으면 소리가 화면보다 그만큼 앞섭니다.
   // 정답은 녹음자의 첫 오디오 프레임(100ms 배치 하나 뒤, wav 0초에서 cap0 만큼 뒤), 없으면 세션 끝 − 소리 길이(세션 안에서 지연이 일정).
-  const firsts = React.useMemo(() => audioFirsts(events), [events]);
-  const anchorOf = (x: (typeof notes)[number]["sessions"][number]) => {
-    const s0 = Date.parse(x.startedAt), e0 = x.endedAt ? Date.parse(x.endedAt) : Infinity;
-    const f = firsts.find((t) => t >= s0 - 1000 && t < e0);
-    if (f != null) return { at: f - 100 - ((x.cap0 ?? 0) / x.rate) * 1000, exact: true };
-    if (x.endedAt) return { at: e0 - (x.samples / x.rate) * 1000, exact: false };
-    return { at: s0, exact: false };
-  };
-  const sess = notes.flatMap((n) => n.sessions.map((x) => ({ id: x.id, at: (anchorOf(x).at - start) / 1000, dur: x.samples / x.rate })));
-  const soundGuess = notes.some((n) => n.sessions.some((x) => !anchorOf(x).exact));
+  const runs = React.useMemo(() => frameRuns(events), [events]);
+  const clocks = new Map(notes.flatMap((n) => n.sessions.map((x) => [x.id, soundClock(runs, x)] as const)));
+  const sess = notes.flatMap((n) => n.sessions.map((x) => {
+    const c = clocks.get(x.id)!, dur = x.samples / x.rate;
+    return { id: x.id, at: (c.wall(0) - start) / 1000, end: (c.wall(dur) - start) / 1000, dur, clock: c as SoundClock | null };
+  }));
+  const soundGuess = [...clocks.values()].some((c) => !c.exact);
   // 서버 소리가 없으면(S3 7일 만료·DB 없음) 원고 wav 를 녹음 시작에 놓습니다. DB 가 없으면 「녹음 시작」 단계 시각이 자리입니다.
   const script = data?.script;
   if (!notes.length && data?.gone && script)
     for (const s of run.steps) if (s.step_id?.startsWith(`${test}.`) && /녹음 시작/.test(s.title) && s.t0)
-      sess.push({ id: s.step_id, at: (Date.parse(s.t0) - start) / 1000, dur: script.sec });
+      sess.push({ id: s.step_id, at: (Date.parse(s.t0) - start) / 1000, end: (Date.parse(s.t0) - start) / 1000 + script.sec, dur: script.sec, clock: null });
   const guess = (id: string) => !notes.length || bad.has(id);
   const why = data?.gone ?? "서버 소리 없음(S3 7일 만료)";
   /** 회의 축 ms → 영상 초. 그 ms 가 든 세션의 벽시계 시작 + 세션 안 거리. */
   const place = (n: (typeof notes)[number], ms: number) => {
     const x = [...n.sessions].reverse().find((y) => y.offsetMs <= ms) ?? n.sessions[0];
-    return (anchorOf(x).at - start) / 1000 + (ms - x.offsetMs) / 1000;
+    return (clocks.get(x.id)!.wall((ms - x.offsetMs) / 1000) - start) / 1000;
   };
   React.useEffect(() => {
     for (const x of sess) {
       const el = refs.current.get(x.id);
       if (!el) continue;
-      const want = T - x.at, inside = want >= 0 && want < x.dur;
-      if (Math.abs(el.currentTime - Math.max(0, Math.min(want, x.dur))) > 0.3) el.currentTime = Math.max(0, Math.min(want, x.dur));
+      // 소리 위치는 벽시계에서 거꾸로 셉니다. 캡처가 느렸던 만큼 느리게 틀어야 화면과 같이 갑니다(playbackRate, 음정은 브라우저가 유지).
+      const want = x.clock ? x.clock.wav(start + T * 1000) : T - x.at, inside = want >= 0 && want < x.dur;
+      if (x.clock) el.playbackRate = Math.max(0.5, Math.min(2, x.clock.rate(start + T * 1000)));
+      if (Math.abs(el.currentTime - Math.max(0, Math.min(want, x.dur))) > 0.15) el.currentTime = Math.max(0, Math.min(want, x.dur));
       if (playing && inside) { if (el.paused) el.play().catch(() => {}); } else if (!el.paused) el.pause();
     }
   });
@@ -713,7 +739,7 @@ function SoundLanes({ run, test, start, T, total, playing, onSeek, events }: {
         {sess.map((x) => <button key={x.id} type="button" data-guess={guess(x.id) || undefined} onClick={() => onSeek(x.at)}
           data-tip={guess(x.id) ? `원고(추정) · ${why} — 원고 wav 를 ${notes.length ? "세션" : `${x.id}`} 시작에 놓음` : `세션 ${x.id} · ${x.dur.toFixed(1)}초`}
           className={cn("absolute top-0 h-full cursor-pointer rounded-[2px]", guess(x.id) ? "border border-dashed border-white/50" : "bg-white/35")}
-          style={{ left: pct(x.at), width: w(x.at, x.at + x.dur) }} />)}
+          style={{ left: pct(x.at), width: w(x.at, x.end) }} />)}
       </>, "서버가 실제로 받은 녹음 구간 — 막대 하나가 녹음 세션 하나, 빈칸은 중지. 이름을 누르면 소리 끔/켬")}
       {notes.length > 0 && row(fake ? "가짜 전사" : "전사", <>
         {notes.flatMap((n) => n.segments.map(([a, b, spk, text], i) => {
