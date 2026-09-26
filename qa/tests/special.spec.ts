@@ -109,16 +109,18 @@ test("S4 A·B 교대: 거부 → A 중지 → B 재개 → B 중지 → A 종료
     // B 화면에 시작·재개 버튼이 없어야 합니다. 있으면 눌렀을 때 거부되고, 5초 뒤에도 A 가 기록 중이어야 합니다.
     const bStart = dock(b).getByRole("button", { name: /^(회의 시작|재개)$/ });
     const visible = await bStart.isVisible().catch(() => false);
-    note("s4-b-controls-while-a-records", { visible, dock: await dock(b).innerText().catch(() => "") });
+    // 스크립트 탭의 B 에겐 버튼이 보이되 비활성입니다 — 그것도 거부입니다. 눌리는 버튼만 눌러 봅니다.
+    const enabled = visible && await bStart.isEnabled().catch(() => false);
+    note("s4-b-controls-while-a-records", { visible, enabled, dock: await dock(b).innerText().catch(() => "") });
     await snap(b, "교대-B-A녹음중");
-    if (visible) {
+    if (enabled) {
       await bStart.click();
       await b.waitForTimeout(5_000);
       await snap(b, "교대-B-시작시도");
     }
     await expect(topBar(a).getByText("기록 중", { exact: true }), "B 가 A 녹음 중에 시작을 누른 뒤에도 A 는 기록 중").toBeVisible();
     await expect(dock(a).getByRole("button", { name: "중지" }), "A 가 녹음 제어를 쥐고 있음").toBeVisible();
-    await a.waitForTimeout(visible ? 15_000 : 20_000);
+    await a.waitForTimeout(enabled ? 15_000 : 20_000);
   });
 
   await step("S4.3 A 중지 → B 화면 중지됨", async () => {
