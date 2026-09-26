@@ -678,8 +678,8 @@ function soundClock(runs: ReturnType<typeof frameRuns>, x: { startedAt: string; 
   return { exact: true, wall: (sec) => lerp(X, Y, sec * 1000), wav: (ms) => lerp(Y, X, ms) / 1000, rate: (ms) => (lerp(Y, X, ms + 1000) - lerp(Y, X, ms - 1000)) / 2000 };
 }
 
-function SoundLanes({ run, test, start, T, total, playing, onSeek, events }: {
-  run: QaRunDetail; test: string; start: number; T: number; total: number; playing: boolean; onSeek: (x: number) => void; events: string;
+function SoundLanes({ run, test, toWall, fromWall, T, total, playing, onSeek, events }: {
+  run: QaRunDetail; test: string; toWall: (T: number) => number; fromWall: (ms: number) => number; T: number; total: number; playing: boolean; onSeek: (x: number) => void; events: string;
 }) {
   const { data } = useGetQaRunSound(run.id, { query: { retry: false, staleTime: 60_000 } });
   const notes = (data?.notes ?? []).filter((n) => n.test === test && n.sessions.length);
@@ -693,28 +693,28 @@ function SoundLanes({ run, test, start, T, total, playing, onSeek, events }: {
   const clocks = new Map(notes.flatMap((n) => n.sessions.map((x) => [x.id, soundClock(runs, x)] as const)));
   const sess = notes.flatMap((n) => n.sessions.map((x) => {
     const c = clocks.get(x.id)!, dur = x.samples / x.rate;
-    return { id: x.id, at: (c.wall(0) - start) / 1000, end: (c.wall(dur) - start) / 1000, dur, clock: c as SoundClock | null };
+    return { id: x.id, at: fromWall(c.wall(0)), end: fromWall(c.wall(dur)), dur, clock: c as SoundClock | null };
   }));
   const soundGuess = [...clocks.values()].some((c) => !c.exact);
   // 서버 소리가 없으면(S3 7일 만료·DB 없음) 원고 wav 를 녹음 시작에 놓습니다. DB 가 없으면 「녹음 시작」 단계 시각이 자리입니다.
   const script = data?.script;
   if (!notes.length && data?.gone && script)
     for (const s of run.steps) if (s.step_id?.startsWith(`${test}.`) && /녹음 시작/.test(s.title) && s.t0)
-      sess.push({ id: s.step_id, at: (Date.parse(s.t0) - start) / 1000, end: (Date.parse(s.t0) - start) / 1000 + script.sec, dur: script.sec, clock: null });
+      sess.push({ id: s.step_id, at: fromWall(Date.parse(s.t0)), end: fromWall(Date.parse(s.t0)) + script.sec, dur: script.sec, clock: null });
   const guess = (id: string) => !notes.length || bad.has(id);
   const why = data?.gone ?? "서버 소리 없음(S3 7일 만료)";
   /** 회의 축 ms → 영상 초. 그 ms 가 든 세션의 벽시계 시작 + 세션 안 거리. */
   const place = (n: (typeof notes)[number], ms: number) => {
     const x = [...n.sessions].reverse().find((y) => y.offsetMs <= ms) ?? n.sessions[0];
-    return (clocks.get(x.id)!.wall((ms - x.offsetMs) / 1000) - start) / 1000;
+    return fromWall(clocks.get(x.id)!.wall((ms - x.offsetMs) / 1000));
   };
   React.useEffect(() => {
     for (const x of sess) {
       const el = refs.current.get(x.id);
       if (!el) continue;
       // 소리 위치는 벽시계에서 거꾸로 셉니다. 캡처가 느렸던 만큼 느리게 틀어야 화면과 같이 갑니다(playbackRate, 음정은 브라우저가 유지).
-      const want = x.clock ? x.clock.wav(start + T * 1000) : T - x.at, inside = want >= 0 && want < x.dur;
-      if (x.clock) el.playbackRate = Math.max(0.5, Math.min(2, x.clock.rate(start + T * 1000)));
+      const now = toWall(T), want = x.clock ? x.clock.wav(now) : T - x.at, inside = want >= 0 && want < x.dur;
+      if (x.clock) el.playbackRate = Math.max(0.5, Math.min(2, x.clock.rate(now)));
       if (Math.abs(el.currentTime - Math.max(0, Math.min(want, x.dur))) > 0.15) el.currentTime = Math.max(0, Math.min(want, x.dur));
       if (playing && inside) { if (el.paused) el.play().catch(() => {}); } else if (!el.paused) el.pause();
     }
@@ -804,6 +804,40 @@ function videoStart(f: QaFile, files: QaFile[], events: string): { at: number; e
   }
   return f.btime ? { at: Date.parse(f.btime), exact: false } : null;
 }
+/** 영상 프레임 왼쪽 아래 줄무늬(qa/tests/kit.ts CLOCK_STRIP)가 찍은 벽시계. Playwright 영상은 화면보다 0.1~0.9초 늦게, 흔들리며 찍혀
+ *  「페이지 만든 시각 + 영상 초」로는 소리와 안 맞습니다(20260926T014013Z 녹음 막대 대조 0.55초). 되감기로는 첫 프레임만 나와 재생 중 프레임마다 모읍니다.
+ *  줄무늬가 없는(옛) 영상·아직 못 읽은 구간은 `fallback`(페이지 만든 시각) + 영상 초, 읽은 점이 있으면 가장 가까운 점에서 1배속으로 잇습니다. */
+class StripClock {
+  pts: [number, number][] = [];
+  private cv = document.createElement("canvas");
+  constructor(public fallback: number | null) { this.cv.width = 320; this.cv.height = 8; }
+  read(el: HTMLVideoElement, sec: number) {
+    try {
+      const g = this.cv.getContext("2d", { willReadFrequently: true })!;
+      g.drawImage(el, 0, el.videoHeight - 8, 320, 8, 0, 0, 320, 8);
+      const d = g.getImageData(0, 4, 320, 1).data, bit = (i: number) => d[(4 + 8 * i) * 4] > 128;
+      if (!bit(0) || bit(39)) return;
+      let n = 0; for (let i = 1; i <= 38; i++) n = n * 2 + (bit(i) ? 1 : 0);
+      const w = n * 10, v = sec * 1000;
+      if (this.fallback != null && Math.abs(w - (this.fallback + v)) > 60_000) return;
+      let lo = 0, hi = this.pts.length; while (lo < hi) { const m = (lo + hi) >> 1; if (this.pts[m][0] < v) lo = m + 1; else hi = m; }
+      if (this.pts[lo] && Math.abs(this.pts[lo][0] - v) < 80) return;
+      if (lo > 0 && this.pts[lo - 1][1] >= w) return;
+      if (this.pts[lo] && this.pts[lo][1] <= w) return;
+      this.pts.splice(lo, 0, [v, w]);
+    } catch { /* S3 로 옮긴 영상은 다른 출처라 픽셀을 못 읽습니다 — 그땐 fallback */ }
+  }
+  get exact() { return this.pts.length > 0; }
+  wall(sec: number) { return this.pts.length ? lerp(this.pts.map((p) => p[0]), this.pts.map((p) => p[1]), sec * 1000) : (this.fallback ?? NaN) + sec * 1000; }
+  vid(ms: number) { return (this.pts.length ? lerp(this.pts.map((p) => p[1]), this.pts.map((p) => p[0]), ms) : ms - (this.fallback ?? NaN)) / 1000; }
+  /** 재생되는 프레임마다 읽습니다. 돌려준 함수로 멈춥니다. */
+  follow(el: HTMLVideoElement, onRead?: () => void) {
+    let id = 0, on = true;
+    const tick = (_n: number, m: VideoFrameCallbackMetadata) => { if (!on) return; const k = this.pts.length; this.read(el, m.mediaTime); if (this.pts.length !== k) onRead?.(); id = el.requestVideoFrameCallback(tick); };
+    id = el.requestVideoFrameCallback(tick);
+    return () => { on = false; el.cancelVideoFrameCallback(id); };
+  }
+}
 const VIDEO_RE = /^pw\/[^/]*-([A-Z]\d+)-[^/]*\/video-([A-Z])\/[^/]+\.webm$/;
 
 /** 한 영상 + 소리 줄. 영상의 자체 막대가 시각의 주인이고 소리 줄은 따라갑니다. */
@@ -816,7 +850,11 @@ function VideoWithSound({ run, f, events }: { run: QaRunDetail; f: QaFile; event
   // events 도 btime 도 없는 옛 S3 영상 — 그 테스트 첫 단계 시작(페이지를 만든 직후)으로 어림합니다.
   const first = Math.min(...run.steps.filter((s) => s.step_id?.startsWith(`${test}.`) && s.t0).map((s) => Date.parse(s.t0!)));
   const start = vs?.at ?? (Number.isFinite(first) ? first : null);
-  const exact = !!vs?.exact;
+  const clk = React.useMemo(() => new StripClock(start), [f.path]); // eslint-disable-line react-hooks/exhaustive-deps
+  clk.fallback = start;
+  const [, bump] = React.useReducer((x: number) => x + 1, 0);
+  React.useEffect(() => { const el = ref.current; if (!el) return; let n = 0; return clk.follow(el, () => { if (++n === 1) bump(); }); }, [clk]);
+  const exact = clk.exact || !!vs?.exact;
   return (
     <div className="flex max-h-full w-full max-w-full flex-col items-center gap-2">
       <video ref={ref} key={f.path} src={qaFile(run.id, f.path)} controls autoPlay className="min-h-0 max-w-full flex-1"
@@ -829,7 +867,7 @@ function VideoWithSound({ run, f, events }: { run: QaRunDetail; f: QaFile; event
         }} />
       {test && start != null && st.dur > 0 && (
         <div className="w-full max-w-[1100px] px-1">
-          <SoundLanes run={run} test={test} start={start} T={st.T} total={st.dur} playing={st.playing} events={events}
+          <SoundLanes run={run} test={test} toWall={(x) => clk.wall(x)} fromWall={(ms) => clk.vid(ms)} T={st.T} total={st.dur} playing={st.playing} events={events}
             onSeek={(x) => { if (ref.current) ref.current.currentTime = x; }} />
           {!exact && <span className="text-[11px] text-white/50">시작 추정</span>}
         </div>
@@ -916,6 +954,11 @@ function SyncView({ run, test, t, events, onClose, onT }: {
   const guess = vstarts.some((x) => !x?.exact);
   const t0 = ready ? Math.min(...(starts as number[])) : 0;
   const off = starts.map((s) => (s == null ? 0 : (s - t0) / 1000));
+  // 영상마다 줄무늬 시계. 공통 막대 T 는 t0 에서 잰 벽시계 초이고, 영상 i 의 자리는 그 벽시계를 줄무늬로 거꾸로 셉니다.
+  const clks = React.useMemo(() => vids.map(() => new StripClock(null)), [vids]);
+  clks.forEach((c, i) => { c.fallback = starts[i]; });
+  const vAt = (i: number, x: number) => (clks[i]?.exact ? clks[i].vid(t0 + x * 1000) : x - off[i]);
+  React.useEffect(() => { const stop = clks.map((c, i) => (refs.current[i] ? c.follow(refs.current[i]!) : () => {})); return () => stop.forEach((f) => f()); }, [clks]);
   const total = ready ? Math.max(...lens.map((l, i) => (l ?? 0) + off[i])) : 0;
   const [T, setT] = React.useState(() => Number(t) || 0);
   const [playing, setPlaying] = React.useState(false);
@@ -923,7 +966,7 @@ function SyncView({ run, test, t, events, onClose, onT }: {
   const seek = React.useCallback((x: number) => {
     const v = Math.max(0, Math.min(total || x, x));
     TRef.current = v; setT(v);
-    refs.current.forEach((el, i) => { if (el) el.currentTime = Math.max(0, Math.min(v - off[i], lens[i] ?? v)); });
+    refs.current.forEach((el, i) => { if (el) el.currentTime = Math.max(0, Math.min(vAt(i, v), lens[i] ?? v)); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [total, off.join(), lens.join()]);
   const didInit = React.useRef(false);
@@ -937,7 +980,7 @@ function SyncView({ run, test, t, events, onClose, onT }: {
       TRef.current = x; setT(x);
       refs.current.forEach((el, i) => {
         if (!el) return;
-        const want = x - off[i];
+        const want = vAt(i, x);
         if (want < 0 || want > (lens[i] ?? 0)) { el.pause(); return; }
         if (Math.abs(el.currentTime - want) > 0.1) el.currentTime = want;
         if (el.paused) el.play().catch(() => {});
@@ -981,7 +1024,7 @@ function SyncView({ run, test, t, events, onClose, onT }: {
         ))}
       </div>
       <div className="flex flex-col gap-1 px-3 py-3">
-        {ready && <SoundLanes run={run} test={test} start={t0} T={T} total={total} playing={playing} onSeek={commit} events={events} />}
+        {ready && <SoundLanes run={run} test={test} toWall={(x) => t0 + x * 1000} fromWall={(ms) => (ms - t0) / 1000} T={T} total={total} playing={playing} onSeek={commit} events={events} />}
         <div className="relative h-4">
           {ticks.map(({ s, at: x }) => (
             <button key={s.step_id} type="button" data-tick={x.toFixed(2)} title={`${s.step_id} ${STEP[s.status] ?? s.status}`} onClick={() => commit(x)}

@@ -124,6 +124,24 @@ export function watch(page: Page, who: string, role?: string) {
   });
 }
 
+// 영상 프레임마다 벽시계를 박습니다. Playwright 영상은 화면보다 0.3~0.9초 늦게, 그것도 흔들리며 찍혀(20260926T014013Z 녹음 막대 대조)
+// 「페이지 만든 시각 + 영상 초」로는 소리와 못 맞춥니다. 왼쪽 아래 8px 칸 40개: 흰·검 가드 + Date.now()/10 의 38비트(큰 자리부터). 관제 Qa.tsx 의 stripAt 이 읽습니다.
+export const CLOCK_STRIP = `(() => {
+  const N = 38, S = 8;
+  const make = () => {
+    if (document.getElementById("__qa_clock")) return;
+    const d = document.createElement("div"); d.id = "__qa_clock"; d.setAttribute("aria-hidden", "true");
+    d.style.cssText = "position:fixed;left:0;bottom:0;display:flex;z-index:2147483647;pointer-events:none";
+    const cells = []; for (let i = 0; i < N + 2; i++) { const b = document.createElement("i"); b.style.cssText = "display:block;width:" + S + "px;height:" + S + "px"; d.append(b); cells.push(b); }
+    cells[0].style.background = "#fff"; cells[N + 1].style.background = "#000";
+    document.body.append(d);
+    const tick = () => { const t = Math.floor(Date.now() / 10); for (let i = 0; i < N; i++) cells[i + 1].style.background = Math.floor(t / 2 ** (N - 1 - i)) % 2 ? "#fff" : "#000"; };
+    tick(); setInterval(tick, 40);
+  };
+  // body 가 생긴 뒤에 붙입니다(React 19 는 body 끝에 끼운 남의 요소를 수화에서 건너뜁니다). 다른 페이지로 가면 새로 붙습니다.
+  if (document.body) make(); else addEventListener("DOMContentLoaded", make);
+})();`;
+
 // trace 는 설정(use.trace)이 새 컨텍스트에도 걸어서 여기서 또 켜면 「이미 시작됨」으로 죽습니다.
 // 영상은 반대로 기본 컨텍스트에만 걸립니다 — 여기서 명시하지 않으면 video.webm 이 안 남습니다(2026-09-23).
 const member = (who: "A" | "B", state?: string) =>
@@ -135,6 +153,7 @@ const member = (who: "A" | "B", state?: string) =>
       timezoneId: "Asia/Seoul",
       recordVideo: { dir: `${info.outputDir}/video-${who}`, size: { width: 1440, height: 900 } },
     });
+    await ctx.addInitScript(CLOCK_STRIP);
     const page = await ctx.newPage(); watch(page, who);
     await use(page);
     if (info.status !== info.expectedStatus) await snap(page, `실패-${who}`, ID_RE.exec(info.title)?.[1] ?? "X");
