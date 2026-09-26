@@ -927,7 +927,12 @@ async function soundData(id, slot) {
 async function runSound(id, slot) {
   const { notes, gone } = await soundData(id, slot);
   const sec = await scriptSec();
-  return { notes: notes.map((n) => ({ ...n, sessions: n.sessions.map(({ objs, ch, ...x }) => ({ ...x, cap0: objs?.[0]?.[1] ?? 0 })) })), ...(gone && { gone }), ...(sec && { script: { sec } }) };
+  // 서버 봉인 로그의 head(시작→첫 조각)·tail(끝 조각→닫힘). 프레임 기록 없는 실행의 소리 양 끝을 고정합니다.
+  const seal = new Map();
+  const log = await readFile(join(RUNS, id, "logs", "server.log"), "utf8").catch(() => "");
+  for (const m of log.matchAll(/sessionId=(\w+), seal=\w+, audioSamples=\d+, captureSpanSamples=\d+, elapsedMs=(\d+), headMs=(\d+), tailMs=(\d+)/g))
+    seal.set(m[1], { elapsedMs: +m[2], headMs: +m[3], tailMs: +m[4] });
+  return { notes: notes.map((n) => ({ ...n, sessions: n.sessions.map(({ objs, ch, ...x }) => ({ ...x, cap0: objs?.[0]?.[1] ?? 0, ...seal.get(x.id) })) })), ...(gone && { gone }), ...(sec && { script: { sec } }) };
 }
 /** QA 가 가짜 마이크로 흘리는 원고 wav. qa/playwright.config.ts 의 QA_AUDIO 기본값을 읽습니다(run.sh 는 QA_AUDIO 를 바꾸지 않음). */
 async function scriptWav() {

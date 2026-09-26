@@ -665,9 +665,14 @@ function lerp(xs: number[], ys: number[], v: number) {
 type SoundClock = { exact: boolean; wall: (wavSec: number) => number; wav: (wallMs: number) => number; rate: (wallMs: number) => number };
 /** 세션 wav 초 ↔ 벽시계 ms. 캡처가 실시간보다 느려(87~97%, 내용은 빠짐없이 늘어짐 — 원고 대조 평균 0.97) 한 점으로는 못 맞춥니다.
  *  서버 startedAt 은 첫 프레임보다 0.2~0.4초 앞이고, 끝 − 길이는 이 늘어짐 때문에 2~4초 틀립니다(20260926T013011Z) — 프레임 기록이 없으면 startedAt 부터 1배속(추정). */
-function soundClock(runs: ReturnType<typeof frameRuns>, x: { startedAt: string; endedAt?: string | null; cap0?: number; rate: number }): SoundClock {
+function soundClock(runs: ReturnType<typeof frameRuns>, x: { startedAt: string; endedAt?: string | null; cap0?: number; rate: number; samples: number; elapsedMs?: number; headMs?: number; tailMs?: number }): SoundClock {
   const s0 = Date.parse(x.startedAt), e0 = x.endedAt ? Date.parse(x.endedAt) : Infinity, cap0 = ((x.cap0 ?? 0) / x.rate) * 1000;
   const r = runs.find((y) => y.first >= s0 - 1000 && y.first < e0);
+  if (!r && x.elapsedMs != null && x.headMs != null && x.tailMs != null) {
+    // 프레임 기록이 없으면 서버 봉인 로그로 양 끝만 고정하고 그 사이는 고르게 늘입니다. 014013Z 에서 프레임 시계와 끝 0.05초·중간 최대 0.45초 차이(1배속 짐작은 6.5초).
+    const a = s0 + x.headMs - 100, b = s0 + x.elapsedMs - x.tailMs, d = (x.samples / x.rate) * 1000, k = (b - a) / d;
+    return { exact: false, wall: (sec) => a + sec * 1000 * k, wav: (ms) => (ms - a) / k / 1000, rate: () => 1 / k };
+  }
   if (!r) return { exact: false, wall: (sec) => s0 + sec * 1000, wav: (ms) => (ms - s0) / 1000, rate: () => 1 };
   const X = [cap0, ...r.ends.map((_, k) => cap0 + 100 * (k + 1))], Y = [r.ends[0] - 100, ...r.ends];
   return { exact: true, wall: (sec) => lerp(X, Y, sec * 1000), wav: (ms) => lerp(Y, X, ms) / 1000, rate: (ms) => (lerp(Y, X, ms + 1000) - lerp(Y, X, ms - 1000)) / 2000 };
