@@ -1027,7 +1027,8 @@ export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, 
     const ms = born != null && f.mtime ? Date.parse(f.mtime) - born : null;
     const step = i > 0 ? o?.step ?? (born != null ? stepAt(v.test, born) : null) : null;
     const caption = [o?.who ?? v.who, sib.length > 1 && `탭 ${i + 1}/${sib.length}`, step && `${step} 에서 엶`, ms != null ? secs(ms) : kb(f.size)].filter(Boolean).join(" · ");
-    return { caption, at: ms ? Math.max(1, ms / 2000) : 1 };
+        // Playwright webm 은 탐색 색인이 없어 멀리 뛰면 파일을 다 받아야 그려집니다 — 앞 5초 안의 가운데만.
+    return { caption, at: ms ? Math.min(5, Math.max(1, ms / 2000)) : 1 };
   };
   const videoGroups = [...videos.reduce((m, f) => m.set(vidOf(f.path).dir, [...(m.get(vidOf(f.path).dir) ?? []), f]), new Map<string, QaFile[]>())];
   const syncable = [...new Set(videos.map((f) => vidOf(f.path)).filter((v) => v.test && v.who).map((v) => v.test!))]
