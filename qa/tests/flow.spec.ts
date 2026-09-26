@@ -1,5 +1,5 @@
 import { test, expect, snap, note, step, real, waited, watch, WAIT, RUN, WS } from "./kit";
-import { resumeProblems, endedBeforeReopen, reopenState } from "./resume";
+import { resumeProblems, endedBeforeReopen, reopenState, historyProblems, type Resume } from "./resume";
 import type { Page } from "@playwright/test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
@@ -426,6 +426,152 @@ test("F3 채팅 이어받기 — 긴 답 도중 탭을 닫았다 다시 연다",
     await q.close();
   });
 });
+
+test("F4 채팅 대화 흐름 — 같은 탭 새로고침 · 끝난 답 조회 · 새 대화 · 기록에서 이어 쓰기", async ({ a: page }) => {
+  // F3 은 탭을 닫았다 새 탭으로 엽니다. 여기선 한 탭에서 사람이 하듯 새로고침하고, 대화를 새로 열고, 기록에서 앞 대화를 골라 이어 씁니다.
+  const ready = existsSync(`${RUN}/events.jsonl`) && readFileSync(`${RUN}/events.jsonl`, "utf8").includes('"kind":"note.ready"');
+  test.skip(!ready && !process.env.QA_NOTE_URL, "F1 을 따름 — F1 이 노트를 못 만듦");
+  const path = process.env.QA_NOTE_URL || readFileSync(NOTE_FILE, "utf8").trim();
+  const replies = page.getByTestId("chat-thread-view").getByTestId("assistant-message");
+  const reply = replies.last();
+  const streaming = page.locator('[data-testid="assistant-message"][data-streaming="true"]');
+  const idle = page.getByRole("button", { name: "보내기", exact: true });
+  let listUrl = "";
+  page.on("request", (r) => { if (r.method() === "GET" && /\/v1\/workspaces\/[^/]+\/agent-chats(\?|$)/.test(r.url())) listUrl = r.url(); });
+  const chats = async (): Promise<{ chatId: string; title: string }[]> =>
+    listUrl ? ((await (await page.request.get(listUrl)).json().catch(() => null))?.data?.chats ?? []) : [];
+  const open = async () => { await agentTab(page); await expect(page.getByLabel("메시지")).toBeVisible({ timeout: WAIT.state }); };
+
+  const long = await step("F4.1 새 대화에서 긴 답을 부른다", async () => {
+    await page.goto(`${path}?view=full`);
+    await open();
+    const fresh = page.getByRole("button", { name: "새 대화" });
+    if (await fresh.waitFor({ timeout: 5_000 }).then(() => true, () => false)) await fresh.click();
+    return ask(page, "이 회의 대화를 처음부터 끝까지 발언 순서대로 누가 무슨 말을 했는지 한 줄씩 빠짐없이 옮기고, 끝에 결정과 할 일을 따로 정리해줘");
+  });
+
+  let prefix = "";
+  await step("F4.2 답이 흐르는 도중", async () => {
+    const state = async () => (await streaming.count())
+      ? ((await streaming.last().innerText()).trim().length >= 200 ? "흐름" : "")
+      : (await idle.isVisible()) && (await replies.count()) > 0 ? "끝남" : "";
+    const ok = await waited("chat", (ms) => expect.poll(state, { timeout: ms, intervals: [300] }).not.toBe(""));
+    prefix = ok && (await streaming.count()) ? (await streaming.last().innerText()).trim().slice(0, 40) : "";
+    if (!prefix) test.info().annotations.push({ type: "긴 답 아님", description: "새로고침 전에 답이 끝났습니다 — 이어받기 판정 불가" });
+    note("chat-prefix", { phase: "F4", prefix });
+  });
+
+  let r: Resume | null = null;
+  if (prefix) await step("F4.3 같은 탭 새로고침 — 모인 만큼 보이고 이어서 흐른다", async () => {
+    const t = track(page, long.chatId, long.turnId);
+    await page.reload();
+    await open();
+    await expect(reply, "새로고침 뒤 모인 답").toContainText(prefix.slice(0, 20), { timeout: WAIT.state });
+    const base = { turnId: long.turnId, postsAfterReopen: t.posts, activeTurnId: t.got?.activeTurnId ?? null, cursor: t.got?.cursor ?? null,
+      afters: t.afters, prefix, final: "", stored: "", lastTurnStatus: t.got?.lastTurnStatus ?? null };
+    if (endedBeforeReopen(base)) {
+      test.info().annotations.push({ type: "긴 답 아님", description: "새로고침 전에 답이 끝났습니다 — 이어받기 판정 불가" });
+      return;
+    }
+    const streamingAtReopen = await streaming.last().waitFor({ timeout: 3_000 }).then(() => true, () => false);
+    let grewWhileStreaming: boolean | undefined;
+    if (streamingAtReopen) {
+      const len = async () => (await streaming.count()) ? (await streaming.last().innerText()).length : -1;
+      const n0 = await len();
+      grewWhileStreaming = await expect.poll(len, { timeout: 15_000, intervals: [300] }).toBeGreaterThan(n0).then(() => true, () => false);
+      await snap(page, "새로고침-이어받는중");
+    }
+    expect(await waited("chat", (ms) => idle.waitFor({ timeout: ms })), "새로고침 뒤 답이 끝나지 않았습니다").toBe(true);
+    r = { ...base, postsAfterReopen: t.posts, afters: t.afters, final: (await reply.innerText()).trim(), streamingAtReopen, grewWhileStreaming };
+  });
+
+  let final = "";
+  await step("F4.4 끝난 답을 다시 조회 — 전체가 굳어서 보이고 흐름 표시가 없다", async () => {
+    await idle.waitFor({ timeout: WAIT.chat });
+    final = r?.final ?? (await reply.innerText()).trim();
+    await page.reload();
+    await open();
+    await expect(reply).toBeVisible({ timeout: WAIT.state });
+    const stored = (await reply.innerText()).trim();
+    expect(await streaming.count(), "끝난 답에 흐름 표시").toBe(0);
+    if (r) {
+      const problems = resumeProblems({ ...r, stored });
+      note("chat-resume", { phase: "F4", ...r, final: final.slice(0, 300), stored: stored.slice(0, 300), finalChars: final.length, problems });
+      expect(problems, "새로고침 이어받기").toEqual([]);
+    } else expect(stored.replace(/\s+/g, " "), "다시 조회한 답 ≠ 끝난 답").toBe(final.replace(/\s+/g, " "));
+    await snap(page, "끝난답-조회");
+  });
+
+  const fresh = await step("F4.5 새 대화 — 빈 스레드에서 새 chatId 로 묻는다", async () => {
+    await page.getByRole("button", { name: "새 대화" }).click();
+    await expect(replies, "새 대화에 앞 대화 답이 남음").toHaveCount(0);
+    const x = await ask(page, "이 회의의 주제를 한 문장으로만 말해줘");
+    await waited("chat", (ms) => idle.waitFor({ timeout: ms }));
+    await expect(replies).toHaveCount(1);
+    return x;
+  });
+
+  let listed: string[] = [], followup = "";
+  await step("F4.6 기록에서 앞 대화를 골라 이어 쓴다", async () => {
+    const list = await chats();
+    listed = list.map((c) => c.chatId);
+    await page.getByRole("button", { name: "기록" }).click();
+    const history = page.getByTestId("chat-history-view");
+    const title = list.find((c) => c.chatId === long.chatId)?.title;
+    const row = title ? history.getByRole("button", { name: title, exact: true }).first() : history.locator("button:not([aria-current])").nth(1);
+    await snap(page, "기록");
+    await row.click();
+    await expect(reply, "고른 대화의 앞 답").toContainText(final.slice(0, 20), { timeout: WAIT.state });
+    followup = (await ask(page, "방금 정리한 할 일 중 첫 번째만 한 문장으로 다시 말해줘", false)).chatId;
+    await waited("chat", (ms) => idle.waitFor({ timeout: ms }));
+  });
+
+  await step("F4.7 새로고침하면 방금 이어 쓴 대화가 앞 답과 함께 열린다", async () => {
+    await page.reload();
+    await open();
+    await expect.poll(() => replies.count(), { timeout: WAIT.state }).toBeGreaterThanOrEqual(2).catch(() => {});
+    const h = { first: long.chatId, fresh: fresh.chatId, listed, followup, answersAfterReload: await replies.count(), listedAfter: (await chats()).map((c) => c.chatId) };
+    const problems = historyProblems(h);
+    note("chat-history", { ...h, listed: h.listed.slice(0, 5), listedAfter: h.listedAfter.slice(0, 5), problems });
+    await snap(page, "이어쓴대화");
+    expect(problems, "대화 흐름").toEqual([]);
+  });
+});
+
+/** 에이전트 탭에 질문 하나를 보내고 POST 202 의 chatId·turnId. `chip` 이면 보내기 전 회의록 칩을 확인하고, 커서를 끝에 둬 칩을 안 지웁니다. */
+async function ask(page: Page, text: string, chip = true) {
+  const box = page.getByLabel("메시지");
+  if (chip) await expect(box.locator('[data-scope-chip="note"]'), "[입력] 보내기 전 회의록 칩").toHaveCount(1, { timeout: 10_000 });
+  await box.evaluate((el) => {
+    (el as HTMLElement).focus();
+    const r = document.createRange(); r.selectNodeContents(el); r.collapse(false);
+    const sel = getSelection()!; sel.removeAllRanges(); sel.addRange(r);
+  });
+  await page.keyboard.type(text);
+  const posted = page.waitForResponse((r) => r.request().method() === "POST" && /\/v1\/agent-chats\/[^/]+\/messages$/.test(r.url()), { timeout: WAIT.state });
+  await page.getByRole("button", { name: "보내기", exact: true }).click();
+  const r = await posted;
+  const turnId: string = (await r.json().catch(() => null))?.data?.turnId;
+  const chatId = r.url().split("/").at(-2)!;
+  note("chat-turn", { chatId, turnId, status: r.status() });
+  expect(r.status(), "메시지 POST").toBe(202);
+  return { chatId, turnId };
+}
+
+/** 다시 연 화면이 그 턴을 어떻게 받는지 — 새 POST 수, 첫 GET /messages 의 activeTurn·cursor, events 요청의 after. */
+function track(p: Page, chatId: string, turnId: string) {
+  const t = { posts: 0, got: null as ReturnType<typeof reopenState> | null, afters: [] as (string | null)[] };
+  p.on("request", (r) => {
+    if (r.method() === "POST" && /\/agent-chats\/[^/]+\/messages$/.test(r.url())) t.posts++;
+    if (r.url().includes(`/turns/${turnId}/events`)) t.afters.push(new URL(r.url()).searchParams.get("after"));
+  });
+  p.on("response", async (r) => {
+    if (t.got || r.request().method() !== "GET" || !r.url().includes(`/agent-chats/${chatId}/messages`)) return;
+    const d = (await r.json().catch(() => null))?.data;
+    if (d) t.got = reopenState(d, turnId);
+  });
+  return t;
+}
 
 /** F2.6 이 볼 프로젝트 이름. 이번 실행이면 F1.1 이 쓴 note.project, QA_NOTE_URL 로 뒤만 돌면 그 노트의 projectName(GET /v1/notes). */
 async function projectOf(page: Page, path: string) {

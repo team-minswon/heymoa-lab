@@ -39,3 +39,17 @@ test("진짜 GET: 굳은 턴(lastTurn COMPLETED, activeTurn null)은 판정 불�
 // 사용자 09-26: 다시 연 화면이 굳은 답만 그리면 「이어받는 그림」이 없다 — 네트워크가 맞아도 실패입니다.
 test("다시 연 화면에 흐르는 답이 없음 — 굳은 답만", () => assert.match(resumeProblems({ ...ok, streamingAtReopen: false }).join(), /흐르는 답/));
 test("흐르는 답이 보였으면 문제 없음", () => assert.deepEqual(resumeProblems({ ...ok, streamingAtReopen: true }), []));
+
+// F4 대화 흐름: 새 대화 → 기록 → 앞 대화를 골라 이어 쓰기 → 새로고침. 틀린 대역마다 빨강.
+import { historyProblems } from "./tests/resume.ts";
+const h = { first: "C1", fresh: "C2", listed: ["C2", "C1", "C0"], followup: "C1", answersAfterReload: 2, listedAfter: ["C1", "C2", "C0"] };
+test("바른 대화 흐름은 문제 0", () => assert.deepEqual(historyProblems(h), []));
+test("새 대화가 앞 대화에 이어 씀", () => assert.match(historyProblems({ ...h, fresh: "C1" }).join(), /새 대화/));
+test("기록에 앞 대화가 없음", () => assert.match(historyProblems({ ...h, listed: ["C2"] }).join(), /기록에 앞 대화/));
+test("기록 맨 위가 방금 쓴 대화가 아님", () => assert.match(historyProblems({ ...h, listed: ["C1", "C2"] }).join(), /맨 위/));
+test("기록에서 고른 대화가 아닌 곳으로 질문이 감", () => assert.match(historyProblems({ ...h, followup: "C3" }).join(), /다른 대화/));
+test("이어 쓴 뒤 새로고침하면 앞 답이 빠짐", () => assert.match(historyProblems({ ...h, answersAfterReload: 1 }).join(), /앞 답/));
+test("이어 쓴 대화가 기록 맨 위로 안 올라옴", () => assert.match(historyProblems({ ...h, listedAfter: ["C2", "C1"] }).join(), /올라오지/));
+test("다시 연 뒤 흐르는 답이 한 번도 안 늘고 굳음 — 흐름이 아니라 한 번에 그림", () =>
+  assert.match(resumeProblems({ ...ok, streamingAtReopen: true, grewWhileStreaming: false }).join(), /흐르며 늘지/));
+test("흐르며 늘었으면 문제 0", () => assert.deepEqual(resumeProblems({ ...ok, streamingAtReopen: true, grewWhileStreaming: true }), []));
