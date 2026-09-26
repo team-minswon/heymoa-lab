@@ -901,7 +901,8 @@ async function soundData(id, slot) {
   const saved = join(RUNS, id, "sound.json");
   const old = await readFile(saved, "utf8").then(JSON.parse, () => null);
   // endedAt 은 소리 자리를 맞추는 데 씁니다(09-26). 그 전에 굳힌 sound.json 은 DB 가 아직 있으면 다시 뜹니다.
-  if (old && old.notes.every((n) => n.sessions.every((s) => "endedAt" in s))) return old;
+  // 화자 분리는 실행이 끝난 뒤에 끝나기도 합니다(마지막 테스트 S4 — 20260926T054228Z). 화자 줄이 빈 채 굳었으면 DB 가 있는 동안 다시 뜹니다.
+  if (old && old.notes.every((n) => n.sessions.every((s) => "endedAt" in s) && (!n.sessions.length || n.turns.length))) return old;
   const notes = await runNotes(id);
   if (!notes.size) return { notes: [] };
   const rows = await envJson(slot, `select coalesce(json_agg(x), '[]') from (select n.id,
