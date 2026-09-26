@@ -49,7 +49,7 @@ test("S1 A 가 녹음하는 중에 B 가 회의를 종료한다", async ({ a, b 
   a.on("websocket", (ws) => ws.on("framesent", (f) => { if (typeof f.payload !== "string") audioAt.push(Date.now()); }));
   const path = await step("S1.1 회의 준비", async () => {
     const path = await newMeeting(a, "상대 종료");
-    await b.goto(`${path}?view=full`);
+    await b.goto(`${path}?view=full&tab=transcript`);
     await status(b, "시작 전");
     return path;
   });
@@ -58,6 +58,8 @@ test("S1 A 가 녹음하는 중에 B 가 회의를 종료한다", async ({ a, b 
     await dock(a).getByRole("button", { name: "회의 시작" }).click();
     await status(a, "기록 중");
     await status(b, "기록 중");
+    // B 는 보는 사람입니다 — 스크립트에 A 의 전사가 실시간으로 들어와야 합니다.
+    await expect(b.getByRole("tabpanel", { name: "스크립트" }).getByRole("article").first(), "B 가 보는 스크립트에 전사 줄이 오지 않습니다").toBeVisible({ timeout: WAIT.lateLine });
     await a.waitForTimeout(30_000);
     await snap(a, "상대종료-A-녹음중");
     await snap(b, "상대종료-B-보는중");
@@ -97,7 +99,7 @@ test("S1 A 가 녹음하는 중에 B 가 회의를 종료한다", async ({ a, b 
 test("S4 A·B 교대: 거부 → A 중지 → B 재개 → B 중지 → A 종료", async ({ a, b }) => {
   await step("S4.1 준비", async () => {
     const path = await newMeeting(a, "교대");
-    await b.goto(`${path}?view=full`);
+    await b.goto(`${path}?view=full&tab=transcript`);
   });
 
   await step("S4.2 A 시작 · B 는 녹음 중에 시작할 수 없다", async () => {
