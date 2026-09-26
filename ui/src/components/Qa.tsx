@@ -734,6 +734,23 @@ function videoOpened(events: string) {
   return m;
 }
 const fileName = (path: string) => path.split("/").pop()!;
+
+/** 영상 t=0 의 벽시계. Playwright 는 페이지를 만든 순간부터 영상을 채웁니다(첫 화면 전은 첫 프레임을 늘여 씀).
+ *  그래서 kit 가 페이지를 만든 직후 남긴 `video-start` 가 정답입니다 — 20260926T002559Z S1·S4 에서 A·B 의 녹음 끝 화면이 0.1초 안에 맞고 종료 응답 0.3초 뒤였습니다.
+ *  파일 끝(mtime)은 인코딩이 밀려 2~7초 늦고, 파일 생성(btime)은 첫 화면이 그려질 때라 빈 탭이면 10초 넘게 늦습니다 — 그래서 btime 은 표시만 「추정」으로. */
+function videoStart(f: QaFile, files: QaFile[], events: string): { at: number; exact: boolean } | null {
+  const own = videoOpened(events).get(fileName(f.path));
+  if (own) return { at: own.at, exact: true };
+  const m = VIDEO_RE.exec(f.path);
+  if (m) {
+    // 탭마다 남기기 전 실행: video-start 는 그 계정의 첫 페이지 것 하나뿐입니다. 첫 페이지 = 먼저 생긴 파일(없으면 가장 긴 것).
+    const sib = files.filter((x) => { const k = VIDEO_RE.exec(x.path); return k?.[1] === m[1] && k[2] === m[2]; });
+    const first = sib.every((x) => x.btime) ? [...sib].sort((x, y) => x.btime!.localeCompare(y.btime!))[0] : [...sib].sort((x, y) => y.size - x.size)[0];
+    const mark = videoStarts(events, m[1]).get(m[2]);
+    if (first?.path === f.path && mark != null) return { at: mark, exact: true };
+  }
+  return f.btime ? { at: Date.parse(f.btime), exact: false } : null;
+}
 const VIDEO_RE = /^pw\/[^/]*-([A-Z]\d+)-[^/]*\/video-([A-Z])\/[^/]+\.webm$/;
 
 /** 한 영상 + 소리 줄. 영상의 자체 막대가 시각의 주인이고 소리 줄은 따라갑니다. */
@@ -742,14 +759,11 @@ function VideoWithSound({ run, f, events }: { run: QaRunDetail; f: QaFile; event
   const ref = React.useRef<HTMLVideoElement>(null);
   const [st, setSt] = React.useState({ T: 0, dur: 0, playing: false });
   const up = () => { const v = ref.current; if (v) setSt({ T: v.currentTime, dur: Number.isFinite(v.duration) ? v.duration : 0, playing: !v.paused }); };
-  // 한 테스트·계정에 영상이 여럿이면(늦게 연 둘째 탭) video-start 는 가장 긴 첫 페이지 것입니다 — 나머지는 어림.
-  const main = run.files.filter((x) => { const m = VIDEO_RE.exec(x.path); return m?.[1] === test && m[2] === who; }).sort((x, y) => y.size - x.size)[0]?.path === f.path;
-  // 영상은 첫 화면이 그려질 때 시작해 탭을 닫을 때 끝납니다 — 끝(mtime) − 길이가 탭을 연 시각(video-start·파일 생성)보다 맞습니다(153159Z F1 둘째 탭 3.4초, 153949Z S1 B 는 파일 생성이 10.6초 늦음).
-  const end = f.mtime && st.dur ? Date.parse(f.mtime) - st.dur * 1000 : null;
-  const mark = end ?? videoOpened(events).get(fileName(f.path))?.at ?? (test && main ? videoStarts(events, test).get(who) : undefined);
-  // S3 로 간 옛 영상은 mtime 도 없습니다 — 그 테스트 첫 단계 시작(페이지를 만든 직후, video-start 와 수 ms 차)으로 어림합니다.
-  const first = main ? Math.min(...run.steps.filter((s) => s.step_id?.startsWith(`${test}.`) && s.t0).map((s) => Date.parse(s.t0!))) : Infinity;
-  const start = mark ?? (Number.isFinite(first) ? first : null);
+  const vs = videoStart(f, run.files, events);
+  // events 도 btime 도 없는 옛 S3 영상 — 그 테스트 첫 단계 시작(페이지를 만든 직후)으로 어림합니다.
+  const first = Math.min(...run.steps.filter((s) => s.step_id?.startsWith(`${test}.`) && s.t0).map((s) => Date.parse(s.t0!)));
+  const start = vs?.at ?? (Number.isFinite(first) ? first : null);
+  const exact = !!vs?.exact;
   return (
     <div className="flex max-h-full w-full max-w-full flex-col items-center gap-2">
       <video ref={ref} key={f.path} src={qaFile(run.id, f.path)} controls autoPlay className="min-h-0 max-w-full flex-1"
@@ -764,7 +778,7 @@ function VideoWithSound({ run, f, events }: { run: QaRunDetail; f: QaFile; event
         <div className="w-full max-w-[1100px] px-1">
           <SoundLanes run={run} test={test} start={start} T={st.T} total={st.dur} playing={st.playing}
             onSeek={(x) => { if (ref.current) ref.current.currentTime = x; }} />
-          {end == null && <span className="text-[11px] text-white/50">시작 추정</span>}
+          {!exact && <span className="text-[11px] text-white/50">시작 추정</span>}
         </div>
       )}
     </div>
@@ -831,7 +845,6 @@ function SyncView({ run, test, t, events, onClose, onT }: {
     }
     return [...by.entries()].sort(([a], [b]) => a.localeCompare(b));
   }, [run.files, test]);
-  const marks = React.useMemo(() => videoStarts(events, test), [events, test]);
   const refs = React.useRef<(HTMLVideoElement | null)[]>([]);
   const [lenOf, setLenOf] = React.useState<Record<string, number>>({});
   const lens = vids.map(([who]) => lenOf[who] ?? null);
@@ -843,9 +856,10 @@ function SyncView({ run, test, t, events, onClose, onT }: {
   };
   // Suspense 가 붙이기 전에 불러 온 영상은 loadedmetadata 가 버려진 렌더에서 끝납니다 — 붙은 뒤 한 번 더 잽니다.
   React.useEffect(() => { refs.current.forEach((el, i) => { if (el && el.readyState >= 1 && vids[i]) measure(el, vids[i][0]); }); }, [vids]); // eslint-disable-line react-hooks/exhaustive-deps
-  const starts = vids.map(([who, f], i) => (f.mtime && lens[i] != null ? Date.parse(f.mtime) - lens[i]! * 1000 : null) ?? marks.get(who) ?? null);
+  const vstarts = vids.map(([, f]) => videoStart(f, run.files, events));
+  const starts = vstarts.map((x) => x?.at ?? null);
   const ready = starts.every((x) => x != null);
-  const guess = vids.some(([, f]) => !f.mtime);
+  const guess = vstarts.some((x) => !x?.exact);
   const t0 = ready ? Math.min(...(starts as number[])) : 0;
   const off = starts.map((s) => (s == null ? 0 : (s - t0) / 1000));
   const total = ready ? Math.max(...lens.map((l, i) => (l ?? 0) + off[i])) : 0;
