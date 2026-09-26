@@ -744,10 +744,12 @@ function VideoWithSound({ run, f, events }: { run: QaRunDetail; f: QaFile; event
   const up = () => { const v = ref.current; if (v) setSt({ T: v.currentTime, dur: Number.isFinite(v.duration) ? v.duration : 0, playing: !v.paused }); };
   // 한 테스트·계정에 영상이 여럿이면(늦게 연 둘째 탭) video-start 는 가장 긴 첫 페이지 것입니다 — 나머지는 어림.
   const main = run.files.filter((x) => { const m = VIDEO_RE.exec(x.path); return m?.[1] === test && m[2] === who; }).sort((x, y) => y.size - x.size)[0]?.path === f.path;
-  const mark = videoOpened(events).get(fileName(f.path))?.at ?? (f.btime ? Date.parse(f.btime) : undefined) ?? (test && main ? videoStarts(events, test).get(who) : undefined);
+  // 영상은 첫 화면이 그려질 때 시작해 탭을 닫을 때 끝납니다 — 끝(mtime) − 길이가 탭을 연 시각(video-start·파일 생성)보다 맞습니다(153159Z F1 둘째 탭 3.4초, 153949Z S1 B 는 파일 생성이 10.6초 늦음).
+  const end = f.mtime && st.dur ? Date.parse(f.mtime) - st.dur * 1000 : null;
+  const mark = end ?? videoOpened(events).get(fileName(f.path))?.at ?? (test && main ? videoStarts(events, test).get(who) : undefined);
   // S3 로 간 옛 영상은 mtime 도 없습니다 — 그 테스트 첫 단계 시작(페이지를 만든 직후, video-start 와 수 ms 차)으로 어림합니다.
   const first = main ? Math.min(...run.steps.filter((s) => s.step_id?.startsWith(`${test}.`) && s.t0).map((s) => Date.parse(s.t0!))) : Infinity;
-  const start = mark ?? (f.mtime && st.dur ? Date.parse(f.mtime) - st.dur * 1000 : Number.isFinite(first) ? first : null);
+  const start = mark ?? (Number.isFinite(first) ? first : null);
   return (
     <div className="flex max-h-full w-full max-w-full flex-col items-center gap-2">
       <video ref={ref} key={f.path} src={qaFile(run.id, f.path)} controls autoPlay className="min-h-0 max-w-full flex-1"
@@ -762,7 +764,7 @@ function VideoWithSound({ run, f, events }: { run: QaRunDetail; f: QaFile; event
         <div className="w-full max-w-[1100px] px-1">
           <SoundLanes run={run} test={test} start={start} T={st.T} total={st.dur} playing={st.playing}
             onSeek={(x) => { if (ref.current) ref.current.currentTime = x; }} />
-          {mark == null && <span className="text-[11px] text-white/50">시작 추정</span>}
+          {end == null && <span className="text-[11px] text-white/50">시작 추정</span>}
         </div>
       )}
     </div>
@@ -841,9 +843,9 @@ function SyncView({ run, test, t, events, onClose, onT }: {
   };
   // Suspense 가 붙이기 전에 불러 온 영상은 loadedmetadata 가 버려진 렌더에서 끝납니다 — 붙은 뒤 한 번 더 잽니다.
   React.useEffect(() => { refs.current.forEach((el, i) => { if (el && el.readyState >= 1 && vids[i]) measure(el, vids[i][0]); }); }, [vids]); // eslint-disable-line react-hooks/exhaustive-deps
-  const starts = vids.map(([who, f], i) => marks.get(who) ?? (f.mtime && lens[i] != null ? Date.parse(f.mtime) - lens[i]! * 1000 : null));
+  const starts = vids.map(([who, f], i) => (f.mtime && lens[i] != null ? Date.parse(f.mtime) - lens[i]! * 1000 : null) ?? marks.get(who) ?? null);
   const ready = starts.every((x) => x != null);
-  const guess = vids.some(([who]) => !marks.has(who));
+  const guess = vids.some(([, f]) => !f.mtime);
   const t0 = ready ? Math.min(...(starts as number[])) : 0;
   const off = starts.map((s) => (s == null ? 0 : (s - t0) / 1000));
   const total = ready ? Math.max(...lens.map((l, i) => (l ?? 0) + off[i])) : 0;
@@ -1026,8 +1028,8 @@ export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, 
     const i = sib.indexOf(f);
     const ms = born != null && f.mtime ? Date.parse(f.mtime) - born : null;
     const step = i > 0 ? o?.step ?? (born != null ? stepAt(v.test, born) : null) : null;
-    const what = o?.role ?? (i === 0 && sib.length > 1 ? "처음 탭" : step && `${step} 도중 연 탭`);
-    const caption = [o?.who ?? v.who, sib.length > 1 && `탭 ${i + 1}/${sib.length}`, what, ms != null ? secs(ms) : kb(f.size)].filter(Boolean).join(" · ");
+    const what = o?.role ?? (i === 0 && sib.length > 1 ? "처음 연 탭" : step && `${step} 도중 새로 연 탭`);
+    const caption = [o?.who ?? v.who, sib.length > 1 && `브라우저 탭 ${i + 1}/${sib.length}`, what].filter(Boolean).join(" · ");
     const tip = step && !o?.role ? run.steps.find((s) => s.step_id === step)?.title : undefined;
         // Playwright webm 은 탐색 색인이 없어 멀리 뛰면 파일을 다 받아야 그려집니다 — 앞 5초 안의 가운데만.
     return { caption, tip, at: ms ? Math.min(5, Math.max(1, ms / 2000)) : 1 };
