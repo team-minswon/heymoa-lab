@@ -710,6 +710,11 @@ function SoundLanes({ run, test, start, T, total, playing, onSeek, events, silen
     const x = [...n.sessions].reverse().find((y) => y.offsetMs <= ms) ?? n.sessions[0];
     return (clocks.get(x.id)!.wall((ms - x.offsetMs) / 1000) - start) / 1000;
   };
+  /** 노트 시각은 세션을 빈틈없이 이어 붙인 오디오 기준이라, 중지를 걸친 구간(pyannote 턴)을 한 막대로 그리면 빈칸을 덮습니다. 세션마다 잘라 그립니다. */
+  const spans = (n: (typeof notes)[number], a: number, b: number) => n.sessions.flatMap((x) => {
+    const lo = Math.max(a, x.offsetMs), hi = Math.min(b, x.offsetMs + (x.samples / x.rate) * 1000);
+    return hi > lo ? [[place(n, lo), place(n, hi)] as const] : [];
+  });
   React.useEffect(() => {
     for (const x of sess) {
       const el = refs.current.get(x.id);
@@ -758,11 +763,9 @@ function SoundLanes({ run, test, start, T, total, playing, onSeek, events, silen
         }))}
       </>, "STT(Soniox) 전사 조각 — 막대 하나가 문장 하나, 색은 최종 배정된 화자. 60초 넘는 조각은 굵은 테두리")}
       {notes.length > 0 && row("화자", <>
-        {notes.flatMap((n) => n.turns.map(([a, b, spk], i) => {
-          const x = place(n, a), y = place(n, b);
-          return <button key={`${n.id}${i}`} type="button" onClick={() => onSeek(x)} data-tip={`${spk} · ${((b - a) / 1000).toFixed(1)}초`}
-            className="absolute top-0 h-full cursor-pointer rounded-[2px]" style={{ left: pct(x), width: w(x, y), background: identColor(spk) }} />;
-        }))}
+        {notes.flatMap((n) => n.turns.flatMap(([a, b, spk], i) => spans(n, a, b).map(([x, y], j) =>
+          <button key={`${n.id}${i}-${j}`} type="button" onClick={() => onSeek(x)} data-tip={`${spk} · ${((b - a) / 1000).toFixed(1)}초`}
+            className="absolute top-0 h-full cursor-pointer rounded-[2px]" style={{ left: pct(x), width: w(x, y), background: identColor(spk) }} />)))}
         {notes.every((n) => !n.turns.length) && <span className="absolute inset-0 pl-1 text-[11px] leading-[14px] text-white/40">결과 없음</span>}
       </>, "pyannote 화자 분리 구간 — 색은 pyannote 가 본 화자. 위 전사 줄과 색이 다르면 매핑이 어긋난 자리")}
     </div>
