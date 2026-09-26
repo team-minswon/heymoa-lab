@@ -792,7 +792,7 @@ async function runFiles(id) {
     for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
       const full = join(dir, e.name), rel = relative(root, full);
       if (e.isDirectory()) { if (rel !== "html") await walk(full); }
-      else if (e.isFile()) { const st = await stat(full); out.push({ path: rel, size: st.size, where: "local", mtime: st.mtime.toISOString() }); }
+      else if (e.isFile()) { const st = await stat(full); out.push({ path: rel, size: st.size, where: "local", mtime: st.mtime.toISOString(), btime: st.birthtimeMs ? st.birthtime.toISOString() : null }); }
     }
   }
   await walk(root);

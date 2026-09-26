@@ -617,7 +617,8 @@ components:
       type: object
       required: [path, size, where]
       properties: { path: { type: string }, size: { type: integer }, where: { enum: [local, s3] },
-        mtime: { $ref: "#/components/schemas/NullableTime", description: 로컬 파일만. 옛 실행 영상의 시작 어림에 씁니다 } }
+        mtime: { $ref: "#/components/schemas/NullableTime", description: 로컬 파일만. 옛 실행 영상의 시작 어림에 씁니다 },
+        btime: { $ref: "#/components/schemas/NullableTime", description: 로컬 파일이 생긴 시각(statx). 영상이면 그 탭을 연 시각 } }
     QaBaseline:
       type: object
       required: [id, at, deploymentId, wallMs, sha, steps]

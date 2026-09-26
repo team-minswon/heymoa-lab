@@ -726,10 +726,10 @@ function videoStarts(events: string, test: string) {
 
 /** 페이지마다 남긴 `video-start`(파일 이름이 있는 09-26 뒤 실행만) → 파일 이름별 시작 벽시계와 그 탭을 연 단계. */
 function videoOpened(events: string) {
-  const m = new Map<string, { at: number; step: string | null }>();
+  const m = new Map<string, { at: number; step: string | null; who: string | null }>();
   for (const l of events.split("\n")) {
     if (!l.includes('"video-start"') || !l.includes('"file"')) continue;
-    try { const e = JSON.parse(l); if (e.file) m.set(e.file, { at: Date.parse(e.at), step: e.step ?? null }); } catch { /* 줄 하나 */ }
+    try { const e = JSON.parse(l); if (e.file) m.set(e.file, { at: Date.parse(e.at), step: e.step ?? null, who: e.who ?? null }); } catch { /* 줄 하나 */ }
   }
   return m;
 }
@@ -1014,17 +1014,22 @@ export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, 
   const label = (path: string) => { const v = vidOf(path); return v.dir.replace(/-/g, " ") + (v.who ? ` · ${v.who}` : ""); };
   // 한 테스트·계정이 탭을 여럿 열면(F3 이어받기) 영상도 여럿입니다 — 연 순서와 연 단계로 가릅니다. 옛 실행은 닫힌 시각만 압니다.
   const opened = React.useMemo(() => videoOpened(events ?? ""), [events]);
-  const tabOf = (f: QaFile) => {
-    const v = vidOf(f.path);
-    const sib = videos.filter((x) => { const w = vidOf(x.path); return w.dir === v.dir && w.who === v.who; });
-    if (sib.length < 2) return "";
-    if (sib.every((x) => opened.has(fileName(x.path)))) {
-      const o = opened.get(fileName(f.path))!;
-      const i = [...sib].sort((x, y) => opened.get(fileName(x.path))!.at - opened.get(fileName(y.path))!.at).indexOf(f);
-      return ` · 탭 ${i + 1}/${sib.length}${o.step ? ` · ${o.step} 에서 엶` : ""}`;
-    }
-    return f.mtime ? ` · ${new Date(f.mtime).toLocaleTimeString("en-GB", { timeZone: "Asia/Seoul" })} 닫힘` : "";
+  // 한 테스트·계정이 탭을 여럿 열면(F1 늦은 구독, F3 이어받기) 영상도 여럿입니다. 연 시각(video-start, 없으면 파일이 생긴 시각)으로 순서와 연 단계를 붙입니다.
+  const bornOf = (f: QaFile) => opened.get(fileName(f.path))?.at ?? (f.btime ? Date.parse(f.btime) : null);
+  const stepAt = (test: string | null, t: number) => run.steps
+    .filter((s) => test && s.step_id?.startsWith(`${test}.`) && s.t0 && Date.parse(s.t0) <= t)
+    .sort((x, y) => Date.parse(x.t0!) - Date.parse(y.t0!)).at(-1)?.step_id ?? null;
+  const vmeta = (f: QaFile) => {
+    const v = vidOf(f.path), o = opened.get(fileName(f.path)), born = bornOf(f);
+    const sib = videos.filter((x) => { const w = vidOf(x.path); return w.dir === v.dir && w.who === v.who; })
+      .sort((x, y) => (bornOf(x) ?? Infinity) - (bornOf(y) ?? Infinity) || (x.mtime ?? "").localeCompare(y.mtime ?? ""));
+    const i = sib.indexOf(f);
+    const ms = born != null && f.mtime ? Date.parse(f.mtime) - born : null;
+    const step = i > 0 ? o?.step ?? (born != null ? stepAt(v.test, born) : null) : null;
+    const caption = [o?.who ?? v.who, sib.length > 1 && `탭 ${i + 1}/${sib.length}`, step && `${step} 에서 엶`, ms != null ? secs(ms) : kb(f.size)].filter(Boolean).join(" · ");
+    return { caption, at: ms ? Math.max(1, ms / 2000) : 1 };
   };
+  const videoGroups = [...videos.reduce((m, f) => m.set(vidOf(f.path).dir, [...(m.get(vidOf(f.path).dir) ?? []), f]), new Map<string, QaFile[]>())];
   const syncable = [...new Set(videos.map((f) => vidOf(f.path)).filter((v) => v.test && v.who).map((v) => v.test!))]
     .filter((tid) => new Set(videos.map((f) => vidOf(f.path)).filter((v) => v.test === tid).map((v) => v.who)).size > 1);
   const comboOf = useComboLabel();
@@ -1109,18 +1114,21 @@ export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, 
                   {syncable.map((tid) => <Button key={tid} size="sm" variant="outline" onClick={() => openLayer({ sync: tid, t: undefined })}>{tid} 동시 보기</Button>)}
                 </div>
               )}
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,420px),1fr))] gap-4">
-                {videos.map((f) => (
-                  <figure key={f.path} className="flex flex-col gap-1">
-                    <button type="button" data-shot={f.path} onClick={() => openLayer({ shot: f.path })} className="cursor-zoom-in">
-                      <video preload="metadata" muted src={`${qaFile(run.id, f.path)}#t=1`} className="pointer-events-none w-full rounded-[4px] border border-line bg-black" />
-                    </button>
-                    <figcaption className="num truncate text-[12px] text-dim" title={f.path}>
-                      {label(f.path)}{tabOf(f)} · {kb(f.size)}{f.where === "s3" && " · S3"}
-                    </figcaption>
-                  </figure>
-                ))}
-              </div>
+              {videoGroups.map(([dir, fs]) => (
+                <section key={dir} className="flex flex-col gap-2">
+                  <h3 className="truncate text-[13px] text-body">{dir.replace(/-/g, " ")}</h3>
+                  <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,420px),1fr))] gap-4">
+                    {fs.map((f) => { const m = vmeta(f); return (
+                      <figure key={f.path} className="flex flex-col gap-1">
+                        <button type="button" data-shot={f.path} onClick={() => openLayer({ shot: f.path })} className="cursor-zoom-in">
+                          <video preload="metadata" muted src={`${qaFile(run.id, f.path)}#t=${m.at}`} className="pointer-events-none w-full rounded-[4px] border border-line bg-black" />
+                        </button>
+                        <figcaption className="num truncate text-[12px] text-dim" title={f.path}>{m.caption}{f.where === "s3" && " · S3"}</figcaption>
+                      </figure>
+                    ); })}
+                  </div>
+                </section>
+              ))}
             </div>
           )}
 

@@ -686,6 +686,8 @@ export interface QaFile {
   where: QaFileWhere;
   /** 로컬 파일만. 옛 실행 영상의 시작 어림에 씁니다 */
   mtime?: NullableTime | null;
+  /** 로컬 파일이 생긴 시각(statx). 영상이면 그 탭을 연 시각 */
+  btime?: NullableTime | null;
 }
 
 export interface QaBaseline {
