@@ -238,10 +238,13 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     expect(items.length, `이번 회의 프로젝트 「${project}」에 할 일이 없습니다`).toBeGreaterThan(0);
     expect(named, "이번 회의의 할 일에 참여자 이름(박지훈·이서연) 담당이 하나도 없습니다").toBeGreaterThan(0);
     expect.soft(labeled, `[업체] 담당이 화자 라벨(화자 A·B)로 남은 할 일 ${labeled}개`).toBe(0);
+    // 20260926T070421Z: 중지→재개 직후 실시간 분석이 앞 제안을 못 알아보고 같은 할 일을 새 제안으로 다시 냄 — 한 회의에서 할 일 4쌍이 글자까지 같음.
+    const twice = [...new Set(items.filter((c, i) => items.indexOf(c) !== i))];
+    expect.soft(twice, `같은 회의에서 같은 할 일이 두 번 생김 ${twice.length}건`).toEqual([]);
     // 고칠 행을 고르는 것이지 단언이 아닙니다 — 같은 노트로 다시 돌면 이미 고친 행이 있습니다.
     const content = items.find((c) => !c.includes("(QA 수정)"));
     expect(content, "아직 (QA 수정) 이 아닌 할 일이 없습니다").toBeTruthy();
-    await page.getByRole("button", { name: content!, exact: true }).click();
+    await page.getByRole("button", { name: content!, exact: true }).first().click();
     const sheet = page.getByRole("dialog");
     await sheet.getByRole("button", { name: "수정", exact: true }).click();
     await sheet.getByLabel("내용").fill(`${content} (QA 수정)`);
@@ -518,7 +521,7 @@ test("F4 채팅 대화 흐름 — 같은 탭 새로고침 · 끝난 답 조회 �
     await page.getByRole("button", { name: "기록" }).click();
     const history = page.getByTestId("chat-history-view");
     const title = list.find((c) => c.chatId === long.chatId)?.title;
-    const row = title ? history.getByRole("button", { name: title, exact: true }).first() : history.locator("button:not([aria-current])").nth(1);
+    const row = title ? history.getByRole("button").filter({ hasText: title }).first() : history.locator("button:not([aria-current])").nth(1);
     await snap(page, "기록");
     await row.click();
     await expect(reply, "고른 대화의 앞 답").toContainText(final.slice(0, 20), { timeout: WAIT.state });
