@@ -900,11 +900,12 @@ const sqlIn = (ids) => ids.map((n) => `'${n}'`).join(",");   // id 는 위 정�
 async function soundData(id, slot) {
   const saved = join(RUNS, id, "sound.json");
   const old = await readFile(saved, "utf8").then(JSON.parse, () => null);
-  if (old) return old;
+  // endedAt 은 소리 자리를 맞추는 데 씁니다(09-26). 그 전에 굳힌 sound.json 은 DB 가 아직 있으면 다시 뜹니다.
+  if (old && old.notes.every((n) => n.sessions.every((s) => "endedAt" in s))) return old;
   const notes = await runNotes(id);
   if (!notes.size) return { notes: [] };
   const rows = await envJson(slot, `select coalesce(json_agg(x), '[]') from (select n.id,
-    (select coalesce(json_agg(json_build_object('id', s.id, 'startedAt', s.started_at, 'offsetMs', s.note_offset_ms,
+    (select coalesce(json_agg(json_build_object('id', s.id, 'startedAt', s.started_at, 'endedAt', s.ended_at, 'offsetMs', s.note_offset_ms,
        'samples', coalesce(s.audio_samples, (select max(a.capture_start_samples + a.bytes / 2) from audio_objects a where a.transcription_session_id = s.id), 0),
        'rate', coalesce(s.sample_rate, 16000), 'ch', coalesce(s.channel_count, 1),
        'objs', (select coalesce(json_agg(json_build_array(a.s3_key, a.capture_start_samples, a.bytes) order by a.capture_start_samples), '[]')
@@ -913,6 +914,7 @@ async function soundData(id, slot) {
     (select coalesce(json_agg(json_build_array(t.started_at_ms, t.ended_at_ms, t.speaker_label, t.text) order by t.sequence), '[]') from transcript_segments t where t.note_id = n.id) segments,
     (select coalesce(json_agg(json_build_array(d.started_at_ms, d.ended_at_ms, d.speaker_label) order by d.started_at_ms), '[]') from diarization_turns d where d.note_id = n.id) turns
     from notes n where n.id in (${sqlIn([...notes.keys()])})) x`);
+  if (!rows?.length && old) return old;
   if (!rows?.length) return { notes: [], gone: "지금 환경 DB 에 이 실행의 노트가 없습니다(환경이나 데이터를 새로 띄움)" };
   // .env 가 아니라 컨테이너 안 값을 봅니다 — secrets.env 로 들어가 .env 에는 없습니다(lab 의 envof_c 와 같은 이유).
   const bucket = (await sh("docker", ["exec", `heymoa-env-${String(slot).padStart(3, "0")}-server-1`, "printenv", "AUDIO_S3_BUCKET"])).trim() || null;
@@ -925,7 +927,7 @@ async function soundData(id, slot) {
 async function runSound(id, slot) {
   const { notes, gone } = await soundData(id, slot);
   const sec = await scriptSec();
-  return { notes: notes.map((n) => ({ ...n, sessions: n.sessions.map(({ objs, ch, ...x }) => x) })), ...(gone && { gone }), ...(sec && { script: { sec } }) };
+  return { notes: notes.map((n) => ({ ...n, sessions: n.sessions.map(({ objs, ch, ...x }) => ({ ...x, cap0: objs?.[0]?.[1] ?? 0 })) })), ...(gone && { gone }), ...(sec && { script: { sec } }) };
 }
 /** QA 가 가짜 마이크로 흘리는 원고 wav. qa/playwright.config.ts 의 QA_AUDIO 기본값을 읽습니다(run.sh 는 QA_AUDIO 를 바꾸지 않음). */
 async function scriptWav() {

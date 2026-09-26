@@ -636,15 +636,37 @@ function StepRow({ runId, s, title, head, at, onAt, d, slow, fresh, err, files, 
 
 /** 영상 아래 소리·전사·화자 줄. `start` 는 영상 0초의 벽시계(ms), `T` 는 지금 영상 초.
  *  소리는 녹음 세션 구간에만 — 세션 started_at 을 벽시계로 놓고, 안은 서버가 capture 자리에 이어 붙인 wav 입니다. */
-function SoundLanes({ run, test, start, T, total, playing, onSeek }: {
-  run: QaRunDetail; test: string; start: number; T: number; total: number; playing: boolean; onSeek: (x: number) => void;
+/** kit 가 남긴 녹음자의 첫 오디오 프레임 시각들(오름차순). 세션 wav 0초의 정답입니다. */
+function audioFirsts(events: string) {
+  const out: number[] = [];
+  for (const l of events.split("\n")) {
+    if (!l.includes('"audio-first"')) continue;
+    try { out.push(Date.parse(JSON.parse(l).at)); } catch { /* 줄 하나 */ }
+  }
+  return out.sort((a, b) => a - b);
+}
+
+function SoundLanes({ run, test, start, T, total, playing, onSeek, events }: {
+  run: QaRunDetail; test: string; start: number; T: number; total: number; playing: boolean; onSeek: (x: number) => void; events: string;
 }) {
   const { data } = useGetQaRunSound(run.id, { query: { retry: false, staleTime: 60_000 } });
   const notes = (data?.notes ?? []).filter((n) => n.test === test && n.sessions.length);
   const [muted, setMuted] = React.useState(false);
   const [bad, setBad] = React.useState<ReadonlySet<string>>(new Set());
   const refs = React.useRef(new Map<string, HTMLAudioElement>());
-  const sess = notes.flatMap((n) => n.sessions.map((x) => ({ id: x.id, at: (Date.parse(x.startedAt) - start) / 1000, dur: x.samples / x.rate })));
+  // 소리 0초의 벽시계. web 은 소켓을 먼저 열고(서버가 startedAt 을 찍음) 그 뒤에 AudioContext·워클릿을 띄워 캡처를 시작합니다 —
+  // 그 사이가 부하에서 2.6~7.8초라(20260926T002559Z·011220Z) startedAt 에 놓으면 소리가 화면보다 그만큼 앞섭니다.
+  // 정답은 녹음자의 첫 오디오 프레임(100ms 배치 하나 뒤, wav 0초에서 cap0 만큼 뒤), 없으면 세션 끝 − 소리 길이(세션 안에서 지연이 일정).
+  const firsts = React.useMemo(() => audioFirsts(events), [events]);
+  const anchorOf = (x: (typeof notes)[number]["sessions"][number]) => {
+    const s0 = Date.parse(x.startedAt), e0 = x.endedAt ? Date.parse(x.endedAt) : Infinity;
+    const f = firsts.find((t) => t >= s0 - 1000 && t < e0);
+    if (f != null) return { at: f - 100 - ((x.cap0 ?? 0) / x.rate) * 1000, exact: true };
+    if (x.endedAt) return { at: e0 - (x.samples / x.rate) * 1000, exact: false };
+    return { at: s0, exact: false };
+  };
+  const sess = notes.flatMap((n) => n.sessions.map((x) => ({ id: x.id, at: (anchorOf(x).at - start) / 1000, dur: x.samples / x.rate })));
+  const soundGuess = notes.some((n) => n.sessions.some((x) => !anchorOf(x).exact));
   // 서버 소리가 없으면(S3 7일 만료·DB 없음) 원고 wav 를 녹음 시작에 놓습니다. DB 가 없으면 「녹음 시작」 단계 시각이 자리입니다.
   const script = data?.script;
   if (!notes.length && data?.gone && script)
@@ -655,7 +677,7 @@ function SoundLanes({ run, test, start, T, total, playing, onSeek }: {
   /** 회의 축 ms → 영상 초. 그 ms 가 든 세션의 벽시계 시작 + 세션 안 거리. */
   const place = (n: (typeof notes)[number], ms: number) => {
     const x = [...n.sessions].reverse().find((y) => y.offsetMs <= ms) ?? n.sessions[0];
-    return (Date.parse(x.startedAt) - start) / 1000 + (ms - x.offsetMs) / 1000;
+    return (anchorOf(x).at - start) / 1000 + (ms - x.offsetMs) / 1000;
   };
   React.useEffect(() => {
     for (const x of sess) {
@@ -687,7 +709,7 @@ function SoundLanes({ run, test, start, T, total, playing, onSeek }: {
         src={guess(x.id) ? `/api/qa/run/${run.id}/script.wav` : `/api/qa/run/${run.id}/audio/${x.id}.wav`} preload="auto" muted={muted}
         onError={() => setBad((b) => (b.has(x.id) ? b : new Set(b).add(x.id)))} />)}
       {row(<button type="button" onClick={() => setMuted((m) => !m)} aria-pressed={muted} className="cursor-pointer underline-offset-2 hover:underline">
-        {muted ? "소리 끔" : sess.some((x) => guess(x.id)) ? "원고(추정)" : "소리"}</button>, <>
+        {muted ? "소리 끔" : sess.some((x) => guess(x.id)) ? "원고(추정)" : soundGuess ? "소리(추정)" : "소리"}</button>, <>
         {sess.map((x) => <button key={x.id} type="button" data-guess={guess(x.id) || undefined} onClick={() => onSeek(x.at)}
           data-tip={guess(x.id) ? `원고(추정) · ${why} — 원고 wav 를 ${notes.length ? "세션" : `${x.id}`} 시작에 놓음` : `세션 ${x.id} · ${x.dur.toFixed(1)}초`}
           className={cn("absolute top-0 h-full cursor-pointer rounded-[2px]", guess(x.id) ? "border border-dashed border-white/50" : "bg-white/35")}
@@ -776,7 +798,7 @@ function VideoWithSound({ run, f, events }: { run: QaRunDetail; f: QaFile; event
         }} />
       {test && start != null && st.dur > 0 && (
         <div className="w-full max-w-[1100px] px-1">
-          <SoundLanes run={run} test={test} start={start} T={st.T} total={st.dur} playing={st.playing}
+          <SoundLanes run={run} test={test} start={start} T={st.T} total={st.dur} playing={st.playing} events={events}
             onSeek={(x) => { if (ref.current) ref.current.currentTime = x; }} />
           {!exact && <span className="text-[11px] text-white/50">시작 추정</span>}
         </div>
@@ -928,7 +950,7 @@ function SyncView({ run, test, t, events, onClose, onT }: {
         ))}
       </div>
       <div className="flex flex-col gap-1 px-3 py-3">
-        {ready && <SoundLanes run={run} test={test} start={t0} T={T} total={total} playing={playing} onSeek={commit} />}
+        {ready && <SoundLanes run={run} test={test} start={t0} T={T} total={total} playing={playing} onSeek={commit} events={events} />}
         <div className="relative h-4">
           {ticks.map(({ s, at: x }) => (
             <button key={s.step_id} type="button" data-tick={x.toFixed(2)} title={`${s.step_id} ${STEP[s.status] ?? s.status}`} onClick={() => commit(x)}
@@ -1022,7 +1044,11 @@ export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, 
       text, kind: /ERROR|Exception|✗|❌/.test(text) ? "err" : /WARN|⚠/.test(text) ? "warn" : undefined,
     })) } });
   const log = logPath && logPath !== WIN ? { path: logPath, lines: logQ.isError ? [{ text: "없음", kind: "meta" as const }] : logQ.data ?? [] } : null;
-  const events = useGetQaFile(id, encPath("events.jsonl"), { query: { enabled: !!(sync || shot || tab === "video") && run.files.some((f) => f.path === "events.jsonl"), retry: false } }).data as string | undefined;
+  const hasEvents = run.files.some((f) => f.path === "events.jsonl");
+  const eventsQ = useGetQaFile(id, encPath("events.jsonl"), { query: { enabled: !!(sync || shot || tab === "video") && hasEvents, retry: false } });
+  const events = eventsQ.data as string | undefined;
+  // 영상 시작 벽시계가 events 에 있습니다 — 오기 전에 동시 보기를 그리면 파일 생성 시각으로 한 번 맞추고 굳습니다(20260926T002559Z S1 B 11.5초).
+  const eventsReady = !hasEvents || eventsQ.isFetched;
   // `pw/<테스트 폴더>/video-A/page@….webm` → 테스트 id(폴더 이름의 `-F1-`)와 계정
   const vidOf = (path: string) => {
     const [, dir = path, who] = /^pw\/([^/]+)\/(?:video-([^/]+)\/)?/.exec(path) ?? [];
@@ -1171,7 +1197,7 @@ export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, 
 
       {shot && <Viewer run={run} items={viewerItems} shot={shot} events={events ?? ""} onShot={(p) => onQuery({ shot: p }, false)} onClose={() => closeLayer({ shot: undefined })}
         name={(f) => f.path.endsWith(".webm") ? `${vidOf(f.path).dir.replace(/-/g, " ")} · ${vmeta(f).caption}` : null} />}
-      {sync && <SyncView run={run} test={sync} t={t} events={events ?? ""} onClose={() => closeLayer({ sync: undefined, t: undefined })} onT={(x) => onQuery({ t: String(x) }, false)} />}
+      {sync && eventsReady && <SyncView run={run} test={sync} t={t} events={events ?? ""} onClose={() => closeLayer({ sync: undefined, t: undefined })} onT={(x) => onQuery({ t: String(x) }, false)} />}
     </div>
   );
 }

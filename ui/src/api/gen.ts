@@ -649,9 +649,16 @@ export type QaSoundScript = {
 export type QaSoundNotesItemSessionsItem = {
   id: string;
   startedAt: string;
+  /**
+     * 세션이 끝난 벽시계. 소리 0초 어림(끝 − 길이)에 씁니다
+     * @nullable
+     */
+  endedAt?: string | null;
   offsetMs: number;
   samples: number;
   rate: number;
+  /** 첫 오디오 조각의 캡처 위치(샘플). wav 0초는 이만큼 첫 조각보다 앞섭니다 */
+  cap0?: number;
 };
 
 export type QaSoundNotesItem = {

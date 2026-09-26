@@ -110,6 +110,9 @@ export function watch(page: Page, who: string, role?: string) {
   page.on("pageerror", (e) => note("pageerror", { who, text: String(e).slice(0, 500) }));
   page.on("websocket", (ws) => {
     note("ws-open", { who, url: ws.url() });
+    // 첫 오디오 프레임(이진) 시각 = 세션 wav 0초 + 배치 하나. 서버 startedAt 은 캡처 전에 찍혀 2~8초 앞섭니다 — 관제 소리 줄의 정답 자리.
+    let sent = false;
+    ws.on("framesent", (f) => { if (!sent && typeof f.payload !== "string") { sent = true; note("audio-first", { who, url: ws.url() }); } });
     ws.on("close", () => note("ws-close", { who, url: ws.url() }));
   });
 }
