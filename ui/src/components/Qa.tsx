@@ -1074,7 +1074,8 @@ export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, 
   const logs = LOGS.filter((l) => run.files.some((f) => f.path === l));
   const atStep = at ? run.steps.find((s) => idOf(s) === at && s.t0) : undefined;
   const shots = React.useMemo(() => run.files.filter(isShot).sort(byShot), [run.files]);
-  const videos = run.files.filter((f) => f.path.endsWith(".webm"));
+  // av/*.webm(mux.mjs 가 합친 소리 있는 영상)은 목록에 따로 두지 않고, 원래 영상을 열면 그 파일을 틉니다.
+  const videos = run.files.filter((f) => f.path.endsWith(".webm") && !f.path.startsWith("av/"));
   const traces = run.files.filter((f) => f.path.endsWith("trace.zip"));
   // 없는 것은 탭을 두지 않습니다. 옛 ?tab=report 는 요약으로.
   const TABS = ([
