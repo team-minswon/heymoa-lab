@@ -9,7 +9,7 @@ import { CopyButton, Id, When } from "@/components/Id";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   getGetQaCatalogQueryKey, useGetIdentSuspense, useGetQaCatalog, useGetQaCatalogSuspense, useGetQaFile,
-  useGetQaRunSuspense, useGetQaSuspense,
+  useGetQaRunSound, useGetQaRunSuspense, useGetQaSuspense,
 } from "@/api/gen";
 import {
   encPath, qaFile, type ComboEntry, type Deployment, type Qa, type QaFile, type QaHistory, type QaQuery, type QaRun, type QaRunDetail, type QaStep,
@@ -634,6 +634,149 @@ function StepRow({ runId, s, title, head, at, onAt, d, slow, fresh, err, files, 
   );
 }
 
+/** 영상 아래 소리·전사·화자 줄. `start` 는 영상 0초의 벽시계(ms), `T` 는 지금 영상 초.
+ *  소리는 녹음 세션 구간에만 — 세션 started_at 을 벽시계로 놓고, 안은 서버가 capture 자리에 이어 붙인 wav 입니다. */
+/** 소켓 하나가 보낸 오디오 프레임(100ms 배치)들의 「프레임 끝 내용이 캡처된 벽시계」. kit 의 audio-frames 에서 뜹니다.
+ *  보낸 시각은 메인 스레드가 몰아 보내 0~600ms 흔들립니다(20260926T014013Z) — 「보낸 시각 − 내용 위치」를 앞뒤 15프레임 중앙값으로 폅니다. */
+function frameRuns(events: string) {
+  const out: { first: number; ends: number[] }[] = [];
+  for (const l of events.split("\n")) {
+    if (!l.includes('"audio-frames"')) continue;
+    try {
+      const e = JSON.parse(l); const t = [Date.parse(e.first)];
+      for (const g of e.gaps as number[]) t.push(t[t.length - 1] + g);
+      const lag = t.map((x, k) => x - 100 * (k + 1));
+      const ends = t.map((_, k) => { const w = lag.slice(Math.max(0, k - 15), k + 16).sort((x, y) => x - y); return w[w.length >> 1] + 100 * (k + 1); });
+      for (let k = 1; k < ends.length; k++) if (ends[k] < ends[k - 1]) ends[k] = ends[k - 1];
+      out.push({ first: t[0], ends });
+    } catch { /* 줄 하나 */ }
+  }
+  return out.sort((x, y) => x.first - y.first);
+}
+/** 꺾은선 보간. 범위 밖은 기울기 1 로 잇습니다. */
+function lerp(xs: number[], ys: number[], v: number) {
+  const n = xs.length - 1;
+  if (v <= xs[0]) return ys[0] + (v - xs[0]);
+  if (v >= xs[n]) return ys[n] + (v - xs[n]);
+  let lo = 0, hi = n;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (xs[m] <= v) lo = m; else hi = m; }
+  return ys[lo] + ((v - xs[lo]) / ((xs[hi] - xs[lo]) || 1)) * (ys[hi] - ys[lo]);
+}
+type SoundClock = { exact: boolean; wall: (wavSec: number) => number; wav: (wallMs: number) => number; rate: (wallMs: number) => number };
+/** 세션 wav 초 ↔ 벽시계 ms. 캡처가 실시간보다 느려(87~97%, 내용은 빠짐없이 늘어짐 — 원고 대조 평균 0.97) 한 점으로는 못 맞춥니다.
+ *  서버 startedAt 은 첫 프레임보다 0.2~0.4초 앞이고, 끝 − 길이는 이 늘어짐 때문에 2~4초 틀립니다(20260926T013011Z) — 프레임 기록이 없으면 startedAt 부터 1배속(추정). */
+function soundClock(runs: ReturnType<typeof frameRuns>, x: { startedAt: string; endedAt?: string | null; cap0?: number; rate: number; samples: number; elapsedMs?: number; headMs?: number; tailMs?: number }): SoundClock {
+  const s0 = Date.parse(x.startedAt), e0 = x.endedAt ? Date.parse(x.endedAt) : Infinity, cap0 = ((x.cap0 ?? 0) / x.rate) * 1000;
+  const r = runs.find((y) => y.first >= s0 - 1000 && y.first < e0);
+  if (!r && x.elapsedMs != null && x.headMs != null && x.tailMs != null) {
+    // 프레임 기록이 없으면 서버 봉인 로그로 양 끝만 고정하고 그 사이는 고르게 늘입니다. 014013Z 에서 프레임 시계와 끝 0.05초·중간 최대 0.45초 차이(1배속 짐작은 6.5초).
+    const a = s0 + x.headMs - 100, b = s0 + x.elapsedMs - x.tailMs, d = (x.samples / x.rate) * 1000, k = (b - a) / d;
+    return { exact: false, wall: (sec) => a + sec * 1000 * k, wav: (ms) => (ms - a) / k / 1000, rate: () => 1 / k };
+  }
+  if (!r) return { exact: false, wall: (sec) => s0 + sec * 1000, wav: (ms) => (ms - s0) / 1000, rate: () => 1 };
+  const X = [cap0, ...r.ends.map((_, k) => cap0 + 100 * (k + 1))], Y = [r.ends[0] - 100, ...r.ends];
+  return { exact: true, wall: (sec) => lerp(X, Y, sec * 1000), wav: (ms) => lerp(Y, X, ms) / 1000, rate: (ms) => (lerp(Y, X, ms + 1000) - lerp(Y, X, ms - 1000)) / 2000 };
+}
+
+function SoundLanes({ run, test, start, T, total, playing, onSeek, events }: {
+  run: QaRunDetail; test: string; start: number; T: number; total: number; playing: boolean; onSeek: (x: number) => void; events: string;
+}) {
+  const { data } = useGetQaRunSound(run.id, { query: { retry: false, staleTime: 60_000 } });
+  const notes = (data?.notes ?? []).filter((n) => n.test === test && n.sessions.length);
+  const [muted, setMuted] = React.useState(false);
+  const [bad, setBad] = React.useState<ReadonlySet<string>>(new Set());
+  const refs = React.useRef(new Map<string, HTMLAudioElement>());
+  // 소리 0초의 벽시계. web 은 소켓을 먼저 열고(서버가 startedAt 을 찍음) 그 뒤에 AudioContext·워클릿을 띄워 캡처를 시작합니다 —
+  // 그 사이가 부하에서 2.6~7.8초라(20260926T002559Z·011220Z) startedAt 에 놓으면 소리가 화면보다 그만큼 앞섭니다.
+  // 정답은 녹음자의 첫 오디오 프레임(100ms 배치 하나 뒤, wav 0초에서 cap0 만큼 뒤), 없으면 세션 끝 − 소리 길이(세션 안에서 지연이 일정).
+  const runs = React.useMemo(() => frameRuns(events), [events]);
+  const clocks = new Map(notes.flatMap((n) => n.sessions.map((x) => [x.id, soundClock(runs, x)] as const)));
+  const sess = notes.flatMap((n) => n.sessions.map((x) => {
+    const c = clocks.get(x.id)!, dur = x.samples / x.rate;
+    return { id: x.id, at: (c.wall(0) - start) / 1000, end: (c.wall(dur) - start) / 1000, dur, clock: c as SoundClock | null };
+  }));
+  const soundGuess = [...clocks.values()].some((c) => !c.exact);
+  // 서버 소리가 없으면(S3 7일 만료·DB 없음) 원고 wav 를 녹음 시작에 놓습니다. DB 가 없으면 「녹음 시작」 단계 시각이 자리입니다.
+  const script = data?.script;
+  if (!notes.length && data?.gone && script)
+    for (const s of run.steps) if (s.step_id?.startsWith(`${test}.`) && /녹음 시작/.test(s.title) && s.t0)
+      sess.push({ id: s.step_id, at: (Date.parse(s.t0) - start) / 1000, end: (Date.parse(s.t0) - start) / 1000 + script.sec, dur: script.sec, clock: null });
+  const guess = (id: string) => !notes.length || bad.has(id);
+  const why = data?.gone ?? "서버 소리 없음(S3 7일 만료)";
+  /** 회의 축 ms → 영상 초. 그 ms 가 든 세션의 벽시계 시작 + 세션 안 거리. */
+  const place = (n: (typeof notes)[number], ms: number) => {
+    const x = [...n.sessions].reverse().find((y) => y.offsetMs <= ms) ?? n.sessions[0];
+    return (clocks.get(x.id)!.wall((ms - x.offsetMs) / 1000) - start) / 1000;
+  };
+  React.useEffect(() => {
+    for (const x of sess) {
+      const el = refs.current.get(x.id);
+      if (!el) continue;
+      // 소리 위치는 벽시계에서 거꾸로 셉니다. 캡처가 느렸던 만큼 느리게 틀어야 화면과 같이 갑니다(playbackRate, 음정은 브라우저가 유지).
+      const want = x.clock ? x.clock.wav(start + T * 1000) : T - x.at, inside = want >= 0 && want < x.dur;
+      if (x.clock) el.playbackRate = Math.max(0.5, Math.min(2, x.clock.rate(start + T * 1000)));
+      if (Math.abs(el.currentTime - Math.max(0, Math.min(want, x.dur))) > 0.15) el.currentTime = Math.max(0, Math.min(want, x.dur));
+      if (playing && inside) { if (el.paused) el.play().catch(() => {}); } else if (!el.paused) el.pause();
+    }
+  });
+  if (!sess.length) return null;
+  const pct = (x: number) => `${Math.max(0, Math.min(100, (x / (total || 1)) * 100))}%`;
+  // 영상보다 먼저 시작했거나 늦게 끝난 구간(늦게 연 둘째 탭 영상 등)은 영상 범위로 자릅니다 — 안 자르면 막대가 줄 밖으로 넘칩니다.
+  const w = (a: number, b: number) => {
+    const x0 = Math.max(0, a), x1 = Math.min(total, b);
+    return x1 <= x0 ? "0%" : `${Math.max(0.2, ((x1 - x0) / (total || 1)) * 100)}%`;
+  };
+  const fake = run.fakes.includes("soniox");
+  const row = (label: React.ReactNode, children: React.ReactNode, hint: string) => (
+    <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
+      <span className="cursor-help text-[11px] text-white/60" data-tip={hint}>{label}</span>
+      <div className="relative h-3.5 overflow-hidden rounded-[2px] bg-white/5">{children}
+        <span className="pointer-events-none absolute top-0 h-full w-px bg-white" style={{ left: pct(T) }} /></div>
+    </div>
+  );
+  return (
+    <div data-sound className="flex flex-col gap-1 text-white/85">
+      {sess.map((x) => <audio key={x.id} ref={(el) => { if (el) refs.current.set(x.id, el); else refs.current.delete(x.id); }} data-session={x.id} data-at={x.at}
+        src={guess(x.id) ? `/api/qa/run/${run.id}/script.wav` : `/api/qa/run/${run.id}/audio/${x.id}.wav`} preload="auto" muted={muted}
+        onError={() => setBad((b) => (b.has(x.id) ? b : new Set(b).add(x.id)))} />)}
+      {row(<button type="button" onClick={() => setMuted((m) => !m)} aria-pressed={muted} className="cursor-pointer underline-offset-2 hover:underline">
+        {muted ? "소리 끔" : sess.some((x) => guess(x.id)) ? "원고(추정)" : soundGuess ? "소리(추정)" : "소리"}</button>, <>
+        {sess.map((x) => <button key={x.id} type="button" data-guess={guess(x.id) || undefined} onClick={() => onSeek(x.at)}
+          data-tip={guess(x.id) ? `원고(추정) · ${why} — 원고 wav 를 ${notes.length ? "세션" : `${x.id}`} 시작에 놓음` : `세션 ${x.id} · ${x.dur.toFixed(1)}초`}
+          className={cn("absolute top-0 h-full cursor-pointer rounded-[2px]", guess(x.id) ? "border border-dashed border-white/50" : "bg-white/35")}
+          style={{ left: pct(x.at), width: w(x.at, x.end) }} />)}
+      </>, "서버가 실제로 받은 녹음 구간 — 막대 하나가 녹음 세션 하나, 빈칸은 중지. 이름을 누르면 소리 끔/켬")}
+      {notes.length > 0 && row(fake ? "가짜 전사" : "전사", <>
+        {notes.flatMap((n) => n.segments.map(([a, b, spk, text], i) => {
+          const x = place(n, a), y = place(n, b);
+          return <button key={`${n.id}${i}`} type="button" data-seg={x.toFixed(2)} onClick={() => onSeek(x)}
+            data-tip={`${spk ?? "?"} · ${((b - a) / 1000).toFixed(1)}초 · ${text}`}
+            className={cn("absolute top-0 h-full cursor-pointer rounded-[2px] border-white", b - a > 60000 ? "border-2" : "border-r")}
+            style={{ left: pct(x), width: w(x, y), background: spk ? identColor(spk) : "rgba(255,255,255,.3)" }} />;
+        }))}
+      </>, "STT(Soniox) 전사 조각 — 막대 하나가 문장 하나, 색은 최종 배정된 화자. 60초 넘는 조각은 굵은 테두리")}
+      {notes.length > 0 && row("화자", <>
+        {notes.flatMap((n) => n.turns.map(([a, b, spk], i) => {
+          const x = place(n, a), y = place(n, b);
+          return <button key={`${n.id}${i}`} type="button" onClick={() => onSeek(x)} data-tip={`${spk} · ${((b - a) / 1000).toFixed(1)}초`}
+            className="absolute top-0 h-full cursor-pointer rounded-[2px]" style={{ left: pct(x), width: w(x, y), background: identColor(spk) }} />;
+        }))}
+        {notes.every((n) => !n.turns.length) && <span className="absolute inset-0 pl-1 text-[11px] leading-[14px] text-white/40">결과 없음</span>}
+      </>, "pyannote 화자 분리 구간 — 색은 pyannote 가 본 화자. 위 전사 줄과 색이 다르면 매핑이 어긋난 자리")}
+    </div>
+  );
+}
+
+/** 영상 시작 벽시계: events.jsonl 의 `video-start`, 없으면(옛 실행) 파일 mtime − 길이. */
+function videoStarts(events: string, test: string) {
+  const m = new Map<string, number>();
+  for (const l of events.split("\n")) {
+    if (!l.includes('"video-start"')) continue;
+    try { const e = JSON.parse(l); const at = Date.parse(e.at); if (e.kind === "video-start" && e.test === test && !(m.get(e.who)! <= at)) m.set(e.who, at); } catch { /* 줄 하나 */ }
+  }
+  return m;
+}
+
 /** 페이지마다 남긴 `video-start`(파일 이름이 있는 09-26 뒤 실행만) → 파일 이름별 시작 벽시계와 그 탭을 연 단계. */
 function videoOpened(events: string) {
   const m = new Map<string, { at: number; step: string | null; who: string | null; role: string | null }>();
@@ -645,10 +788,54 @@ function videoOpened(events: string) {
 }
 const fileName = (path: string) => path.split("/").pop()!;
 
-/** Playwright webm 은 길이가 비어(Infinity) 있어 재생 막대가 안 움직입니다 — 끝으로 한 번 보내 길이를 받고 되돌립니다. */
-function Video({ src }: { src: string }) {
-  return <video src={src} controls autoPlay className="max-h-full max-w-full object-contain"
-    onLoadedMetadata={(e) => { const el = e.currentTarget; if (!Number.isFinite(el.duration)) { el.ondurationchange = () => { if (Number.isFinite(el.duration)) { el.ondurationchange = null; el.currentTime = 0; } }; el.currentTime = 1e7; } }} />;
+/** 영상 t=0 의 벽시계. Playwright 는 페이지를 만든 순간부터 영상을 채웁니다(첫 화면 전은 첫 프레임을 늘여 씀).
+ *  그래서 kit 가 페이지를 만든 직후 남긴 `video-start` 가 정답입니다 — 20260926T002559Z S1·S4 에서 A·B 의 녹음 끝 화면이 0.1초 안에 맞고 종료 응답 0.3초 뒤였습니다.
+ *  파일 끝(mtime)은 인코딩이 밀려 2~7초 늦고, 파일 생성(btime)은 첫 화면이 그려질 때라 빈 탭이면 10초 넘게 늦습니다 — 그래서 btime 은 표시만 「추정」으로. */
+function videoStart(f: QaFile, files: QaFile[], events: string): { at: number; exact: boolean } | null {
+  const own = videoOpened(events).get(fileName(f.path));
+  if (own) return { at: own.at, exact: true };
+  const m = VIDEO_RE.exec(f.path);
+  if (m) {
+    // 탭마다 남기기 전 실행: video-start 는 그 계정의 첫 페이지 것 하나뿐입니다. 첫 페이지 = 먼저 생긴 파일(없으면 가장 긴 것).
+    const sib = files.filter((x) => { const k = VIDEO_RE.exec(x.path); return k?.[1] === m[1] && k[2] === m[2]; });
+    const first = sib.every((x) => x.btime) ? [...sib].sort((x, y) => x.btime!.localeCompare(y.btime!))[0] : [...sib].sort((x, y) => y.size - x.size)[0];
+    const mark = videoStarts(events, m[1]).get(m[2]);
+    if (first?.path === f.path && mark != null) return { at: mark, exact: true };
+  }
+  return f.btime ? { at: Date.parse(f.btime), exact: false } : null;
+}
+const VIDEO_RE = /^pw\/[^/]*-([A-Z]\d+)-[^/]*\/video-([A-Z])\/[^/]+\.webm$/;
+
+/** 한 영상 + 소리 줄. 영상의 자체 막대가 시각의 주인이고 소리 줄은 따라갑니다. */
+function VideoWithSound({ run, f, events }: { run: QaRunDetail; f: QaFile; events: string }) {
+  const [, test, who] = VIDEO_RE.exec(f.path) ?? [];
+  const ref = React.useRef<HTMLVideoElement>(null);
+  const [st, setSt] = React.useState({ T: 0, dur: 0, playing: false });
+  const up = () => { const v = ref.current; if (v) setSt({ T: v.currentTime, dur: Number.isFinite(v.duration) ? v.duration : 0, playing: !v.paused }); };
+  const vs = videoStart(f, run.files, events);
+  // events 도 btime 도 없는 옛 S3 영상 — 그 테스트 첫 단계 시작(페이지를 만든 직후)으로 어림합니다.
+  const first = Math.min(...run.steps.filter((s) => s.step_id?.startsWith(`${test}.`) && s.t0).map((s) => Date.parse(s.t0!)));
+  const start = vs?.at ?? (Number.isFinite(first) ? first : null);
+  const exact = !!vs?.exact;
+  return (
+    <div className="flex max-h-full w-full max-w-full flex-col items-center gap-2">
+      <video ref={ref} key={f.path} src={qaFile(run.id, f.path)} controls autoPlay className="min-h-0 max-w-full flex-1"
+        onTimeUpdate={up} onSeeked={up} onPlay={up} onPause={up}
+        onLoadedMetadata={(e) => {
+          const el = e.currentTarget;
+          // Playwright webm 은 길이가 비어(Infinity) 있습니다 — 끝으로 한 번 보내 길이를 받고 되돌립니다.
+          if (!Number.isFinite(el.duration)) { el.ondurationchange = () => { if (Number.isFinite(el.duration)) { el.ondurationchange = null; el.currentTime = 0; up(); } }; el.currentTime = 1e7; }
+          else up();
+        }} />
+      {test && start != null && st.dur > 0 && (
+        <div className="w-full max-w-[1100px] px-1">
+          <SoundLanes run={run} test={test} start={start} T={st.T} total={st.dur} playing={st.playing} events={events}
+            onSeek={(x) => { if (ref.current) ref.current.currentTime = x; }} />
+          {!exact && <span className="text-[11px] text-white/50">시작 추정</span>}
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** 캡처·영상 크게 보기. ←/→·스와이프로 넘기고 Esc·바깥으로 닫습니다. 주소 `?shot=<파일>` 이라 새로고침·공유해도 같은 장입니다. */
@@ -688,12 +875,126 @@ function Viewer({ run, items, shot, events, onShot, onClose, name }: {
       </div>
       <div className="relative flex min-h-0 flex-1 items-center justify-center px-2 pb-3" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
         {f.path.endsWith(".webm")
-          ? <Video key={f.path} src={qaFile(run.id, f.path)} />
+          ? <VideoWithSound key={f.path} run={run} f={f} events={events} />
           : <img key={f.path} src={qaFile(run.id, f.path)} alt={f.path} className="max-h-full max-w-full object-contain" draggable={false} />}
         {items.length > 1 && <>
           <button type="button" aria-label="이전" onClick={() => go(-1)} className="absolute top-1/2 left-2 -translate-y-1/2 cursor-pointer rounded-full bg-black/50 p-2 text-white"><ChevronLeft className="size-5" /></button>
           <button type="button" aria-label="다음" onClick={() => go(1)} className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full bg-black/50 p-2 text-white"><ChevronRight className="size-5" /></button>
         </>}
+      </div>
+    </div>
+  );
+}
+
+/** 두 계정 영상을 한 막대로. 시작 벽시계는 events.jsonl 의 `video-start`, 없으면(옛 실행) 파일 mtime − 길이로 어림합니다. */
+function SyncView({ run, test, t, events, onClose, onT }: {
+  run: QaRunDetail; test: string; t?: string; events: string; onClose: () => void; onT: (t: number) => void;
+}) {
+  const vids = React.useMemo(() => {
+    const by = new Map<string, QaFile>();
+    for (const f of run.files) {
+      const m = new RegExp(`^pw/[^/]*-${test}-[^/]*/video-([A-Z])/[^/]+\\.webm$`).exec(f.path);
+      if (m && (!by.has(m[1]) || by.get(m[1])!.size < f.size)) by.set(m[1], f);
+    }
+    return [...by.entries()].sort(([a], [b]) => a.localeCompare(b));
+  }, [run.files, test]);
+  const refs = React.useRef<(HTMLVideoElement | null)[]>([]);
+  const [lenOf, setLenOf] = React.useState<Record<string, number>>({});
+  const lens = vids.map(([who]) => lenOf[who] ?? null);
+  const measure = (el: HTMLVideoElement, who: string) => {
+    const put = (d: number) => setLenOf((p) => (p[who] === d ? p : { ...p, [who]: d }));
+    // Playwright webm 은 길이가 비어(Infinity) 있을 수 있습니다 — 끝으로 한 번 보내 길이를 받고 되돌립니다.
+    if (Number.isFinite(el.duration)) put(el.duration);
+    else if (!el.ondurationchange) { el.ondurationchange = () => { if (Number.isFinite(el.duration)) { el.ondurationchange = null; put(el.duration); el.currentTime = 0; } }; el.currentTime = 1e7; }
+  };
+  // Suspense 가 붙이기 전에 불러 온 영상은 loadedmetadata 가 버려진 렌더에서 끝납니다 — 붙은 뒤 한 번 더 잽니다.
+  React.useEffect(() => { refs.current.forEach((el, i) => { if (el && el.readyState >= 1 && vids[i]) measure(el, vids[i][0]); }); }, [vids]); // eslint-disable-line react-hooks/exhaustive-deps
+  const vstarts = vids.map(([, f]) => videoStart(f, run.files, events));
+  const starts = vstarts.map((x) => x?.at ?? null);
+  // 길이를 재는 동안(끝으로 보냈다 0 으로 되돌림) 맞춘 자리가 지워집니다 — 길이까지 다 잰 뒤에 맞춥니다.
+  const ready = starts.every((x) => x != null) && lens.every((l) => l != null);
+  const guess = vstarts.some((x) => !x?.exact);
+  const t0 = ready ? Math.min(...(starts as number[])) : 0;
+  const off = starts.map((s) => (s == null ? 0 : (s - t0) / 1000));
+  const total = ready ? Math.max(...lens.map((l, i) => (l ?? 0) + off[i])) : 0;
+  const [T, setT] = React.useState(() => Number(t) || 0);
+  const [playing, setPlaying] = React.useState(false);
+  const TRef = React.useRef(T);
+  const seek = React.useCallback((x: number) => {
+    const v = Math.max(0, Math.min(total || x, x));
+    TRef.current = v; setT(v);
+    refs.current.forEach((el, i) => { if (el) el.currentTime = Math.max(0, Math.min(v - off[i], lens[i] ?? v)); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [total, off.join(), lens.join()]);
+  const didInit = React.useRef(false);
+  React.useEffect(() => { if (ready && !didInit.current) { didInit.current = true; seek(Number(t) || 0); } }, [ready, seek, t]);
+  React.useEffect(() => {
+    if (!playing) { refs.current.forEach((el) => el?.pause()); return; }
+    let raf = 0, last = performance.now();
+    const loop = (now: number) => {
+      const x = TRef.current + (now - last) / 1000; last = now;
+      if (x >= total) { setPlaying(false); return; }
+      TRef.current = x; setT(x);
+      refs.current.forEach((el, i) => {
+        if (!el) return;
+        const want = x - off[i];
+        if (want < 0 || want > (lens[i] ?? 0)) { el.pause(); return; }
+        if (Math.abs(el.currentTime - want) > 0.1) el.currentTime = want;
+        if (el.paused) el.play().catch(() => {});
+      });
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, total]);
+  React.useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+      else if (e.key === "ArrowRight") seek(TRef.current + 5);
+      else if (e.key === "ArrowLeft") seek(TRef.current - 5);
+      else if (e.key === " ") { e.preventDefault(); setPlaying((p) => !p); }
+    };
+    addEventListener("keydown", k);
+    return () => removeEventListener("keydown", k);
+  }, [seek, onClose]);
+  const ticks = ready ? run.steps.filter((s) => s.step_id?.startsWith(`${test}.`) && s.t0)
+    .map((s) => ({ s, at: (Date.parse(s.t0!) - t0) / 1000 })).filter((x) => x.at >= 0 && x.at <= total) : [];
+  const clock = ready ? kst(new Date(t0 + T * 1000).toISOString())?.time : null;
+  const commit = (x: number) => { seek(x); onT(Math.round(x)); };
+  return (
+    <div role="dialog" aria-modal="true" aria-label="동시 보기" className="fixed inset-0 z-50 flex flex-col bg-black text-white/85">
+      <div className="flex items-center gap-3 px-3 py-2 text-[12.5px]">
+        <span className="num">{test}</span>
+        <span className="num">{clock ?? "—"}{guess && " · 추정"}</span>
+        <span className="flex-1" />
+        <button type="button" aria-label="닫기" onClick={onClose} className="cursor-pointer p-1"><X className="size-4" /></button>
+      </div>
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-2 px-2 md:grid-cols-2">
+        {vids.map(([who, f], i) => (
+          <figure key={who} className="flex min-h-0 flex-col gap-1">
+            <figcaption className="num text-[12px]">{who}</figcaption>
+            <video ref={(el) => { refs.current[i] = el; }} src={qaFile(run.id, f.path)} muted preload="auto" playsInline
+              data-offset={off[i]} className="min-h-0 w-full flex-1 bg-black object-contain"
+              onLoadedMetadata={(e) => measure(e.currentTarget, who)} />
+          </figure>
+        ))}
+      </div>
+      <div className="flex flex-col gap-1 px-3 py-3">
+        {ready && <SoundLanes run={run} test={test} start={t0} T={T} total={total} playing={playing} onSeek={commit} events={events} />}
+        <div className="relative h-4">
+          {ticks.map(({ s, at: x }) => (
+            <button key={s.step_id} type="button" data-tick={x.toFixed(2)} title={`${s.step_id} ${STEP[s.status] ?? s.status}`} onClick={() => commit(x)}
+              style={{ left: `${(x / (total || 1)) * 100}%` }}
+              className={cn("absolute top-0 h-4 w-1 -translate-x-1/2 cursor-pointer rounded-[1px]", bad(s) ? "bg-[color:var(--lab-bad)]" : "bg-white/60")} />
+          ))}
+        </div>
+        <div className="flex items-center gap-3">
+          <button type="button" onClick={() => setPlaying((p) => !p)} disabled={!ready} className="num w-12 cursor-pointer text-[12.5px]">{playing ? "멈춤" : "재생"}</button>
+          <input type="range" min={0} max={total || 0} step={0.1} value={T} aria-label="시각" disabled={!ready}
+            onChange={(e) => commit(Number(e.target.value))} className="min-w-0 flex-1" />
+          <span className="num w-20 text-right text-[12px]">{T.toFixed(1)}/{total.toFixed(0)}초</span>
+        </div>
       </div>
     </div>
   );
@@ -744,7 +1045,7 @@ export type RunQuery = { tab?: string; at?: string; shot?: string; sync?: string
 export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, onQuery, onBack, onIdent, onOpen, onRerun }: {
   id: string; tab?: string; base?: string; onBase: (id: string | undefined) => void;
   at?: string; shot?: string; sync?: string; t?: string;
-  /** 주소 query 를 바꿉니다. push = 뒤로가기 한 칸(탭·크게 보기 열기), 아니면 바꿔 끼움(단계 펼침·넘기기·재생 위치). */
+  /** 주소 query 를 바꿉니다. push = 뒤로가기 한 칸(탭·크게 보기·동시 보기 열기), 아니면 바꿔 끼움(단계 펼침·넘기기·재생 위치). */
   onQuery: (q: RunQuery, push: boolean) => void;
   onBack: () => void; onIdent: (id: string) => void; onOpen: (id: string) => void;
   onRerun: (slot: number, combo: string) => void;
@@ -775,8 +1076,10 @@ export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, 
     })) } });
   const log = logPath && logPath !== WIN ? { path: logPath, lines: logQ.isError ? [{ text: "없음", kind: "meta" as const }] : logQ.data ?? [] } : null;
   const hasEvents = run.files.some((f) => f.path === "events.jsonl");
-  const eventsQ = useGetQaFile(id, encPath("events.jsonl"), { query: { enabled: !!(shot || tab === "video") && hasEvents, retry: false } });
+  const eventsQ = useGetQaFile(id, encPath("events.jsonl"), { query: { enabled: !!(sync || shot || tab === "video") && hasEvents, retry: false } });
   const events = eventsQ.data as string | undefined;
+  // 영상 시작 벽시계가 events 에 있습니다 — 오기 전에 동시 보기를 그리면 파일 생성 시각으로 한 번 맞추고 굳습니다(20260926T002559Z S1 B 11.5초).
+  const eventsReady = !hasEvents || eventsQ.isFetched;
   // `pw/<테스트 폴더>/video-A/page@….webm` → 테스트 id(폴더 이름의 `-F1-`)와 계정
   const vidOf = (path: string) => {
     const [, dir = path, who] = /^pw\/([^/]+)\/(?:video-([^/]+)\/)?/.exec(path) ?? [];
@@ -806,6 +1109,8 @@ export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, 
   const tabOrder = (x: QaFile, y: QaFile) => (vidOf(x.path).who ?? "").localeCompare(vidOf(y.path).who ?? "") || (bornOf(x) ?? Infinity) - (bornOf(y) ?? Infinity);
   const videoGroups = [...videos.reduce((m, f) => m.set(vidOf(f.path).dir, [...(m.get(vidOf(f.path).dir) ?? []), f]), new Map<string, QaFile[]>())]
     .map(([dir, fs]) => [dir, fs.sort(tabOrder)] as const);
+  const syncable = [...new Set(videos.map((f) => vidOf(f.path)).filter((v) => v.test && v.who).map((v) => v.test!))]
+    .filter((tid) => new Set(videos.map((f) => vidOf(f.path)).filter((v) => v.test === tid).map((v) => v.who)).size > 1);
   const comboOf = useComboLabel();
   const dep = run.deployment;
   const live = run.state === "running" || run.state === "starting";
@@ -883,6 +1188,11 @@ export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, 
 
           {tab === "video" && (
             <div className="flex flex-col gap-3">
+              {syncable.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {syncable.map((tid) => <Button key={tid} size="sm" variant="outline" onClick={() => openLayer({ sync: tid, t: undefined })}>{tid} 동시 보기</Button>)}
+                </div>
+              )}
               {videoGroups.map(([dir, fs]) => (
                 <section key={dir} className="flex flex-col gap-2">
                   <h3 className="truncate text-[13px] text-body">{dir.replace(/-/g, " ")}</h3>
@@ -918,6 +1228,7 @@ export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, 
 
       {shot && <Viewer run={run} items={viewerItems} shot={shot} events={events ?? ""} onShot={(p) => onQuery({ shot: p }, false)} onClose={() => closeLayer({ shot: undefined })}
         name={(f) => f.path.endsWith(".webm") ? `${vidOf(f.path).dir.replace(/-/g, " ")} · ${vmeta(f).caption}` : null} />}
+      {sync && eventsReady && <SyncView run={run} test={sync} t={t} events={events ?? ""} onClose={() => closeLayer({ sync: undefined, t: undefined })} onT={(x) => onQuery({ t: String(x) }, false)} />}
     </div>
   );
 }
