@@ -103,6 +103,14 @@ export function watch(page: Page, who: string, role?: string) {
   // 영상은 페이지를 만들 때 시작합니다. 둘째 탭도 제 파일 이름으로 남겨 관제가 탭마다 벽시계와 「어느 단계에서 연 탭」을 붙입니다.
   const at = new Date().toISOString();
   page.video()?.path().then((f) => note("video-start", { who, file: f.split("/").pop(), at, role }), () => {});
+  // 소리와 합칠 화면: 브라우저가 프레임을 표시한 시각(ms)을 파일 이름으로 frames/<영상 이름>/ 에 둡니다. 끝나면 mux.mjs 가 서버 소리와 mp4 하나로.
+  // Playwright 영상(webm)은 표시보다 0.1~0.9초 늦게 흔들리며 찍혀 소리와 못 맞춥니다(20260926T032839Z). 10fps 로 솎습니다.
+  const dir = page.video()?.path().then((f) => { const d = `${RUN}/frames/${f.split("/").pop()!.replace(/\.webm$/, "")}`; mkdirSync(d, { recursive: true }); return d; });
+  let last = 0;
+  if (dir) page.screencast.start({ size: { width: 1440, height: 900 }, quality: 60, onFrame: async ({ data, timestamp }) => {
+    if (timestamp - last < 90) return; last = timestamp;
+    writeFileSync(`${await dir}/${timestamp.toFixed(1)}.jpg`, data);
+  } }).catch(() => {});
   page.on("response", (r) => {
     if (r.status() >= 400 && /\/v1\/|\/ws\//.test(r.url())) note("http", { who, status: r.status(), method: r.request().method(), url: r.url() });
   });

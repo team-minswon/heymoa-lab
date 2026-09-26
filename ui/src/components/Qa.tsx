@@ -678,8 +678,10 @@ function soundClock(runs: ReturnType<typeof frameRuns>, x: { startedAt: string; 
   return { exact: true, wall: (sec) => lerp(X, Y, sec * 1000), wav: (ms) => lerp(Y, X, ms) / 1000, rate: (ms) => (lerp(Y, X, ms + 1000) - lerp(Y, X, ms - 1000)) / 2000 };
 }
 
-function SoundLanes({ run, test, start, T, total, playing, onSeek, events }: {
+function SoundLanes({ run, test, start, T, total, playing, onSeek, events, silent }: {
   run: QaRunDetail; test: string; start: number; T: number; total: number; playing: boolean; onSeek: (x: number) => void; events: string;
+  /** 소리가 영상(av/*.webm)에 들어 있으면 여기선 틀지 않고 줄만 그립니다. */
+  silent?: boolean;
 }) {
   const { data } = useGetQaRunSound(run.id, { query: { retry: false, staleTime: 60_000 } });
   const notes = (data?.notes ?? []).filter((n) => n.test === test && n.sessions.length);
@@ -736,7 +738,7 @@ function SoundLanes({ run, test, start, T, total, playing, onSeek, events }: {
   );
   return (
     <div data-sound className="flex flex-col gap-1 text-white/85">
-      {sess.map((x) => <audio key={x.id} ref={(el) => { if (el) refs.current.set(x.id, el); else refs.current.delete(x.id); }} data-session={x.id} data-at={x.at}
+      {!silent && sess.map((x) => <audio key={x.id} ref={(el) => { if (el) refs.current.set(x.id, el); else refs.current.delete(x.id); }} data-session={x.id} data-at={x.at}
         src={guess(x.id) ? `/api/qa/run/${run.id}/script.wav` : `/api/qa/run/${run.id}/audio/${x.id}.wav`} preload="auto" muted={muted}
         onError={() => setBad((b) => (b.has(x.id) ? b : new Set(b).add(x.id)))} />)}
       {row(<button type="button" onClick={() => setMuted((m) => !m)} aria-pressed={muted} className="cursor-pointer underline-offset-2 hover:underline">
@@ -787,6 +789,16 @@ function videoOpened(events: string) {
   return m;
 }
 const fileName = (path: string) => path.split("/").pop()!;
+/** qa/mux.mjs 가 남긴 `av`: 화면 프레임(브라우저 표시 시각)과 서버 소리를 합친 av/<이름>.webm. 첫 프레임의 벽시계 t0 가 영상 0초라 짐작이 없습니다. */
+function avOf(events: string) {
+  const m = new Map<string, { av: string; t0: number }>();
+  for (const l of events.split("\n")) {
+    if (!l.includes('"av"')) continue;
+    try { const e = JSON.parse(l); if (e.kind === "av") m.set(e.file, { av: e.av, t0: e.t0 }); } catch { /* 줄 하나 */ }
+  }
+  return m;
+}
+const avPath = (f: QaFile, events: string) => avOf(events).get(fileName(f.path))?.av ?? null;
 
 /** 영상 t=0 의 벽시계. Playwright 는 페이지를 만든 순간부터 영상을 채웁니다(첫 화면 전은 첫 프레임을 늘여 씀).
  *  그래서 kit 가 페이지를 만든 직후 남긴 `video-start` 가 정답입니다 — 20260926T002559Z S1·S4 에서 A·B 의 녹음 끝 화면이 0.1초 안에 맞고 종료 응답 0.3초 뒤였습니다.
@@ -812,14 +824,15 @@ function VideoWithSound({ run, f, events }: { run: QaRunDetail; f: QaFile; event
   const ref = React.useRef<HTMLVideoElement>(null);
   const [st, setSt] = React.useState({ T: 0, dur: 0, playing: false });
   const up = () => { const v = ref.current; if (v) setSt({ T: v.currentTime, dur: Number.isFinite(v.duration) ? v.duration : 0, playing: !v.paused }); };
-  const vs = videoStart(f, run.files, events);
+  const av = avOf(events).get(fileName(f.path));
+  const vs = av ? { at: av.t0, exact: true } : videoStart(f, run.files, events);
   // events 도 btime 도 없는 옛 S3 영상 — 그 테스트 첫 단계 시작(페이지를 만든 직후)으로 어림합니다.
   const first = Math.min(...run.steps.filter((s) => s.step_id?.startsWith(`${test}.`) && s.t0).map((s) => Date.parse(s.t0!)));
   const start = vs?.at ?? (Number.isFinite(first) ? first : null);
   const exact = !!vs?.exact;
   return (
     <div className="flex max-h-full w-full max-w-full flex-col items-center gap-2">
-      <video ref={ref} key={f.path} src={qaFile(run.id, f.path)} controls autoPlay className="min-h-0 max-w-full flex-1"
+      <video ref={ref} key={f.path} src={qaFile(run.id, avPath(f, events) ?? f.path)} controls autoPlay className="min-h-0 max-w-full flex-1"
         onTimeUpdate={up} onSeeked={up} onPlay={up} onPause={up}
         onLoadedMetadata={(e) => {
           const el = e.currentTarget;
@@ -829,7 +842,7 @@ function VideoWithSound({ run, f, events }: { run: QaRunDetail; f: QaFile; event
         }} />
       {test && start != null && st.dur > 0 && (
         <div className="w-full max-w-[1100px] px-1">
-          <SoundLanes run={run} test={test} start={start} T={st.T} total={st.dur} playing={st.playing} events={events}
+          <SoundLanes run={run} test={test} start={start} T={st.T} total={st.dur} playing={st.playing} events={events} silent={!!av}
             onSeek={(x) => { if (ref.current) ref.current.currentTime = x; }} />
           {!exact && <span className="text-[11px] text-white/50">시작 추정</span>}
         </div>
@@ -909,7 +922,8 @@ function SyncView({ run, test, t, events, onClose, onT }: {
   };
   // Suspense 가 붙이기 전에 불러 온 영상은 loadedmetadata 가 버려진 렌더에서 끝납니다 — 붙은 뒤 한 번 더 잽니다.
   React.useEffect(() => { refs.current.forEach((el, i) => { if (el && el.readyState >= 1 && vids[i]) measure(el, vids[i][0]); }); }, [vids]); // eslint-disable-line react-hooks/exhaustive-deps
-  const vstarts = vids.map(([, f]) => videoStart(f, run.files, events));
+  const avs = vids.map(([, f]) => avOf(events).get(fileName(f.path)));
+  const vstarts = vids.map(([, f], i) => (avs[i] ? { at: avs[i]!.t0, exact: true } : videoStart(f, run.files, events)));
   const starts = vstarts.map((x) => x?.at ?? null);
   // 길이를 재는 동안(끝으로 보냈다 0 으로 되돌림) 맞춘 자리가 지워집니다 — 길이까지 다 잰 뒤에 맞춥니다.
   const ready = starts.every((x) => x != null) && lens.every((l) => l != null);
@@ -974,14 +988,14 @@ function SyncView({ run, test, t, events, onClose, onT }: {
         {vids.map(([who, f], i) => (
           <figure key={who} className="flex min-h-0 flex-col gap-1">
             <figcaption className="num text-[12px]">{who}</figcaption>
-            <video ref={(el) => { refs.current[i] = el; }} src={qaFile(run.id, f.path)} muted preload="auto" playsInline
+            <video ref={(el) => { refs.current[i] = el; }} src={qaFile(run.id, avPath(f, events) ?? f.path)} muted={!(avs[0] && i === 0)} preload="auto" playsInline
               data-offset={off[i]} className="min-h-0 w-full flex-1 bg-black object-contain"
               onLoadedMetadata={(e) => measure(e.currentTarget, who)} />
           </figure>
         ))}
       </div>
       <div className="flex flex-col gap-1 px-3 py-3">
-        {ready && <SoundLanes run={run} test={test} start={t0} T={T} total={total} playing={playing} onSeek={commit} events={events} />}
+        {ready && <SoundLanes run={run} test={test} start={t0} T={T} total={total} playing={playing} onSeek={commit} events={events} silent={!!avs[0]} />}
         <div className="relative h-4">
           {ticks.map(({ s, at: x }) => (
             <button key={s.step_id} type="button" data-tick={x.toFixed(2)} title={`${s.step_id} ${STEP[s.status] ?? s.status}`} onClick={() => commit(x)}
