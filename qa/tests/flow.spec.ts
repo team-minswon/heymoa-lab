@@ -96,8 +96,11 @@ test("F1 대표 동선 1 — 프로젝트·노트·참여자·녹음", async ({ 
     await snap(page, "재개후");
   });
 
-  await step("F1.7 종료 — 응답 원문과 직후 GET 을 남깁니다", async () => {
-    const endResp = page.waitForResponse((r) => r.request().method() === "POST" && /\/v1\/.*(end|meeting)/.test(r.url()), { timeout: WAIT.state });
+  await step("F1.7 중지 뒤 종료 — 응답 원문과 직후 GET 을 남깁니다", async () => {
+    // APP-694: 기록 중엔 종료가 잠깁니다(409 MEETING_RECORDING). 녹음자가 중지한 뒤에 끝냅니다.
+    await dock(page).getByRole("button", { name: "중지" }).click();
+    await expect(topBar(page).getByText("중지됨", { exact: true })).toBeVisible({ timeout: WAIT.state });
+    const endResp = page.waitForResponse((r) => r.request().method() === "POST" && /\/meeting-end$/.test(r.url()), { timeout: WAIT.state });
     await page.getByRole("group", { name: "회의 상태 및 제어" }).getByRole("button", { name: "회의 종료" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "회의 종료" }).click();
     const r = await endResp;

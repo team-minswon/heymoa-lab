@@ -32,8 +32,10 @@ async function newMeeting(a: Page, title: string) {
   return path;
 }
 
+// APP-694: 기록 중엔 누구도 못 끝냅니다. 부르는 쪽이 먼저 중지해 두어야 합니다.
 async function endMeeting(p: Page, file: string) {
-  const resp = p.waitForResponse((r) => r.request().method() === "POST" && /\/v1\/.*(end|meeting)/.test(r.url()), { timeout: WAIT.state });
+  await status(p, "중지됨");
+  const resp = p.waitForResponse((r) => r.request().method() === "POST" && /\/meeting-end$/.test(r.url()), { timeout: WAIT.state });
   await p.getByRole("group", { name: "회의 상태 및 제어" }).getByRole("button", { name: "회의 종료" }).click();
   await p.getByRole("alertdialog").getByRole("button", { name: "회의 종료" }).click();
   const r = await resp;
@@ -43,7 +45,8 @@ async function endMeeting(p: Page, file: string) {
   writeFileSync(`${RUN}/${file}-get.json`, JSON.stringify({ status: g.status(), body: await g.json().catch(() => null) }, null, 2));
 }
 
-test("S1 A 가 녹음하는 중에 B 가 회의를 종료한다", async ({ a, b }) => {
+// S1.3(녹음 중 B 종료 → A 세션이 끊김)은 APP-694 로 없어진 흐름이라 번호를 비워 둡니다.
+test("S1 A 가 녹음하는 중엔 아무도 못 끝내고, A 가 중지한 뒤 B 가 끝낸다", async ({ a, b }) => {
   // A 가 보내는 오디오(이진 프레임) 시각. 종료 뒤에도 이어지면 마이크가 켜진 채입니다.
   const audioAt: number[] = [];
   a.on("websocket", (ws) => ws.on("framesent", (f) => { if (typeof f.payload !== "string") audioAt.push(Date.now()); }));
@@ -65,22 +68,32 @@ test("S1 A 가 녹음하는 중에 B 가 회의를 종료한다", async ({ a, b 
     await snap(b, "상대종료-B-보는중");
   });
 
-  await step("S1.3 B 종료 — A 의 ACTIVE 세션이 서버에서 끊긴다", async () => {
-    // W0 web 은 비시작자에게 종료 버튼을 그리지 않습니다. 그땐 그 사실을 남기고 B 의 쿠키로 API 를 직접 불러 서버 경로를 봅니다.
+  await step("S1.4 A 녹음 중엔 B 가 끝낼 수 없다 — 버튼은 잠기고 API 는 409", async () => {
     const bEnd = b.getByRole("group", { name: "회의 상태 및 제어" }).getByRole("button", { name: "회의 종료" });
-    const uiEnd = await bEnd.isVisible().catch(() => false);
-    note("s1-b-end-button-visible", { visible: uiEnd });
-    expect.soft(uiEnd, "B 화면에 회의 종료 버튼이 없습니다 — 화면이 비시작자를 막습니다").toBe(true);
-    if (uiEnd) await endMeeting(b, "상대종료-end");
-    else {
-      const id = path.split("/").pop();
-      const r = await b.request.post(`/v1/notes/${id}/meeting-end`);
-      writeFileSync(`${RUN}/상대종료-end-post.json`, JSON.stringify({ via: "api", status: r.status(), body: await r.json().catch(() => null) }, null, 2));
-      expect(r.status(), "B 의 종료 API").toBeLessThan(300);
-      await b.reload();
-    }
+    await expect(bEnd, "A 녹음 중 B 의 회의 종료 버튼").toBeDisabled({ timeout: WAIT.state });
+    await expect.soft(bEnd, "잠긴 회의 종료의 툴팁(설명)").toHaveAccessibleDescription(/중지한 뒤 종료할 수 있습니다/);
+    const r = await b.request.post(`/v1/notes/${path.split("/").pop()}/meeting-end`);
+    const body = await r.json().catch(() => null);
+    writeFileSync(`${RUN}/상대종료-end-409.json`, JSON.stringify({ via: "api", status: r.status(), body }, null, 2));
+    note("s1-b-end-while-recording", { status: r.status(), code: body?.error?.code ?? null });
+    expect(r.status(), "A 녹음 중 B 의 종료 API").toBe(409);
+    expect(body?.error?.code, "거절 코드").toBe("MEETING_RECORDING");
+    await b.waitForTimeout(3_000);
+    await status(a, "기록 중");
+    await status(b, "기록 중");
+    await snap(b, "상대종료-B-잠김");
+  });
+
+  await step("S1.5 A 중지 → 두 화면 중지됨", async () => {
+    await dock(a).getByRole("button", { name: "중지" }).click();
+    await status(a, "중지됨");
+    await status(b, "중지됨");
+    await snap(b, "상대종료-B-중지됨");
+  });
+
+  await step("S1.6 B 종료 → 두 화면 종료됨, 잘림 안내 없음", async () => {
+    await endMeeting(b, "상대종료-end");
     await status(b, "종료됨");
-    // A 는 아무것도 누르지 않았습니다. 정지 이벤트로 화면이 스스로 종료됨이 되어야 합니다.
     await status(a, "종료됨");
     await expect(dock(a).getByRole("button", { name: "중지" })).toBeHidden({ timeout: WAIT.state });
     const endedAt = Date.now();
@@ -88,11 +101,14 @@ test("S1 A 가 녹음하는 중에 B 가 회의를 종료한다", async ({ a, b 
     // web 이 completed 에서 녹음 세션을 닫지 않아 마이크가 켜진 채 정체 감시가 터지던 자리(053644Z, web d313497 이 고침).
     const unstable = await a.getByText(/네트워크가 불안정/).first().waitFor({ timeout: 20_000 }).then(() => true, () => false);
     const late = audioAt.filter((t) => t > endedAt + 3_000).length;
-    note("s1-a-after-end", { unstable, audioFramesAfterEnd: late });
-    expect(unstable, "상대가 끝낸 뒤 A 에 「네트워크가 불안정」 알림이 떴습니다").toBe(false);
-    expect(late, "상대가 끝낸 뒤에도 A 가 오디오 프레임을 보냈습니다").toBe(0);
+    // 중지로 끝까지 받았으니 봉인은 COMPLETE — 잘림 안내가 어느 화면에도 없어야 합니다(B 는 안내가 그려지는 스크립트 탭).
+    const truncated = { a: await a.getByTestId("recording-truncated").count(), b: await b.getByTestId("recording-truncated").count() };
+    note("s1-a-after-end", { unstable, audioFramesAfterEnd: late, truncated });
     await snap(a, "상대종료-A-종료후");
     await snap(b, "상대종료-B-종료후");
+    expect(unstable, "끝난 뒤 A 에 「네트워크가 불안정」 알림이 떴습니다").toBe(false);
+    expect(late, "끝난 뒤에도 A 가 오디오 프레임을 보냈습니다").toBe(0);
+    expect(truncated, "「기록이 끝까지 저장되지 못했습니다」 안내").toEqual({ a: 0, b: 0 });
   });
 });
 

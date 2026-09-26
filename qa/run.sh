@@ -9,7 +9,7 @@ cd "$(dirname "$0")"
 # 이름|필요한 세트(sets/<이름>.env, 없으면 비움)|스펙|설명
 # 이름|세트|스펙|화면에 보이는 이름|뜻. 이름은 실행 인자·주소·DB 값이라 바꾸지 않습니다.
 COMBOS='smoke||tests/flow.spec.ts|기본 흐름|녹음 → 분석 → 요약·할 일 → 채팅 (계정 1)
-two-accounts||tests/special.spec.ts|두 계정 충돌|녹음 중 상대가 종료 · 번갈아 녹음 (계정 2)
+two-accounts||tests/special.spec.ts|두 계정 충돌|녹음 중엔 아무도 못 끝냄 → 중지 뒤 상대가 종료 · 번갈아 녹음 (계정 2)
 all||tests/flow.spec.ts tests/special.spec.ts|전체|둘 다
 invite||tests/invite.spec.ts|초대|A 가 새 워크스페이스에 B 를 초대 → B 가 알림에서 수락 (계정 2)
 explore||tests/explore.spec.ts|탐색|QA_PATH 를 열어 접근성 트리만 뜹니다 (라벨 찾기)'

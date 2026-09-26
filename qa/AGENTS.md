@@ -46,7 +46,7 @@ aws s3 sync s3://heymoa-lab/qa/runs/<ID>/ ~/Desktop/heymoa/lab-evidence/qa-runs/
 | 조합 | 무엇 |
 |---|---|
 | `smoke` | 기본 흐름 — 대표 동선 1·2 (`flow.spec.ts`) |
-| `two-accounts` | 두 계정 충돌 — 녹음 중 상대 종료 · 번갈아 녹음 (`special.spec.ts`) |
+| `two-accounts` | 두 계정 충돌 — 녹음 중엔 아무도 못 끝냄 → 중지 뒤 상대가 종료 · 번갈아 녹음 (`special.spec.ts`) |
 | `all` | 전체 — 위 둘 |
 | `invite` | 초대 — A 가 새 워크스페이스에 B 를 초대 → B 가 알림에서 수락 (`invite.spec.ts`, 업체 비용 0). `all` 에는 안 넣습니다 |
 | `explore` | `QA_PATH` 를 열어 접근성 트리만 (라벨 찾기) |
@@ -86,7 +86,7 @@ ref 는 테스트 `F1` · 단계 `F1.8` · 판정 `chk:transcript` · 관찰 `ob
 | `db-segments:F1` | 〃 | 전사 조각 > 0 |
 | `db-analysis-once:F1` | 〃 | `meeting_analysis_requests` requests=1·callbacks=1 (`analysis_jobs` 는 통과 실행에서도 0행이라 안 봄) |
 | `db-tasks:F1` | 〃 — F2.6 이 events 의 `tasks` 줄에 남긴 그 할 일 id | 이 프로젝트 할 일 ≥ 1, 그 할 일에 `(QA 수정)`. 가짜 llm 이면 `skip 가짜 llm`, F2.6 기록이 없으면 `skip` |
-| `db-s1-end:S1` | 〃 | A 세션 `end_reason=MEETING_ENDED`, 노트 `recording_seal=TRUNCATED` |
+| `db-s1-end:S1` | 〃 | A 세션이 모두 `COMPLETED`·`end_reason` 없음(중지로 닫힘), 노트 `recording_seal=COMPLETE` |
 | `db-s4-turns:S4` | 〃 | 세션 소유가 A→B 로 교대, 시간이 겹치지 않음, `note_offset_ms` 가 늘어남 |
 | 초대 메일 `mail:I1` | `run.sh` — 발송이 켜진 실행에서 I1.2 가 초대를 만들었을 때(메일을 못 받아 I1.3 이 시간 초과여도 냅니다) | server 로그의 「초대 이메일 발송 완료」 수 ≤ ministack 이 이 실행 동안 받은 수. 많으면 어딘가 딴 데로 나간 것 |
 | `check-sh:<T>` | `run.sh` — check.sh 가 비0 으로 끝났거나 `CHECK` 줄을 하나도 못 냈을 때(psql 오류·`report.py checks` 예외·컨테이너 이름) | 이 줄이 있으면 늘 fail. DB 판정이 조용히 빠진 채 초록이 되지 않게 합니다. 분류는 `unknown` |
