@@ -647,7 +647,7 @@ const fileName = (path: string) => path.split("/").pop()!;
 
 /** Playwright webm 은 길이가 비어(Infinity) 있어 재생 막대가 안 움직입니다 — 끝으로 한 번 보내 길이를 받고 되돌립니다. */
 function Video({ src }: { src: string }) {
-  return <video src={src} controls autoPlay className="min-h-0 max-w-full flex-1"
+  return <video src={src} controls autoPlay className="max-h-full max-w-full object-contain"
     onLoadedMetadata={(e) => { const el = e.currentTarget; if (!Number.isFinite(el.duration)) { el.ondurationchange = () => { if (Number.isFinite(el.duration)) { el.ondurationchange = null; el.currentTime = 0; } }; el.currentTime = 1e7; } }} />;
 }
 
