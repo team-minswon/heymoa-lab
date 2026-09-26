@@ -1118,7 +1118,7 @@ export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, 
                 <section key={dir} className="flex flex-col gap-2">
                   <h3 className="truncate text-[13px] text-body">{dir.replace(/-/g, " ")}</h3>
                   <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,420px),1fr))] gap-4">
-                    {fs.map((f) => { const m = vmeta(f); return (
+                    {[...fs].sort((x, y) => (vidOf(x.path).who ?? "").localeCompare(vidOf(y.path).who ?? "") || (bornOf(x) ?? Infinity) - (bornOf(y) ?? Infinity)).map((f) => { const m = vmeta(f); return (
                       <figure key={f.path} className="flex flex-col gap-1">
                         <button type="button" data-shot={f.path} onClick={() => openLayer({ shot: f.path })} className="cursor-zoom-in">
                           <video preload="metadata" muted src={`${qaFile(run.id, f.path)}#t=${m.at}`} className="pointer-events-none w-full rounded-[4px] border border-line bg-black" />
