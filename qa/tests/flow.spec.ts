@@ -344,7 +344,7 @@ test("F3 채팅 이어받기 — 긴 답 도중 탭을 닫았다 다시 연다",
       const sel = getSelection()!; sel.removeAllRanges(); sel.addRange(r);
     });
     // 「항목마다 세 문장 이상」: 20260925T152222Z 는 답이 14.7초에 끝나 다시 연 화면이 굳은 답만 받았습니다(이어받기 판정 불가).
-    await page.keyboard.type("이 회의의 결정·할 일·열린 질문을 항목마다 근거 발화와 함께 세 문장 이상으로 자세히 정리해줘");
+    await page.keyboard.type("이 회의의 결정·할 일·열린 질문을 항목마다 근거 발화를 그대로 인용하고, 왜 그렇게 정했는지와 남은 위험까지 다섯 문장 이상으로 아주 자세히 정리해줘");
     const posted = page.waitForResponse((r) => r.request().method() === "POST" && /\/v1\/agent-chats\/[^/]+\/messages$/.test(r.url()), { timeout: WAIT.state });
     await page.getByRole("button", { name: "보내기", exact: true }).click();
     const r = await posted;
