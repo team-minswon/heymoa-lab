@@ -374,7 +374,7 @@ test("F3 채팅 이어받기 — 긴 답 도중 탭을 닫았다 다시 연다",
   });
 
   if (prefix) await step("F3.4 다시 열면 그 턴을 이어 받는다 — 재질문도, 처음부터 재생도 아님", async () => {
-    p = await page.context().newPage(); watch(p, "A");
+    p = await page.context().newPage(); watch(p, "A", "다시 연 탭 — 도는 답을 이어받나");
     let posts = 0, got: { activeTurnId: string | null; cursor: string | null; lastTurnStatus: string | null } | null = null;
     const afters: (string | null)[] = [];
     p.on("request", (r) => {
@@ -414,7 +414,7 @@ test("F3 채팅 이어받기 — 긴 답 도중 탭을 닫았다 다시 연다",
     if (!p.isClosed()) await idle(p).waitFor({ timeout: WAIT.chat });
     // 사람처럼 앞 탭을 닫고 다시 엽니다 — 영상도 연 순서대로 닫혀 「탭 1·2·3」이 시간 순으로 읽힙니다.
     if (!p.isClosed()) await p.close();
-    const q = await page.context().newPage(); watch(q, "A");
+    const q = await page.context().newPage(); watch(q, "A", "답이 끝난 뒤 다시 연 탭");
     await q.goto(`${path}?view=full`);
     await agentTab(q);
     await expect(reply(q)).toBeVisible({ timeout: WAIT.state });
@@ -435,7 +435,7 @@ async function projectOf(page: Page, path: string) {
 async function lateSubscriber(page: Page) {
   try {
     await page.waitForTimeout(30_000);
-    const p2 = await page.context().newPage(); watch(p2, "A2");
+    const p2 = await page.context().newPage(); watch(p2, "A2", "늦게 들어온 탭 — 전사가 이어 붙나");
     try {
       await p2.goto(`${new URL(page.url()).pathname}?view=full&tab=transcript`);
       const lines = p2.getByRole("tabpanel", { name: "스크립트" }).getByRole("article");

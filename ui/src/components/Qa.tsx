@@ -726,10 +726,10 @@ function videoStarts(events: string, test: string) {
 
 /** 페이지마다 남긴 `video-start`(파일 이름이 있는 09-26 뒤 실행만) → 파일 이름별 시작 벽시계와 그 탭을 연 단계. */
 function videoOpened(events: string) {
-  const m = new Map<string, { at: number; step: string | null; who: string | null }>();
+  const m = new Map<string, { at: number; step: string | null; who: string | null; role: string | null }>();
   for (const l of events.split("\n")) {
     if (!l.includes('"video-start"') || !l.includes('"file"')) continue;
-    try { const e = JSON.parse(l); if (e.file) m.set(e.file, { at: Date.parse(e.at), step: e.step ?? null, who: e.who ?? null }); } catch { /* 줄 하나 */ }
+    try { const e = JSON.parse(l); if (e.file) m.set(e.file, { at: Date.parse(e.at), step: e.step ?? null, who: e.who ?? null, role: e.role ?? null }); } catch { /* 줄 하나 */ }
   }
   return m;
 }
@@ -744,7 +744,7 @@ function VideoWithSound({ run, f, events }: { run: QaRunDetail; f: QaFile; event
   const up = () => { const v = ref.current; if (v) setSt({ T: v.currentTime, dur: Number.isFinite(v.duration) ? v.duration : 0, playing: !v.paused }); };
   // 한 테스트·계정에 영상이 여럿이면(늦게 연 둘째 탭) video-start 는 가장 긴 첫 페이지 것입니다 — 나머지는 어림.
   const main = run.files.filter((x) => { const m = VIDEO_RE.exec(x.path); return m?.[1] === test && m[2] === who; }).sort((x, y) => y.size - x.size)[0]?.path === f.path;
-  const mark = videoOpened(events).get(fileName(f.path))?.at ?? (test && main ? videoStarts(events, test).get(who) : undefined);
+  const mark = videoOpened(events).get(fileName(f.path))?.at ?? (f.btime ? Date.parse(f.btime) : undefined) ?? (test && main ? videoStarts(events, test).get(who) : undefined);
   // S3 로 간 옛 영상은 mtime 도 없습니다 — 그 테스트 첫 단계 시작(페이지를 만든 직후, video-start 와 수 ms 차)으로 어림합니다.
   const first = main ? Math.min(...run.steps.filter((s) => s.step_id?.startsWith(`${test}.`) && s.t0).map((s) => Date.parse(s.t0!))) : Infinity;
   const start = mark ?? (f.mtime && st.dur ? Date.parse(f.mtime) - st.dur * 1000 : Number.isFinite(first) ? first : null);
@@ -770,8 +770,8 @@ function VideoWithSound({ run, f, events }: { run: QaRunDetail; f: QaFile; event
 }
 
 /** 캡처·영상 크게 보기. ←/→·스와이프로 넘기고 Esc·바깥으로 닫습니다. 주소 `?shot=<파일>` 이라 새로고침·공유해도 같은 장입니다. */
-function Viewer({ run, items, shot, events, onShot, onClose }: {
-  run: QaRunDetail; items: QaFile[]; shot: string; events: string; onShot: (path: string) => void; onClose: () => void;
+function Viewer({ run, items, shot, events, onShot, onClose, name }: {
+  run: QaRunDetail; items: QaFile[]; shot: string; events: string; onShot: (path: string) => void; onClose: () => void; name?: (f: QaFile) => string | null;
 }) {
   const i = Math.max(0, items.findIndex((f) => f.path === shot));
   const f = items[i];
@@ -798,7 +798,7 @@ function Viewer({ run, items, shot, events, onShot, onClose }: {
       <div className="flex items-center gap-3 px-3 py-2 text-[12.5px] text-white/85">
         <span data-pos className="num shrink-0">{i + 1}/{items.length}</span>
         <span className="num min-w-0 flex-1 truncate">
-          {sid && <span className="mr-2">{sid}</span>}{st ? st.title.replace(/^[A-Z]\d+(\.\d+)? /, "") : f.path.replace(/^steps\/|^pw\//, "")}
+          {sid && <span className="mr-2">{sid}</span>}{st ? st.title.replace(/^[A-Z]\d+(\.\d+)? /, "") : name?.(f) ?? f.path.replace(/^steps\/|^pw\//, "")}
           {mark && <span className={cn("ml-2", mark === "✗" ? "text-[color:var(--lab-bad)]" : "")}>{mark}</span>}
         </span>
         <a href={qaFile(run.id, f.path)} target="_blank" rel="noreferrer" className="shrink-0 underline underline-offset-2">원본</a>
@@ -1026,9 +1026,11 @@ export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, 
     const i = sib.indexOf(f);
     const ms = born != null && f.mtime ? Date.parse(f.mtime) - born : null;
     const step = i > 0 ? o?.step ?? (born != null ? stepAt(v.test, born) : null) : null;
-    const caption = [o?.who ?? v.who, sib.length > 1 && `탭 ${i + 1}/${sib.length}`, step && `${step} 에서 엶`, ms != null ? secs(ms) : kb(f.size)].filter(Boolean).join(" · ");
+    const what = o?.role ?? (i === 0 && sib.length > 1 ? "처음 탭" : step && `${step} 도중 연 탭`);
+    const caption = [o?.who ?? v.who, sib.length > 1 && `탭 ${i + 1}/${sib.length}`, what, ms != null ? secs(ms) : kb(f.size)].filter(Boolean).join(" · ");
+    const tip = step && !o?.role ? run.steps.find((s) => s.step_id === step)?.title : undefined;
         // Playwright webm 은 탐색 색인이 없어 멀리 뛰면 파일을 다 받아야 그려집니다 — 앞 5초 안의 가운데만.
-    return { caption, at: ms ? Math.min(5, Math.max(1, ms / 2000)) : 1 };
+    return { caption, tip, at: ms ? Math.min(5, Math.max(1, ms / 2000)) : 1 };
   };
   const videoGroups = [...videos.reduce((m, f) => m.set(vidOf(f.path).dir, [...(m.get(vidOf(f.path).dir) ?? []), f]), new Map<string, QaFile[]>())];
   const syncable = [...new Set(videos.map((f) => vidOf(f.path)).filter((v) => v.test && v.who).map((v) => v.test!))]
@@ -1124,7 +1126,7 @@ export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, 
                         <button type="button" data-shot={f.path} onClick={() => openLayer({ shot: f.path })} className="cursor-zoom-in">
                           <video preload="metadata" muted src={`${qaFile(run.id, f.path)}#t=${m.at}`} className="pointer-events-none w-full rounded-[4px] border border-line bg-black" />
                         </button>
-                        <figcaption className="num truncate text-[12px] text-dim" title={f.path}>{m.caption}{f.where === "s3" && " · S3"}</figcaption>
+                        <figcaption className="num truncate text-[12px] text-dim" data-tip={m.tip}>{m.caption}{f.where === "s3" && " · S3"}</figcaption>
                       </figure>
                     ); })}
                   </div>
@@ -1148,7 +1150,8 @@ export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, 
         </div>
       )}
 
-      {shot && <Viewer run={run} items={viewerItems} shot={shot} events={events ?? ""} onShot={(p) => onQuery({ shot: p }, false)} onClose={() => closeLayer({ shot: undefined })} />}
+      {shot && <Viewer run={run} items={viewerItems} shot={shot} events={events ?? ""} onShot={(p) => onQuery({ shot: p }, false)} onClose={() => closeLayer({ shot: undefined })}
+        name={(f) => f.path.endsWith(".webm") ? `${vidOf(f.path).dir.replace(/-/g, " ")} · ${vmeta(f).caption}` : null} />}
       {sync && <SyncView run={run} test={sync} t={t} events={events ?? ""} onClose={() => closeLayer({ sync: undefined, t: undefined })} onT={(x) => onQuery({ t: String(x) }, false)} />}
     </div>
   );

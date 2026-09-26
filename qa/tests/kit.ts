@@ -99,10 +99,10 @@ export async function mail(to: string, since: number): Promise<Mail[]> {
 }
 
 // 4xx·5xx·콘솔 오류·WS 수명을 events.jsonl 로. 로그 조합 때 시각으로 컨테이너 로그와 맞춥니다.
-export function watch(page: Page, who: string) {
+export function watch(page: Page, who: string, role?: string) {
   // 영상은 페이지를 만들 때 시작합니다. 둘째 탭도 제 파일 이름으로 남겨 관제가 탭마다 벽시계와 「어느 단계에서 연 탭」을 붙입니다.
   const at = new Date().toISOString();
-  page.video()?.path().then((f) => note("video-start", { who, file: f.split("/").pop(), at }), () => {});
+  page.video()?.path().then((f) => note("video-start", { who, file: f.split("/").pop(), at, role }), () => {});
   page.on("response", (r) => {
     if (r.status() >= 400 && /\/v1\/|\/ws\//.test(r.url())) note("http", { who, status: r.status(), method: r.request().method(), url: r.url() });
   });
