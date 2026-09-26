@@ -713,7 +713,7 @@ function SoundLanes({ run, test, start, T, total, playing, onSeek, events, silen
   /** 노트 시각은 세션을 빈틈없이 이어 붙인 오디오 기준이라, 중지를 걸친 구간(pyannote 턴)을 한 막대로 그리면 빈칸을 덮습니다. 세션마다 잘라 그립니다. */
   const spans = (n: (typeof notes)[number], a: number, b: number) => n.sessions.flatMap((x) => {
     const lo = Math.max(a, x.offsetMs), hi = Math.min(b, x.offsetMs + (x.samples / x.rate) * 1000);
-    return hi > lo ? [[place(n, lo), place(n, hi)] as const] : [];
+    return hi - lo >= 100 ? [[place(n, lo), place(n, hi)] as const] : []; // 경계에 걸친 몇 ms 자투리는 최소 폭 때문에 빈칸으로 번집니다
   });
   React.useEffect(() => {
     for (const x of sess) {
