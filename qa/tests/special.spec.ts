@@ -1,50 +1,9 @@
-import { test, expect, snap, note, step, WAIT, RUN, WS } from "./kit";
+import { test, expect, snap, note, step, WAIT, RUN } from "./kit";
 import { writeFileSync } from "node:fs";
-import type { Page } from "@playwright/test";
+import { dock, endMeeting, newMeeting, status, topBar } from "./meeting";
 
 // 특수 시나리오 — 두 계정(A=ADMIN, B=MEMBER)이 같은 회의를 만집니다. 각 테스트가 자기 노트를 만듭니다.
 // 판정의 본체는 DB(qa/check.sh)이고, 화면에서는 「상대의 동작이 새로고침 없이 보이는가」를 봅니다.
-const stamp = () => new Date().toLocaleString("sv-SE", { timeZone: "Asia/Seoul" }).slice(5, 19);
-const topBar = (p: Page) => p.locator('[data-slot="note-top-bar"]').first();
-const dock = (p: Page) => p.getByLabel("녹음 제어");
-const status = (p: Page, s: string) => expect(topBar(p).getByText(s, { exact: true })).toBeVisible({ timeout: WAIT.state });
-
-async function newMeeting(a: Page, title: string) {
-  await a.goto(`/w/${WS}`);
-  await a.getByRole("button", { name: /^(첫 프로젝트 만들기|새 프로젝트)$/ }).first().click();
-  const project = `QA ${title} ${stamp()}`;
-  await a.getByLabel("프로젝트 이름").fill(project);
-  await a.getByRole("dialog").getByRole("button", { name: /만들기/ }).click();
-  await expect(a.getByLabel("프로젝트 이름")).toBeHidden();
-  await a.getByRole("navigation", { name: "워크스페이스" }).getByRole("button", { name: project, exact: true }).click();
-  await a.getByRole("button", { name: /^(새 노트|새 회의 만들기)$/ }).first().click();
-  await a.getByLabel("회의 이름").fill(`${title} ${stamp()}`);
-  await a.getByRole("dialog").getByRole("button", { name: /만들기/ }).click();
-  await status(a, "시작 전");
-  await a.getByRole("combobox", { name: "참여자 선택" }).click();
-  await a.getByLabel("이름이나 이메일로 참여자 검색").fill("이서연");
-  await a.getByRole("option", { name: /이서연/ }).click();
-  await a.keyboard.press("Escape");
-  await a.getByRole("button", { name: "변경 저장" }).click();
-  await expect(a.getByRole("status").filter({ hasText: "저장됨" })).toBeVisible();
-  const path = new URL(a.url()).pathname;
-  note("note", { title, url: a.url() });
-  return path;
-}
-
-// APP-694: 기록 중엔 누구도 못 끝냅니다. 부르는 쪽이 먼저 중지해 두어야 합니다.
-async function endMeeting(p: Page, file: string) {
-  await status(p, "중지됨");
-  const resp = p.waitForResponse((r) => r.request().method() === "POST" && /\/meeting-end$/.test(r.url()), { timeout: WAIT.state });
-  await p.getByRole("group", { name: "회의 상태 및 제어" }).getByRole("button", { name: "회의 종료" }).click();
-  await p.getByRole("alertdialog").getByRole("button", { name: "회의 종료" }).click();
-  const r = await resp;
-  writeFileSync(`${RUN}/${file}-post.json`, JSON.stringify({ url: r.url(), status: r.status(), body: await r.json().catch(() => null) }, null, 2));
-  const id = new URL(p.url()).pathname.split("/").pop();
-  const g = await p.request.get(`/v1/notes/${id}`);
-  writeFileSync(`${RUN}/${file}-get.json`, JSON.stringify({ status: g.status(), body: await g.json().catch(() => null) }, null, 2));
-}
-
 // S1.3(녹음 중 B 종료 → A 세션이 끊김)은 APP-694 로 없어진 흐름이라 번호를 비워 둡니다.
 test("S1 A 가 녹음하는 중엔 아무도 못 끝내고, A 가 중지한 뒤 B 가 끝낸다", async ({ a, b }) => {
   // A 가 보내는 오디오(이진 프레임) 시각. 종료 뒤에도 이어지면 마이크가 켜진 채입니다.

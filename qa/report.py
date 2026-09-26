@@ -860,6 +860,11 @@ def db_checks(text: str, test: str, fake: set) -> list:
         a = [(r[2], r[3]) for r in ses if r[1] == A_USER]
         check("db-s1-end", bool(a) and all(x == ("COMPLETED", "") for x in a) and note[1] == "COMPLETE",
               f"A 세션 {','.join(st + '/' + (er or '-') for st, er in a) or '없음'} · seal {note[1]}")
+    if test in ("S5", "S6"):
+        # PRO-51 Q8: 끊긴 녹음자의 세션은 리스가 식은 뒤 회의 종료가 닫습니다 — INTERRUPTED·MEETING_ENDED, stop 을 못 받았으니 seal TRUNCATED.
+        a = [(r[2], r[3]) for r in ses if r[1] == A_USER]
+        check("db-s5-end", bool(a) and a[-1] == ("INTERRUPTED", "MEETING_ENDED") and note[1] == "TRUNCATED",
+              f"A 세션 {','.join(st + '/' + (er or '-') for st, er in a) or '없음'} · seal {note[1]}")
     if test == "S4":
         owners = [r[1] for r in ses]
         turn = any(owners[i] == A_USER and owners[i + 1] == B_USER for i in range(len(owners) - 1))
