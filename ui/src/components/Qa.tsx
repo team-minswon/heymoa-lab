@@ -1034,7 +1034,9 @@ export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, 
         // Playwright webm 은 탐색 색인이 없어 멀리 뛰면 파일을 다 받아야 그려집니다 — 앞 5초 안의 가운데만.
     return { caption, tip, at: ms ? Math.min(5, Math.max(1, ms / 2000)) : 1 };
   };
-  const videoGroups = [...videos.reduce((m, f) => m.set(vidOf(f.path).dir, [...(m.get(vidOf(f.path).dir) ?? []), f]), new Map<string, QaFile[]>())];
+  const tabOrder = (x: QaFile, y: QaFile) => (vidOf(x.path).who ?? "").localeCompare(vidOf(y.path).who ?? "") || (bornOf(x) ?? Infinity) - (bornOf(y) ?? Infinity);
+  const videoGroups = [...videos.reduce((m, f) => m.set(vidOf(f.path).dir, [...(m.get(vidOf(f.path).dir) ?? []), f]), new Map<string, QaFile[]>())]
+    .map(([dir, fs]) => [dir, fs.sort(tabOrder)] as const);
   const syncable = [...new Set(videos.map((f) => vidOf(f.path)).filter((v) => v.test && v.who).map((v) => v.test!))]
     .filter((tid) => new Set(videos.map((f) => vidOf(f.path)).filter((v) => v.test === tid).map((v) => v.who)).size > 1);
   const comboOf = useComboLabel();
@@ -1046,7 +1048,7 @@ export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, 
   const openLayer = (q: RunQuery) => { pushed.current = true; onQuery(q, true); };
   const closeLayer = (q: RunQuery) => { if (pushed.current) { pushed.current = false; window.history.back(); } else onQuery(q, false); };
   const onTab = (k: string) => onQuery({ tab: k }, true);
-  const viewerItems = shot?.endsWith(".webm") ? videos : shots;
+  const viewerItems = shot?.endsWith(".webm") ? videoGroups.flatMap(([, fs]) => fs) : shots;
 
   return (
     <div className="thin-scroll grid min-h-0 grid-rows-[auto_auto_minmax(0,1fr)] overflow-y-auto md:overflow-hidden">
@@ -1123,7 +1125,7 @@ export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, 
                 <section key={dir} className="flex flex-col gap-2">
                   <h3 className="truncate text-[13px] text-body">{dir.replace(/-/g, " ")}</h3>
                   <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,420px),1fr))] gap-4">
-                    {[...fs].sort((x, y) => (vidOf(x.path).who ?? "").localeCompare(vidOf(y.path).who ?? "") || (bornOf(x) ?? Infinity) - (bornOf(y) ?? Infinity)).map((f) => { const m = vmeta(f); return (
+                    {fs.map((f) => { const m = vmeta(f); return (
                       <figure key={f.path} className="flex flex-col gap-1">
                         <button type="button" data-shot={f.path} onClick={() => openLayer({ shot: f.path })} className="cursor-zoom-in">
                           <video preload="metadata" muted src={`${qaFile(run.id, f.path)}#t=${m.at}`} className="pointer-events-none w-full rounded-[4px] border border-line bg-black" />
