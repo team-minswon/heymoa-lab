@@ -450,13 +450,13 @@ test("F4 채팅 대화 흐름 — 같은 탭 새로고침 · 끝난 답 조회 �
     await open();
     const fresh = page.getByRole("button", { name: "새 대화" });
     if (await fresh.waitFor({ timeout: 5_000 }).then(() => true, () => false)) await fresh.click();
-    return ask(page, "이 회의 대화를 처음부터 끝까지 발언 순서대로 누가 무슨 말을 했는지 한 줄씩 빠짐없이 옮기고, 끝에 결정과 할 일을 따로 정리해줘");
+    return ask(page, "이 회의 대화를 처음부터 끝까지 발언 순서대로 빠짐없이 옮기되, 발언마다 누가 무슨 말을 왜 했는지 두세 문장으로 풀어 쓰고, 끝에 결정·할 일·열린 질문을 따로 자세히 정리해줘");
   });
 
   let prefix = "";
   await step("F4.2 답이 흐르는 도중", async () => {
     const state = async () => (await streaming.count())
-      ? ((await streaming.last().innerText()).trim().length >= 200 ? "흐름" : "")
+      ? ((await streaming.last().innerText()).trim().length >= 40 ? "흐름" : "")
       : (await idle.isVisible()) && (await replies.count()) > 0 ? "끝남" : "";
     const ok = await waited("chat", (ms) => expect.poll(state, { timeout: ms, intervals: [300] }).not.toBe(""));
     prefix = ok && (await streaming.count()) ? (await streaming.last().innerText()).trim().slice(0, 40) : "";
