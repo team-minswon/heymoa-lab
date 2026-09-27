@@ -12,7 +12,7 @@ const dock = (p: import("@playwright/test").Page) => p.getByLabel("녹음 제어
 const topBar = (p: import("@playwright/test").Page) => p.locator('[data-slot="note-top-bar"]').first();
 
 test("F1 대표 동선 1 — 프로젝트·노트·참여자·녹음", async ({ a: page }) => {
-  await step("F1.1 프로젝트 생성", async () => {
+  await step("F1.1 새 프로젝트를 만들고 사이드바에서 연다", async () => {
     await page.goto(`/w/${WS}`);
     await page.getByRole("button", { name: /^(첫 프로젝트 만들기|새 프로젝트)$/ }).first().click();
     await page.getByLabel("프로젝트 이름").fill(`QA ${stamp}`);
@@ -25,7 +25,7 @@ test("F1 대표 동선 1 — 프로젝트·노트·참여자·녹음", async ({ 
     await snap(page, "프로젝트");
   });
 
-  await step("F1.2 노트 생성", async () => {
+  await step("F1.2 프로젝트에 새 회의 노트를 만든다 — 「시작 전」", async () => {
     await page.getByRole("button", { name: /^(새 노트|새 회의 만들기)$/ }).first().click();
     await page.getByLabel("회의 이름").fill(`QA 회의 ${stamp}`);
     await page.getByRole("dialog").getByRole("button", { name: /만들기/ }).click();
@@ -35,7 +35,7 @@ test("F1 대표 동선 1 — 프로젝트·노트·참여자·녹음", async ({ 
     await snap(page, "노트");
   });
 
-  await step("F1.3 참여자 추가·수정", async () => {
+  await step("F1.3 정보 탭에서 참여자 이서연을 넣고 빼며 저장한다", async () => {
     await page.getByRole("tab", { name: "정보" }).click();
     // 여러 명을 고르는 콤보박스라 같은 항목을 다시 누르면 빠집니다 — 추가 → 빼기 → 다시 추가로 수정까지 밟습니다.
     const toggleB = async () => {
@@ -80,21 +80,21 @@ test("F1 대표 동선 1 — 프로젝트·노트·참여자·녹음", async ({ 
     expect("ok" in r && r.ok, `늦게 연 두 번째 탭에 새 전사 줄이 들어오지 않았습니다 — ${JSON.stringify(r)}`).toBe(true);
   });
 
-  await step("F1.5 중지", async () => {
+  await step("F1.5 녹음을 중지한다 — 「중지됨」", async () => {
     await dock(page).getByRole("button", { name: "중지" }).click();
     await expect(topBar(page).getByText("중지됨", { exact: true })).toBeVisible({ timeout: WAIT.state });
     await page.waitForTimeout(5_000);
     await snap(page, "중지됨");
   });
 
-  await step("F1.6 재개", async () => {
+  await step("F1.6 녹음을 재개해 10초 더 녹음한다 — 「기록 중」", async () => {
     await dock(page).getByRole("button", { name: "재개" }).click();
     await expect(topBar(page).getByText("기록 중", { exact: true })).toBeVisible({ timeout: WAIT.state });
     await page.waitForTimeout(10_000);
     await snap(page, "재개후");
   });
 
-  await step("F1.7 중지 뒤 종료 — 응답 원문과 직후 GET 을 남깁니다", async () => {
+  await step("F1.7 다시 중지하고 회의를 종료한다 — 종료 응답과 직후 조회를 남김", async () => {
     // APP-694: 기록 중엔 종료가 잠깁니다(409 MEETING_RECORDING). 녹음자가 중지한 뒤에 끝냅니다.
     await dock(page).getByRole("button", { name: "중지" }).click();
     await expect(topBar(page).getByText("중지됨", { exact: true })).toBeVisible({ timeout: WAIT.state });
@@ -130,7 +130,7 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
   const path = process.env.QA_NOTE_URL || readFileSync(NOTE_FILE, "utf8").trim();
   const view = (tab: string) => page.goto(`${path}?view=full&tab=${tab}`);
 
-  await step("F2.1 화자 분리 결과", async () => {
+  await step("F2.1 종료 뒤 스크립트에 화자 분리 결과(화자 칸)가 들어온다", async () => {
     // 탭 클릭은 hydrate 전에 들어가면 먹지 않습니다 — 주소로 탭을 엽니다.
     await view("transcript");
     // 종료 뒤 스크립트는 log 가 아니라 탭 패널 안 article 이고, 화자가 붙으면 줄마다 「화자 X 화자 지정」 콤보박스가 섭니다.
@@ -175,7 +175,7 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
 
   // 같은 노트로 다시 돌리면 이미 확정돼 있습니다 — 그땐 수정·검토 완료를 건너뜁니다.
   let reviewed = false;
-  await step("F2.3 분석 → 요약 검토 화면", async () => {
+  await step("F2.3 분석이 끝나 요약 탭이 「검토 중」이 된다 (안 오면 분석 요청)", async () => {
     await view("summary");
     const state = page.getByText(/^(검토 중|확정됨)$/).first();
     // 분석은 화자 분리 뒤 자동으로 요청돼야 합니다. 3분을 넘겨 「분석 요청」 버튼이 떠 있으면 자동 계기가 빠진 것 — 남기고 손으로 요청해 뒤를 계속 봅니다.
@@ -197,7 +197,7 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     await snap(page, "요약-검토중");
   });
 
-  if (!reviewed) await step("F2.4 요약 수정", async () => {
+  if (!reviewed) await step("F2.4 요약 첫 항목을 고쳐 저장한다 — 「(QA 수정)」", async () => {
     await page.locator("[data-item-id]").first().getByRole("button").first().click();
     await page.getByRole("button", { name: "수정", exact: true }).click();
     const box = page.getByRole("textbox", { name: "항목 내용" });
@@ -207,14 +207,14 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     await snap(page, "요약-수정");
   });
 
-  if (!reviewed) await step("F2.5 검토 완료", async () => {
+  if (!reviewed) await step("F2.5 요약 검토를 완료한다 — 「확정됨」", async () => {
     await page.getByRole("button", { name: "검토 완료" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "검토 완료" }).click();
     await expect(page.getByText("확정됨", { exact: true })).toBeVisible({ timeout: WAIT.state });
     await snap(page, "검토완료");
   });
 
-  await step("F2.6 할 일 확인·수정", async () => {
+  await step("F2.6 할 일 목록에서 이 회의 할 일·담당자를 보고 하나를 고친다", async () => {
     const back = page.url();
     // 이번 회의의 프로젝트만 봅니다. 워크스페이스 전체의 첫 할 일은 앞 실행이 남긴 것일 수 있습니다(025638Z 거짓 통과).
     const project = await projectOf(page, path);
@@ -291,7 +291,7 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     return a;
   };
 
-  await step("F2.7 에이전트 채팅 — 질의·연속 질의·새 대화", async () => {
+  await step("F2.7 에이전트에게 할 일을 묻고, 이어 묻고, 새 대화에서 또 묻는다", async () => {
     await page.getByRole("tab", { name: "내 에이전트" }).click();
     // 탭은 워크스페이스의 가장 최근 대화를 엽니다 — 앞 실행 F4 의 대화(답 2개)가 늦게 떠 답 수가 0→3 으로 뛰고 질문도 그 대화로 갔습니다(20260926T082827Z).
     const fresh = page.getByRole("button", { name: "새 대화" });
@@ -329,7 +329,7 @@ test("F3 채팅 이어받기 — 긴 답 도중 탭을 닫았다 다시 연다",
   const reply = (p: Page) => p.getByTestId("assistant-message").last();
   const idle = (p: Page) => p.getByRole("button", { name: "보내기", exact: true });
 
-  const { chatId, turnId } = await step("F3.1 긴 답을 부르는 질문", async () => {
+  const { chatId, turnId } = await step("F3.1 새 대화에서 긴 답이 나올 질문을 보낸다", async () => {
     await page.goto(`${path}?view=full`);
     await agentTab(page);
     // 대화가 하나도 없으면 「새 대화」 없이 빈 대화가 열려 있습니다.
@@ -356,7 +356,7 @@ test("F3 채팅 이어받기 — 긴 답 도중 탭을 닫았다 다시 연다",
 
   // 답이 흐르는 도중인지. 닫기 전에 끝나면 이어받기를 판정할 수 없습니다 — 통과로 읽지 않게 「긴 답 아님」으로 남기고 F3.3·F3.4 를 건너뜁니다.
   let prefix = "";
-  await step("F3.2 답이 흐르는 도중", async () => {
+  await step("F3.2 답이 화면에 흘러나오기 시작할 때까지 기다린다", async () => {
     const streaming = page.locator('[data-testid="assistant-message"][data-streaming="true"]');
     const state = async () => (await streaming.count())
       ? ((await streaming.last().innerText()).trim().length >= 60 ? "흐름" : "")
@@ -373,7 +373,7 @@ test("F3 채팅 이어받기 — 긴 답 도중 탭을 닫았다 다시 연다",
   });
 
   let p = page;
-  if (prefix) await step("F3.3 탭 닫기", async () => {
+  if (prefix) await step("F3.3 답이 흐르는 도중 탭을 닫는다", async () => {
     await page.close();
     await new Promise((r) => setTimeout(r, WAIT.tabClosed));
   });
@@ -453,7 +453,7 @@ test("F4 채팅 대화 흐름 — 같은 탭 새로고침 · 끝난 답 조회 �
   });
 
   let prefix = "";
-  await step("F4.2 답이 흐르는 도중", async () => {
+  await step("F4.2 답이 화면에 흘러나오기 시작할 때까지 기다린다", async () => {
     const state = async () => (await streaming.count())
       ? ((await streaming.last().innerText()).trim().length >= 40 ? "흐름" : "")
       : (await idle.isVisible()) && (await replies.count()) > 0 ? "끝남" : "";
@@ -504,7 +504,7 @@ test("F4 채팅 대화 흐름 — 같은 탭 새로고침 · 끝난 답 조회 �
     await snap(page, "끝난답-조회");
   });
 
-  const fresh = await step("F4.5 새 대화 — 빈 스레드에서 새 chatId 로 묻는다", async () => {
+  const fresh = await step("F4.5 「새 대화」를 눌러 빈 대화에서 짧게 묻는다", async () => {
     await page.getByRole("button", { name: "새 대화" }).click();
     await expect(replies, "새 대화에 앞 대화 답이 남음").toHaveCount(0);
     const x = await ask(page, "이 회의의 주제를 한 문장으로만 말해줘");

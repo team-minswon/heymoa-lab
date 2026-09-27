@@ -52,7 +52,7 @@ async function transcript(p: Page, id: string, file: string) {
 // 그 사이 브라우저의 재개 창(30초)이 먼저 닫힙니다.
 test("S5 녹음자 A 가 끊긴 채 B 가 회의를 끝낸다 — 리스 전 409, 식은 뒤 종료, A 에 못 올린 소리", async ({ a, b }) => {
   const w = wire(a, "A");
-  const path = await step("S5.1 회의 준비", async () => {
+  const path = await step("S5.1 A 가 새 회의를 만들고 B 가 같은 회의를 연다 — 「시작 전」", async () => {
     const path = await newMeeting(a, "끊긴 녹음자");
     await b.goto(`${path}?view=full&tab=transcript`);
     await status(b, "시작 전");
@@ -83,14 +83,14 @@ test("S5 녹음자 A 가 끊긴 채 B 가 회의를 끝낸다 — 리스 전 409
     await snap(a, "A-끊김");
   });
 
-  await step("S5.4 리스가 식기 전 B 종료 → 409", async () => {
+  await step("S5.4 A 연결을 아직 살아 있다고 보는 동안(리스) B 가 종료하면 409", async () => {
     const r = await end("lease-held");
     writeFileSync(`${RUN}/S5-end-409.json`, JSON.stringify({ afterCutMs: Date.now() - cutAt, ...r }, null, 2));
     expect(r.status, "끊긴 지 3초, B 의 종료").toBe(409);
     expect(r.code, "거절 코드").toBe("MEETING_RECORDING");
   });
 
-  await step("S5.5 리스가 식은 뒤 B 종료 성공", async () => {
+  await step("S5.5 리스가 만료된 뒤 B 가 종료하면 성공", async () => {
     let r = await end("poll");
     while (r.status === 409 && Date.now() - cutAt < 90_000) { await b.waitForTimeout(1_000); r = await end("poll"); }
     const took = Date.now() - cutAt;
@@ -101,7 +101,7 @@ test("S5 녹음자 A 가 끊긴 채 B 가 회의를 끝낸다 — 리스 전 409
     await status(b, "종료됨");
   });
 
-  await step("S5.6 A 가 돌아오면 못 올린 N초", async () => {
+  await step("S5.6 A 가 다시 연결되면 「못 올린 소리 N초」 안내가 뜬다", async () => {
     await a.context().setOffline(false);
     w.heal();
     const msg = a.getByText(/회의가 끝나 이 기기에 남은 소리 \d+초를 올리지 못했어요/).first();
@@ -117,7 +117,7 @@ test("S5 녹음자 A 가 끊긴 채 B 가 회의를 끝낸다 — 리스 전 409
 // RST: server 가 곧바로 떼어 내 리스가 15초 안에 식습니다 → 브라우저 재개 창(30초) 안에 회의가 끝납니다.
 test("S6 녹음자 A 의 소켓이 server 쪽에서 끊긴 채(RST) B 가 회의를 끝낸다 — 재개 창 안에서 종료, A 에 못 올린 소리", async ({ a, b }) => {
   const w = wire(a, "A");
-  const path = await step("S6.1 회의 준비", async () => {
+  const path = await step("S6.1 A 가 새 회의를 만들고 B 가 같은 회의를 연다 — 「시작 전」", async () => {
     const path = await newMeeting(a, "끊긴 녹음자");
     await b.goto(`${path}?view=full&tab=transcript`);
     await status(b, "시작 전");
@@ -148,14 +148,14 @@ test("S6 녹음자 A 의 소켓이 server 쪽에서 끊긴 채(RST) B 가 회의
     await snap(a, "A-끊김");
   });
 
-  await step("S6.4 리스가 식기 전 B 종료 → 409", async () => {
+  await step("S6.4 A 연결을 아직 살아 있다고 보는 동안(리스) B 가 종료하면 409", async () => {
     const r = await end("lease-held");
     writeFileSync(`${RUN}/S6-end-409.json`, JSON.stringify({ afterCutMs: Date.now() - cutAt, ...r }, null, 2));
     expect(r.status, "끊긴 지 3초, B 의 종료").toBe(409);
     expect(r.code, "거절 코드").toBe("MEETING_RECORDING");
   });
 
-  await step("S6.5 리스가 식은 뒤 B 종료 성공", async () => {
+  await step("S6.5 리스가 만료된 뒤 B 가 종료하면 성공", async () => {
     let r = await end("poll");
     while (r.status === 409 && Date.now() - cutAt < 90_000) { await b.waitForTimeout(1_000); r = await end("poll"); }
     const took = Date.now() - cutAt;
@@ -166,7 +166,7 @@ test("S6 녹음자 A 의 소켓이 server 쪽에서 끊긴 채(RST) B 가 회의
     await status(b, "종료됨");
   });
 
-  await step("S6.6 A 가 돌아오면 못 올린 N초", async () => {
+  await step("S6.6 A 가 다시 연결되면 「못 올린 소리 N초」 안내가 뜬다", async () => {
     await a.context().setOffline(false);
     w.heal();
     const msg = a.getByText(/회의가 끝나 이 기기에 남은 소리 \d+초를 올리지 못했어요/).first();
@@ -183,11 +183,11 @@ test("S6 녹음자 A 의 소켓이 server 쪽에서 끊긴 채(RST) B 가 회의
 // server kill 은 브라우저가 못 하므로 runs/<ID>/kill-server.req 를 쓰면 박스 쪽 감시가 죽이고 다시 띄운 뒤 .done 을 씁니다(감시가 없으면 건너뜀).
 test("R1 진짜 전사 위 망 전환과 server kill", async ({ a }) => {
   const w = wire(a, "A");
-  const path = await step("R1.1 회의 준비", async () => newMeeting(a, "끊김 복구"));
+  const path = await step("R1.1 A 가 새 회의를 만든다", async () => newMeeting(a, "끊김 복구"));
   const id = path.split("/").pop()!;
   await a.goto(`${path}?view=full&tab=transcript`);
 
-  await step("R1.2 녹음 25초", async () => {
+  await step("R1.2 녹음을 시작해 첫 전사 줄이 뜬 뒤 25초 더 녹음한다", async () => {
     await dock(a).getByRole("button", { name: "회의 시작" }).click();
     await status(a, "기록 중");
     await expect(panel(a).getByRole("article").first()).toBeVisible({ timeout: WAIT.lateLine });
@@ -209,7 +209,7 @@ test("R1 진짜 전사 위 망 전환과 server kill", async ({ a }) => {
     await snap(a, "전환-뒤");
   });
 
-  await step("R1.4 server kill", async () => {
+  await step("R1.4 녹음 중 server 를 죽였다 살리고 소켓이 다시 붙는지 본다", async () => {
     const req = `${RUN}/kill-server.req`, done = `${RUN}/kill-server.done`;
     writeFileSync(req, new Date().toISOString());
     const n = w.s.opened.length, t = Date.now();
@@ -225,7 +225,7 @@ test("R1 진짜 전사 위 망 전환과 server kill", async ({ a }) => {
     await snap(a, "kill-뒤");
   });
 
-  await step("R1.5 중지 · 종료 · 전사 응답", async () => {
+  await step("R1.5 중지·종료하고 전사 결과의 빈 구간을 남긴다", async () => {
     await dock(a).getByRole("button", { name: "중지" }).click();
     await endMeeting(a, "R1-end");
     await status(a, "종료됨");

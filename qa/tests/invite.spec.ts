@@ -24,7 +24,7 @@ async function openMembers(a: Page) {
 
 test("I1 초대 — A 가 새 워크스페이스에 B 를 초대하고 B 가 알림에서 수락한다", async ({ a, b }) => {
   const name = `QA 초대 ${stamp()}`;
-  const ws = await step("I1.1 워크스페이스", async () => {
+  const ws = await step("I1.1 A 가 새 워크스페이스를 만든다", async () => {
     await a.goto(`/w/${WS}`);
     await menu(a, "새 워크스페이스");
     await a.getByLabel("워크스페이스 이름").fill(name);
@@ -37,7 +37,7 @@ test("I1 초대 — A 가 새 워크스페이스에 B 를 초대하고 B 가 알
   });
 
   let since = 0;
-  await step("I1.2 초대", async () => {
+  await step("I1.2 A 가 멤버 설정에서 B 이메일로 초대를 보낸다", async () => {
     await openMembers(a);
     since = Date.now();
     await a.getByLabel("초대할 이메일").fill(B_EMAIL);
@@ -57,7 +57,7 @@ test("I1 초대 — A 가 새 워크스페이스에 B 를 초대하고 B 가 알
   if (!MAIL) {
     test.info().annotations.push({ type: "건너뜀", description: "I1.3 발송 꺼짐" });
     note("mail-skip", { reason: "발송 꺼짐" });
-  } else await step("I1.3 메일", async () => {
+  } else await step("I1.3 B 에게 초대 메일이 오고 링크가 이 환경 주소다", async () => {
     let got: Awaited<ReturnType<typeof mail>> = [];
     await waited("mail", (ms) => expect.poll(async () => (got = await mail(B_EMAIL, since)).length, { timeout: ms, intervals: [1_000] }).toBeGreaterThan(0));
     const m = got[0];
@@ -77,7 +77,7 @@ test("I1 초대 — A 가 새 워크스페이스에 B 를 초대하고 B 가 알
     expect(await probe(new URL(link!).searchParams.get("token")!), "메일 속 토큰 = 살아 있는 B 의 초대").toBe("403 INVITATION_EMAIL_MISMATCH");
   });
 
-  await step("I1.4 B 수락", async () => {
+  await step("I1.4 B 가 알림에서 초대를 수락한다", async () => {
     await b.goto(`/w/${WS}`);
     // 안 읽은 수가 붙은 벨 = 알림을 불러온 뒤(수화 전에 누르면 메뉴가 안 열립니다 — 20260925T140658Z).
     await b.getByRole("button", { name: /^알림 \d+건 안 읽음$/ }).click({ timeout: WAIT.state });
@@ -92,7 +92,7 @@ test("I1 초대 — A 가 새 워크스페이스에 B 를 초대하고 B 가 알
     await snap(b, "수락");
   });
 
-  await step("I1.5 멤버 확인", async () => {
+  await step("I1.5 A 의 멤버 목록에 B(이서연)가 보인다", async () => {
     await a.goto(`/w/${ws}`);
     await openMembers(a);
     // 멤버 행에만 역할 칸이 있습니다(대기 중인 초대 행은 칩). 새로고침 없이 다시 연 A 의 목록에 이서연이 멤버로.
@@ -102,7 +102,7 @@ test("I1 초대 — A 가 새 워크스페이스에 B 를 초대하고 B 가 알
 
   // 초대 워크스페이스는 실행마다 쌓이고 안 지웁니다. 첫 화면(/ 의 「대시보드로 이동」·로그인 뒤 이동)은 web 의 pickWorkspaceId —
   // 마지막으로 연 것(localStorage), 없으면 서버 목록의 첫 항목(합류 순)입니다. 기억을 지운 두 사람 모두 W001 이어야 합니다.
-  await step("I1.6 첫 화면", async () => {
+  await step("I1.6 처음 들어오면 A·B 둘 다 원래 워크스페이스(W001)로 간다", async () => {
     for (const [who, p] of [["A", a], ["B", b]] as const) {
       await p.evaluate(() => localStorage.removeItem("heymoa:last-workspace"));
       await p.goto("/");

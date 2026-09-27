@@ -9,7 +9,7 @@ test("S1 A 가 녹음하는 중엔 아무도 못 끝내고, A 가 중지한 뒤 
   // A 가 보내는 오디오(이진 프레임) 시각. 종료 뒤에도 이어지면 마이크가 켜진 채입니다.
   const audioAt: number[] = [];
   a.on("websocket", (ws) => ws.on("framesent", (f) => { if (typeof f.payload !== "string") audioAt.push(Date.now()); }));
-  const path = await step("S1.1 회의 준비", async () => {
+  const path = await step("S1.1 A 가 새 회의를 만들고 B 가 같은 회의를 연다 — 「시작 전」", async () => {
     const path = await newMeeting(a, "상대 종료");
     await b.goto(`${path}?view=full&tab=transcript`);
     await status(b, "시작 전");
@@ -72,12 +72,12 @@ test("S1 A 가 녹음하는 중엔 아무도 못 끝내고, A 가 중지한 뒤 
 });
 
 test("S4 A·B 교대: 거부 → A 중지 → B 재개 → B 중지 → A 종료", async ({ a, b }) => {
-  await step("S4.1 준비", async () => {
+  await step("S4.1 A 가 새 회의를 만들고 B 가 같은 회의를 연다", async () => {
     const path = await newMeeting(a, "교대");
     await b.goto(`${path}?view=full&tab=transcript`);
   });
 
-  await step("S4.2 A 시작 · B 는 녹음 중에 시작할 수 없다", async () => {
+  await step("S4.2 A 가 녹음을 시작한다 · A 녹음 중엔 B 가 시작할 수 없다", async () => {
     await dock(a).getByRole("button", { name: "회의 시작" }).click();
     await status(a, "기록 중");
     await status(b, "기록 중");
