@@ -289,7 +289,7 @@ components:
     ActivityId: { type: string, pattern: "^act_[0-9A-HJKMNP-TV-Z]{26}$" }
     JobId: { type: string, pattern: "^[0-9a-f]{8}$", description: 관제 메모리의 작업(30분) }
     Slot: { type: integer, minimum: 1, maximum: 9 }
-    Sha: { type: [string, "null"], pattern: "^[0-9a-f]{7,40}$" }
+    Sha: { type: [string, "null"], pattern: "^([0-9a-f]{7,40}|local:[0-9a-f]{12})$" }
     Time: { type: string, format: date-time, description: "UTC ISO 8601(Z). 화면이 Asia/Seoul 로 바꿔 보입니다" }
     NullableTime: { type: [string, "null"], format: date-time, description: "UTC ISO 8601(Z). 화면이 Asia/Seoul 로 바꿔 보입니다" }
 

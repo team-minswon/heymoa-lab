@@ -91,7 +91,7 @@ export function History({ items, current, deployment, onOpen, className, bare }:
   const walls = seq.map((r) => r.wallMs).filter((w): w is number => w != null).sort((a, b) => a - b);
   const med = walls.length ? walls[Math.floor(walls.length / 2)] : null;
   return (
-    <span className={cn("num inline-flex items-center gap-2 text-[11.5px] text-dim", className)}>
+    <span className={cn("num inline-flex flex-wrap items-center gap-x-2 gap-y-1 whitespace-nowrap text-[11.5px] text-dim", className)}>
       <span className="inline-flex items-center gap-[2px]" aria-label={`최근 ${seq.length}건 · ${deployment ? "지금 배포 " : ""}${mine.length}건 중 통과 ${pass}`}>
         {seq.map((r, i) => {
           const cls = cn("block w-1.5 rounded-[1px]", r.fakes.length ? "h-1.5" : "h-2.5", r.state === "pass" ? (r.flaky ? "bg-[color:var(--lab-warn)]" : "bg-[color:var(--lab-ok)]") : "bg-[color:var(--lab-bad)]",
@@ -100,11 +100,11 @@ export function History({ items, current, deployment, onOpen, className, bare }:
             r.id === current && "outline outline-1 outline-offset-1 outline-ink");
           const title = `${r.id} ${r.state}${r.flaky ? ` · 재시도 ${r.flaky}` : ""}${r.fakes.length ? ` · 가짜 ${r.fakes.join(",")}` : ""} · ${r.deploymentId ?? "배포 없음"}`;
           return onOpen
-            ? <button key={r.id} type="button" title={title} onClick={(e) => { e.stopPropagation(); onOpen(r.id); }} className={cn(cls, "cursor-pointer")} />
-            : <span key={r.id} title={title} className={cls} />;
+            ? <button key={r.id} type="button" data-tip={title} onClick={(e) => { e.stopPropagation(); onOpen(r.id); }} className={cn(cls, "cursor-pointer")} />
+            : <span key={r.id} data-tip={title} className={cls} />;
         })}
       </span>
-      {!bare && mine.length > 0 && <span title={deployment ? `지금 배포 ${deployment}` : undefined}>{pass}/{mine.length}</span>}
+      {!bare && mine.length > 0 && <span data-tip={deployment ? `지금 배포 ${deployment}` : undefined}>{pass}/{mine.length}</span>}
       {med != null && <span>{fmtDur(med)}</span>}
       {flips >= 2 && <span className="text-warn">흔들림</span>}
     </span>

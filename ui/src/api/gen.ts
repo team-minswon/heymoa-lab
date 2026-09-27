@@ -92,7 +92,7 @@ export type Slot = number;
 
 /**
  * @nullable
- * @pattern ^[0-9a-f]{7,40}$
+ * @pattern ^([0-9a-f]{7,40}|local:[0-9a-f]{12})$
  */
 export type Sha = string | null;
 
@@ -659,6 +659,12 @@ export type QaSoundNotesItemSessionsItem = {
   rate: number;
   /** 첫 오디오 조각의 캡처 위치(샘플). wav 0초는 이만큼 첫 조각보다 앞섭니다 */
   cap0?: number;
+  /** 서버 봉인 로그 — 세션 시작→닫힘 */
+  elapsedMs?: number;
+  /** 시작→첫 조각 도착 */
+  headMs?: number;
+  /** 마지막 조각→닫힘 */
+  tailMs?: number;
 };
 
 export type QaSoundNotesItem = {
