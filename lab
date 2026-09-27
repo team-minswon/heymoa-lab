@@ -61,10 +61,8 @@ PORT_ACTUATOR=$(( base + 2 ))
 PORT_AI=$(( base + 3 ))
 PORT_POSTGRES=$(( base + 4 ))
 PORT_VALKEY=$(( base + 5 ))
-PORT_PYANNOTE=$(( base + 6 ))
 PORT_WEB=$(( base + 7 ))
 PORT_AWS=$(( base + 8 ))
-PORT_SONIOX=$(( base + 9 ))
 EOF
 }
 
@@ -424,7 +422,7 @@ apply_origin() {
 
 cmd_up() {
   # web 기본이 0 이었습니다. 실제로는 끌 일이 거의 없어서 기본을 켭니다(L-129).
-  local slot="" web=1 from="" build="--build" fake="" origin_mode=""
+  local slot="" web=1 from="" build="--build" origin_mode=""
   local svc_envs=()
   local ref_server="" ref_ai="" ref_web=""
   while [ $# -gt 0 ]; do
@@ -435,12 +433,6 @@ cmd_up() {
       --build)    build="--build" ;;
       --origin)   shift; origin_mode="${1:?local 또는 public}" ;;
       --origin=*) origin_mode="${1#--origin=}" ;;
-      # 🔵 **뒤집었습니다** (2026-09-17). 기본이 진짜고, 가짜가 고르는 쪽입니다.
-      --fake)     shift; fake="${1:?pyannote,soniox,llm 중에서}" ;;
-      --fake=*)   fake="${1#--fake=}" ;;
-      --real|--real=*)
-        die "--real 은 없어졌습니다. 이제 **기본이 진짜**입니다 -- 가짜로 쓸 것만 --fake 로 지목하세요.
-     예)  ./lab up N --fake pyannote,soniox" ;;
       # 저장소별 자유 환경변수. 여러 번 줄 수 있습니다: --env server:K=V --env ai:X=Y
       --env)      shift; svc_envs+=("${1:?svc:KEY=VALUE}") ;;
       --env=*)    svc_envs+=("${1#--env=}") ;;
@@ -577,19 +569,6 @@ cmd_up() {
     build="--no-build"
     grep -q '^SERVER_IMAGE=.' "$envf" || dc "$slot" build server || die "server 를 못 구웠습니다."
     grep -q '^AI_IMAGE=.' "$envf"     || dc "$slot" build ai     || die "ai 를 못 구웠습니다."
-    # 🔴 **가짜 셋은 레지스트리에 없습니다.** `--no-build` 가 그것들까지 건너뛰어
-    #    「No such image: heymoa-lab-fake-model:latest」로 죽었습니다(2026-09-16 호스트).
-    #    server·ai 만 건너뛰고 싶었던 건데 compose 는 그 구분을 모릅니다.
-    #    **없는 것만 미리 굽습니다** -- 한 번 구우면 캐시에 남아 다음부터 즉시입니다.
-    local missing_fakes=()
-    local f
-    for f in fake-model fake-pyannote fake-soniox; do
-      docker image inspect "heymoa-lab-$f:latest" >/dev/null 2>&1 || missing_fakes+=("$f")
-    done
-    if [ ${#missing_fakes[@]} -gt 0 ]; then
-      say "${c_dim}가짜를 먼저 굽습니다 (${missing_fakes[*]}) -- 레지스트리에 없는 것들입니다${c_0}"
-      dc "$slot" build "${missing_fakes[@]}" || die "가짜 이미지를 못 구웠습니다."
-    fi
   fi
 
   # 처음 한 번만 말합니다. 매번 띄우니 매번 말하면 안 보게 됩니다.
@@ -598,44 +577,11 @@ cmd_up() {
     warn "web 의 node_modules 를 이 환경에 처음 깝니다 (≈770MB). 첫 기동만 오래 걸립니다."
   fi
 
-  # ── 가짜 셋 ──
-  # 🔵 **기본이 진짜입니다.** compose 기본값이 업체 주소이고, `--fake` 로 지목한 것만
-  #    가짜 컨테이너를 띄우고 주소를 그쪽으로 돌립니다.
-  #
-  # 🔴 **프로필만 켜면 안 됩니다 — 주소를 같이 박아야 합니다.** 반대로 두었을 때
-  #    `secrets.env` 에 `GATEWAY_BASE_URL` 이 있다는 이유만으로 LLM 이 **진짜
-  #    OpenRouter 를 부르고 있었습니다.** `fake-model` 은 떠 있는데 아무도 안 불렀고요
-  #    (2026-09-17 에 잡았습니다). 「띄웠다」와 「그쪽으로 간다」는 다릅니다.
-  local want_fake=""
-  local r
-  for r in $(printf '%s' "$fake" | tr ',' ' '); do
-    local prof="" var="" url=""
-    case "$r" in
-      pyannote) prof=fake-pyannote; var=PYANNOTE_BASE_URL; url="http://fake-pyannote:8200/v1" ;;
-      soniox)   prof=fake-soniox;   var=SONIOX_ENDPOINT;   url="ws://fake-soniox:8300/transcribe-websocket" ;;
-      llm)      prof=fake-model;    var=GATEWAY_BASE_URL;  url="http://fake-model:8100/v1" ;;
-      "")       continue ;;
-      *) die "--fake 는 pyannote·soniox·llm 중에서입니다 (받은 값: $r)" ;;
-    esac
-    want_fake="$want_fake $prof"
-    cmd_set "$slot" "$var=$url" >/dev/null
-    say "  ${c_b}$r${c_0} ${c_dim}→ 가짜${c_0} $url"
-  done
-  # 가짜로 안 고른 것은 노브를 **비웁니다** -- 안 비우면 지난번 가짜 주소가 남습니다.
-  for r in pyannote soniox llm; do
-    case " $fake " in *"$r"*) continue ;; esac
-    case "$r" in
-      pyannote) cmd_unset "$slot" PYANNOTE_BASE_URL >/dev/null 2>&1 || true ;;
-      soniox)   cmd_unset "$slot" SONIOX_ENDPOINT   >/dev/null 2>&1 || true ;;
-      llm)      cmd_unset "$slot" GATEWAY_BASE_URL  >/dev/null 2>&1 || true ;;
-    esac
-  done
-  cmd_set "$slot" "LAB_FAKE=${fake:-}" >/dev/null
+  # 업체 셋의 주소는 compose 기본값(업체 주소)입니다. 손으로 박아 둔 주소 노브가 남지 않게 비웁니다.
+  cmd_unset "$slot" PYANNOTE_BASE_URL SONIOX_ENDPOINT GATEWAY_BASE_URL >/dev/null 2>&1 || true
 
-  local profs="$want_fake"
-  if [ "$web" = 1 ]; then profs="$profs web"; fi
-  # 공백을 하나로 눌러 둡니다 — 값이 `.env` 한 줄로 갑니다.
-  profs="$(printf '%s' "$profs" | tr -s ' ' | sed 's/^ //; s/ $//')"
+  local profs=""
+  if [ "$web" = 1 ]; then profs="web"; fi
   cmd_set "$slot" "LAB_PROFILES=$profs" >/dev/null
   ses_precheck "$slot"
   # shellcheck disable=SC2086
@@ -722,15 +668,13 @@ cmd_ports() {
   say "  server     http://localhost:$(grep '^PORT_SERVER='   "$f" | cut -d= -f2)"
   say "  ai         http://localhost:$(grep '^PORT_AI='       "$f" | cut -d= -f2)/docs"
   say "  web        http://localhost:$(grep '^PORT_WEB='      "$f" | cut -d= -f2)   ${c_dim}(--no-web 으로 껐으면 없습니다)${c_0}"
-  # 🔴 **있지도 않은 주소를 적어 주지 않습니다.** 안쪽 다섯은 기본으로 안 내놓습니다(L-96).
+  # 🔴 **있지도 않은 주소를 적어 주지 않습니다.** 안쪽 셋은 기본으로 안 내놓습니다(L-96).
   #    그대로 두면 화면이 「localhost:12104」라고 말하고 **붙으면 아무것도 없습니다.**
   if [ -n "${LAB_EXPOSE_INTERNAL:-}" ]; then
     say "  postgres   localhost:$(grep '^PORT_POSTGRES=' "$f" | cut -d= -f2)   ${c_dim}heymoa/heymoa${c_0}"
     say "  valkey     localhost:$(grep '^PORT_VALKEY='   "$f" | cut -d= -f2)"
-    say "  pyannote   localhost:$(grep '^PORT_PYANNOTE=' "$f" | cut -d= -f2)   ${c_dim}가짜${c_0}"
-    say "  soniox     localhost:$(grep '^PORT_SONIOX='   "$f" | cut -d= -f2)   ${c_dim}가짜 (실시간 전사)${c_0}"
   else
-    say "  ${c_dim}postgres·valkey·가짜 셋은 밖에 안 내놓습니다 — 옆 환경이 닿습니다${c_0}"
+    say "  ${c_dim}postgres·valkey·ministack 은 밖에 안 내놓습니다 — 옆 환경이 닿습니다${c_0}"
     say "  ${c_dim}들어가려면: ./lab sh $n postgres   ·   열려면: LAB_EXPOSE_INTERNAL=1 ./lab up $n${c_0}"
   fi
 }
@@ -883,7 +827,7 @@ cmd_restart() {
   #    exit 1 이었습니다(2026-09-15). 둘 다 **여러 번 돌려도 같은 결과**입니다.
   dc "$n" up -d --no-deps aws-init ai-migrate >/dev/null 2>&1 || true
   # 🔴 **기본이 `server` 하나였습니다.** 그런데 `cmd_set` 은 늘 「반영하려면 ./lab restart N」
-  #    이라고 말합니다 -- `LOG_LEVEL`(ai)이나 `PYANNOTE_MODE`(fake-pyannote)를 바꾸고
+  #    이라고 말합니다 -- `LOG_LEVEL`(ai)을 바꾸고
   #    시킨 대로 쳐도 **그 컨테이너는 안 건드렸습니다**(2026-09-16 실측: `lab knobs` 가
   #    잡았습니다). 서비스를 안 대면 compose 에게 맡깁니다 -- **설정이 바뀐 것만**
   #    저절로 다시 만듭니다. 이름을 대면 그것만 강제로 다시 만듭니다.
@@ -960,7 +904,7 @@ cmd_knobs() {
     [ "$inset" = 1 ] || continue
     case "$line" in *=*) ;; *) continue ;; esac
     local k v; k="${line%%=*}"; v="${line#*=}"
-    case "$k" in LAB_FAKE|LAB_PROFILES|SERVER_IMAGE|AI_IMAGE|WEB_SOURCE|LAB_REF_*) continue ;; esac
+    case "$k" in LAB_PROFILES|SERVER_IMAGE|AI_IMAGE|WEB_SOURCE|LAB_REF_*) continue ;; esac
     # 빈 값은 「compose 기본값을 쓰겠다」는 뜻입니다 -- 대조하면 늘 어긋나 보입니다.
     [ -n "$v" ] || continue
     seen=$((seen+1))
@@ -1277,8 +1221,7 @@ cmd_doctor() {
   bucket="$(envof_c "$n" server AUDIO_S3_BUCKET)"
   soniox="$(envof_c "$n" server SONIOX_API_KEY)"
   # 🔴 **컨테이너의 이름으로 묻습니다.** `PYANNOTE_BASE_URL` 은 compose 가 보간에 쓰는
-  #    이름이지 컨테이너 안에 있는 이름이 아닙니다 -- 그래서 늘 빈 값이 왔고, 아래 `""`
-  #    갈래에 걸려 **진짜로 돌고 있는데 「가짜입니다」**라고 답했습니다 (2026-09-17).
+  #    이름이지 컨테이너 안에 있는 이름이 아닙니다 -- 그래서 늘 빈 값이 왔습니다 (2026-09-17).
   pyannote="$(envof_c "$n" server DIARIZATION_PYANNOTE_BASE_URL)"
   soniox_url="$(envof_c "$n" server TRANSCRIPTION_SONIOX_ENDPOINT)"
   gateway="$(envof_c "$n" ai GATEWAY_BASE_URL)"
@@ -1292,21 +1235,19 @@ cmd_doctor() {
     fi
     [ -n "$soniox" ] || \
       say "${c_y}·${c_0} SONIOX_API_KEY 가 비었습니다 → 녹음은 돌지만 ${c_dim}전사가 안 붙습니다.${c_0}"
-    # 🔵 **기본이 진짜가 된 뒤로는 빈 값이 「가짜」를 뜻하지 않습니다.** 넷을 갈라 말합니다:
-    #    가짜 · 진짜(요금) · 빈 값(둘 다 아님) · 못 읽음.
-    vendor() {   # $1 이름  $2 주소  $3 가짜 컨테이너 이름  $4 꼬리말
+    # 업체는 언제나 진짜입니다. 셋을 갈라 말합니다: 주소(요금) · 빈 값 · 못 읽음.
+    vendor() {   # $1 이름  $2 주소
       local pad; pad="$(printf '%-11s' "$1")"
       case "$2" in
         "$DOC_UNREAD") say "${c_y}?${c_0} ${pad} ${c_dim}못 읽음${c_0}" ;;
-        *"$3"*)        say "${c_dim}·${c_0} ${pad} ${c_b}가짜${c_0}  ${c_dim}$3${4:+  ·  $4}${c_0}" ;;
-        "")            warn "${pad} 주소가 비었습니다 — 진짜도 가짜도 아닙니다" ;;
-        *)             say "${c_dim}·${c_0} ${pad} ${c_b}진짜${c_0}  ${c_dim}$2  ·  요금 나감${c_0}" ;;
+        "")            warn "${pad} 주소가 비었습니다" ;;
+        *)             say "${c_dim}·${c_0} ${pad} ${c_dim}$2  ·  요금 나감${c_0}" ;;
       esac
     }
-    vendor "화자 분리" "$pyannote" fake-pyannote "노브: PYANNOTE_MODE·_DROP·_SKEW·_DELAY"
-    vendor "실시간 전사" "$soniox_url" fake-soniox "노브: SONIOX_MODE"
+    vendor "화자 분리" "$pyannote"
+    vendor "실시간 전사" "$soniox_url"
   fi
-  vendor "모델 호출" "$gateway" fake-model ""
+  vendor "모델 호출" "$gateway"
 
   say ""
   say "${c_dim}건강${c_0}"
@@ -1353,7 +1294,7 @@ cmd_doctor() {
   if [ -n "$ids" ]; then
     # shellcheck disable=SC2086
     # 🔴 **컨테이너 이름이 아니라 서비스 이름을 씁니다.** 도커는 다시 만들 때
-    #    옛 것이 남아 있으면 `a52f0a84e7ea_heymoa-env-001-fake-model-1` 처럼 앞에 해시를
+    #    옛 것이 남아 있으면 `a52f0a84e7ea_heymoa-env-001-server-1` 처럼 앞에 해시를
     #    붙입니다 -- 그러면 이 표가 갑자기 읽을 수 없게 됩니다(2026-09-15 실제로 그랬습니다).
     #    라벨은 안 뭉개집니다. 관제(`server.mjs`)도 같은 이유로 라벨을 씁니다.
     # 🔴 **지금 쓰는 양만 보면 늦습니다.** `docker stats` 는 이 순간만 말해 줍니다 --
@@ -1385,7 +1326,7 @@ cmd_help() {
 heymoa-lab — heymoa 한 벌을 띄웠다 내립니다. 여러 벌이 동시에 뜹니다.
 
   ./lab up [N] [server=REF] [ai=REF] [web=REF] [--no-web] [--from 세트]
-                [--origin local|public] [--fake pyannote,soniox,llm]  (기본은 진짜)
+                [--origin local|public]
                 [--env svc:KEY=VALUE]  (여러 번)
                           띄웁니다. N 을 빼면 빈 자리를 고릅니다
                           REF 는  #210 (PR) · dev (브랜치) · 40자 SHA · local (작업 트리)
@@ -1425,15 +1366,10 @@ heymoa-lab — heymoa 한 벌을 띄웠다 내립니다. 여러 벌이 동시에
 
 자주 쓰는 노브
 
-  ./lab set 1 PYANNOTE_MODE=failed      업체가 실패로 답한다
-  ./lab set 1 PYANNOTE_DROP=1           webhook 이 아예 안 온다
-  ./lab set 1 SONIOX_MODE=error        전사 업체가 재시도 가능한 오류로 끊는다
-  ./lab set 1 SONIOX_MODE=silent       전사 업체가 받기만 하고 답을 안 한다
-  ./lab set 1 PYANNOTE_SKEW=299         업체 시계가 299초 앞선다 (2026-08-19 실측값)
   ./lab set 1 SERVER_IMAGE=<레지스트리>/heymoa-server:<sha>
   ./lab set 1 OTEL_SDK_DISABLED=false OTEL_LOGS_EXPORTER=otlp
 
-진짜 의존을 붙이는 건 README 를 보세요. secrets.env 에 키를 넣습니다.
+업체(pyannote·Soniox·LLM)는 언제나 진짜입니다. 키는 secrets.env 에 넣습니다 — README.
 EOF
 }
 

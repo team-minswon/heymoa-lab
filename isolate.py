@@ -61,31 +61,18 @@ OK_SAME = {
     "SPRING_CLOUD_AWS_CREDENTIALS_SECRET_KEY": "위와 같습니다",
     "REDIS_HOST": "컨테이너 이름입니다",
     "REDIS_PORT": "컨테이너 **안**의 포트입니다",
-    # --- 가짜 업체의 노브. 시나리오 값이지 신원이 아닙니다 ---
-    "MODE": "가짜의 실패 시나리오입니다",
-    "ERROR_TYPE": "위와 같습니다",
-    "DELAY_SECONDS": "위와 같습니다",
-    "SKEW_SECONDS": "위와 같습니다",
-    "SPEAKERS": "위와 같습니다",
-    "WEBHOOK_DROP": "위와 같습니다",
-    "WEBHOOK_SECRET": "가짜가 서명할 때 씁니다 -- server 쪽과 짝입니다",
-    "DELTAS": "위와 같습니다",
-    "CHUNKS_PER_TOKEN": "위와 같습니다",
-    "FIRST_TOKEN_DELAY_SECONDS": "위와 같습니다",
-    "TOKENS_PER_UTTERANCE": "위와 같습니다",
     "LIVE_CONTEXT_ENABLED": "켜고 끄는 값입니다",
     # --- 밖의 것이지만 **일부러 하나를 나눠 씁니다** ---
     "OAUTH2_GOOGLE_CLIENT_ID": "dev 앱 하나를 환경들이 나눠 씁니다 (L-11)",
     "OAUTH2_GOOGLE_CLIENT_SECRET": "위와 같습니다",
-    "PYANNOTE_API_KEY": "dev 키 하나입니다 (기본은 가짜)",
+    "PYANNOTE_API_KEY": "dev 키 하나입니다",
     "PYANNOTE_WEBHOOK_SECRET": "위와 같습니다",
     "SONIOX_API_KEY": "위와 같습니다",
     "LLM_API_KEY": "위와 같습니다",
 }
 
 #: 컨테이너 **안**을 가리키는 값. 네트워크가 갈라 주므로 같아도 됩니다.
-SERVICES = ("postgres", "valkey", "server", "ai", "ministack",
-            "fake-model", "fake-pyannote", "fake-soniox", "web")
+SERVICES = ("postgres", "valkey", "server", "ai", "ministack", "web")
 
 
 def inside(value: str) -> bool:

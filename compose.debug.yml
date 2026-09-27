@@ -1,4 +1,4 @@
-# 안쪽 다섯을 **일부러** 호스트에 내놓습니다. `LAB_EXPOSE_INTERNAL=1` 일 때만 붙습니다.
+# 안쪽 셋을 **일부러** 호스트에 내놓습니다. `LAB_EXPOSE_INTERNAL=1` 일 때만 붙습니다.
 #
 # 🔴 **왜 기본이 아닌가.** 내놓는 순간 **다른 환경의 컨테이너가 닿습니다.**
 #    Docker Desktop 에서는 `127.0.0.1` 로 묶어도 막히지 않습니다 -- 아무 네트워크의
@@ -14,9 +14,5 @@ services:
     ports: ["${LAB_BIND_ADDR:-127.0.0.1}:${PORT_POSTGRES}:5432"]
   valkey:
     ports: ["${LAB_BIND_ADDR:-127.0.0.1}:${PORT_VALKEY}:6379"]
-  fake-pyannote:
-    ports: ["${LAB_BIND_ADDR:-127.0.0.1}:${PORT_PYANNOTE}:8200"]
-  fake-soniox:
-    ports: ["${LAB_BIND_ADDR:-127.0.0.1}:${PORT_SONIOX}:8300"]
   ministack:
     ports: ["${LAB_BIND_ADDR:-127.0.0.1}:${PORT_AWS}:4566"]

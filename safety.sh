@@ -154,7 +154,7 @@ esac
 # ③ 바깥 쓰기가 막혀 있다 (되돌릴 수 없는 것)
 # 🔴 **환경변수만 보고 「막혔다」고 답했습니다.** 그런데 ai 에 그 설정이 **아예 없습니다**
 #    -- pydantic 에 alias 가 없어 넘겨도 버립니다(patches/05 미적용). 변수가 안 보이니
-#    `*)` 로 떨어져 **가짜 초록**이 났습니다(2026-09-16, L-133).
+#    `*)` 로 떨어져 **거짓 초록**이 났습니다(2026-09-16, L-133).
 #    **없는 안전을 있다고 말하는 것이, 이 파일이 막으려던 바로 그것입니다.**
 #    그래서 값보다 먼저 **가드가 이미지 안에 있는지**를 봅니다.
 guard="$UNREAD"
@@ -166,7 +166,7 @@ w="$(envof ai EXTERNAL_WRITES_ENABLED)"
 if [ "$guard" = "$UNREAD" ] || [ "$w" = "$UNREAD" ]; then
   bad "ai 를 못 읽었습니다" "안 떠 있거나 기동 중입니다. **점검을 안 한 것이지 안전한 것이 아닙니다.**"
 elif [ "$guard" = no ]; then
-  bad "ai 에 바깥 쓰기 가드가 **없습니다**" "EXTERNAL_WRITES_ENABLED 를 읽는 코드가 이미지에 없습니다(patches/05 미적용). 지금 안전한 이유는 OAuth 가 가짜라 **진짜 토큰이 없어서**입니다 -- 진짜 앱을 붙이는 순간 열립니다."
+  bad "ai 에 바깥 쓰기 가드가 **없습니다**" "EXTERNAL_WRITES_ENABLED 를 읽는 코드가 이미지에 없습니다(patches/05 미적용). 지금 안전한 이유는 OAuth 가 더미라 **진짜 토큰이 없어서**입니다 -- 진짜 앱을 붙이는 순간 열립니다."
 else
   case "$w" in
     true|1|yes) bad "ai 의 바깥 쓰기가 열려 있습니다" "에이전트가 진짜 Linear 이슈·GitHub 이슈를 만듭니다. 되돌릴 수 없습니다." ;;
@@ -353,9 +353,9 @@ fi
 # 이 검사가 있는 이유: 2026-09-15 에 `secrets.env` 가 server 에는 안 닿고 있었습니다.
 # `${VAR}` 보간은 --env-file 만 읽고 `env_file:` 은 안 읽습니다 -- 그래서 그 키가
 # `environment:` 에 `${VAR:-기본값}` 으로도 적혀 있으면 **기본값이 이깁니다.**
-# 「받았습니다 (3 개)」까지는 초록이고, 앱은 가짜 키로 돌고 있었습니다.
+# 「받았습니다 (3 개)」까지는 초록이고, 앱은 더미 키로 돌고 있었습니다.
 if [ ! -f "$HERE/secrets.env" ]; then
-  skip "시크릿 전달" "secrets.env 가 없습니다. 전부 가짜로 도는 상태입니다."
+  skip "시크릿 전달" "secrets.env 가 없습니다. 업체 키가 더미라 전사·화자 분리·모델 호출이 실패합니다."
 else
   miss=""; unread=""
   while IFS='=' read -r k v; do
@@ -371,7 +371,7 @@ else
   if [ -n "$unread" ]; then
     bad "시크릿 전달을 못 봤습니다 ($unread)" "안 떠 있거나 기동 중입니다. **점검을 안 한 것이지 닿은 것이 아닙니다.**"
   elif [ -n "$miss" ]; then
-    bad "받아온 시크릿이 덮였습니다:$miss" "compose.yml 의 environment 기본값이 이겼습니다. 앱이 가짜 키로 돌고 있습니다."
+    bad "받아온 시크릿이 덮였습니다:$miss" "compose.yml 의 environment 기본값이 이겼습니다. 앱이 더미 키로 돌고 있습니다."
   else
     ok "secrets.env 의 값이 server·ai 안까지 그대로 닿았습니다"
   fi
