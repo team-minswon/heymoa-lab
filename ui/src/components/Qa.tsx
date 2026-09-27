@@ -111,8 +111,9 @@ function useComboLabel() {
 const EnvName = ({ slot, className }: { slot: number; className?: string }) =>
   <span className={cn("num", className)} style={{ color: identColor(`env-00${slot}`) }}>{envName(slot)}</span>;
 
-// 실행 열은 RUN ID 16자가 안 잘리는 폭입니다. SHA 는 줄에 두지 않고 뒤처졌을 때 딱지 하나로 말합니다.
-const COLS = "grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[84px_150px_minmax(0,1fr)_auto_40px]";
+// 실행 열은 RUN ID 16자가 안 잘리는 폭입니다. SHA 는 줄에 두지 않고 뒤처졌을 때 비고 하나로 말합니다.
+// 줄마다 따로 그리는 grid 라 auto 칸은 줄마다 폭이 달라집니다 — 머리와 맞추려면 전부 고정 폭이어야 합니다.
+const COLS = "grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[84px_150px_minmax(0,1fr)_120px_56px]";
 
 /** 기록 한 줄. 줄 전체가 열기이고, 식별자는 따로 누르면 복사, 규칙 딱지는 그 원인으로 거르기입니다. */
 function RunRow({ r, onOpen, onCause }: { r: QaRun; onOpen: (id: string) => void; onCause?: (rule: string) => void }) {
@@ -155,8 +156,8 @@ function RunRow({ r, onOpen, onCause }: { r: QaRun; onOpen: (id: string) => void
           </span>
         )}
       </span>
-      <span className="num col-span-full flex flex-wrap gap-x-2 text-[11.5px] text-dim empty:hidden md:col-span-1 md:flex-col md:items-end">
-        {r.tags.map((t) => <span key={t} className="whitespace-nowrap">{t}</span>)}
+      <span className="num col-span-full flex flex-wrap gap-x-2 text-[11.5px] text-dim max-md:empty:hidden md:col-span-1 md:flex-col md:items-end">
+        {r.tags.map((t) => <span key={t} className="max-w-full truncate whitespace-nowrap" data-tip={t}>{t}</span>)}
         {r.depStatus === "failed" && <span>실패 배포</span>}
       </span>
       <span className="num hidden text-right text-[12px] text-faint md:block">{dur(r.wallMs ?? r.ms)}</span>
@@ -169,7 +170,7 @@ function RunTable({ runs, onOpen, onCause, footer }: { runs: QaRun[]; onOpen: (i
     <div className="border-y border-line">
       <div className={cn("hidden gap-3 border-b border-line-soft px-3 py-1.5 md:grid", COLS)}>
         <span className="tag">시작</span><span className="tag">실행 · 조합</span>
-        <span className="tag">결과 · 원인</span><span className="tag text-right">딱지</span><span className="tag text-right">소요</span>
+        <span className="tag">결과 · 원인</span><span className="tag text-right">비고</span><span className="tag text-right">걸린 시간</span>
       </div>
       <div className="divide-y divide-line-soft">
         {runs.map((r) => <RunRow key={r.id} r={r} onOpen={onOpen} onCause={onCause} />)}
@@ -597,7 +598,7 @@ function StepRow({ runId, s, title, head, at, onAt, d, slow, fresh, err, files, 
   return (
     <div ref={ref} data-step={id} data-open={open ? "" : undefined} className={cn(!head && "border-t border-line-soft")}>
       <button type="button" onClick={() => onAt(at === id ? undefined : id)} aria-expanded={open}
-        className={cn("grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2 px-0 py-1 text-left hover:bg-secondary/40 sm:grid-cols-[minmax(0,1fr)_auto_auto_auto]",
+        className={cn("grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2 px-0 py-1 text-left hover:bg-secondary/40 sm:grid-cols-[minmax(0,1fr)_64px_56px_136px]",
           head ? "font-sans font-medium text-ink" : "pl-3 font-sans text-body", at === id && "bg-secondary/60")}>
         <span className="min-w-0 break-words">{label}{fresh && <span className="ml-2 text-[12px] text-warn">새 실패</span>}</span>
         <span className={cn("text-right whitespace-nowrap", failed ? "text-bad" : head && s?.status === "passed" ? "text-ok" : "text-faint")}>{s ? STEP[s.status] ?? s.status : ""}</span>
@@ -1234,7 +1235,7 @@ export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, 
                   className="num flex items-baseline gap-3 px-3 py-1 text-[12.5px] text-body hover:bg-secondary/50">
                   <span className="min-w-0 flex-1 truncate">{f.path}</span>
                   {f.where === "s3" && <span className="text-[11px] text-dim">S3</span>}
-                  <span className="text-dim">{kb(f.size)}</span>
+                  <span className="w-[72px] shrink-0 text-right text-dim">{kb(f.size)}</span>
                 </a>
               ))}
             </div>

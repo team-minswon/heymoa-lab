@@ -191,7 +191,7 @@ export function EnvView({
             const on = pick === s.name;
             return (
               <button key={s.name} onClick={() => { onPick(s.name); onTab(undefined); }}
-                className={cn("relative grid shrink-0 grid-cols-[10px_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1 border-b border-line-soft px-4 py-2 text-left transition-colors",
+                className={cn("relative grid shrink-0 grid-cols-[10px_minmax(0,1fr)_64px] items-center gap-x-2.5 gap-y-1 border-b border-line-soft px-4 py-2 text-left transition-colors",
                   on ? "bg-secondary" : "hover:bg-secondary/45")}>
                 {/* 고른 줄만 강조색 막대. 색 규칙 그대로 -- 강조색은 「고른 것」 전용입니다. */}
                 {on && <span className="absolute top-0 bottom-0 left-0 w-[2px]"
@@ -202,7 +202,7 @@ export function EnvView({
                     달라서 안 섞입니다 -- 색은 「무엇인지」, 점은 「어떤지」입니다. */}
                 <span className="num truncate text-[13px] font-medium"
                   style={{ color: identColor(s.name), opacity: on ? 1 : .82 }}>{s.name}</span>
-                <span className={cn("num text-[11.5px]",
+                <span className={cn("num truncate text-right text-[11.5px]",
                   w.tone === "bad" ? "text-bad" : w.tone === "warn" ? "text-warn" : "text-faint")}>{w.t}</span>
                 <span />
                 {/* 🔴 한도를 못 읽으면 막대를 안 그립니다 — 0% 는 「여유롭다」는 거짓말입니다. */}
