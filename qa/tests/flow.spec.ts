@@ -35,7 +35,7 @@ test("F1 대표 동선 1 — 프로젝트·노트·참여자·녹음", async ({ 
     await snap(page, "노트");
   });
 
-  await step("F1.3 정보 탭에서 참여자 이서연을 넣고 빼며 저장한다", async () => {
+  await step("F1.3 정보 탭에서 참여자 이서연을 넣고 빼며 저장하고, 김민수를 더한다", async () => {
     await page.getByRole("tab", { name: "정보" }).click();
     // 여러 명을 고르는 콤보박스라 같은 항목을 다시 누르면 빠집니다 — 추가 → 빼기 → 다시 추가로 수정까지 밟습니다.
     const toggleB = async () => {
@@ -53,6 +53,13 @@ test("F1 대표 동선 1 — 프로젝트·노트·참여자·녹음", async ({ 
     await expect(page.getByText(/참석자 1명/)).toBeVisible();
     await toggleB();
     await expect(page.getByText(/참석자 2명/)).toBeVisible();
+    // 원고의 셋째 목소리(Rocko). F2.2 가 셋째 화자에 붙입니다.
+    await page.getByRole("combobox", { name: "참여자 선택" }).click();
+    await page.getByLabel("이름이나 이메일로 참여자 검색").fill("김민수");
+    await page.getByRole("option", { name: /김민수/ }).click();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "변경 저장" }).click();
+    await expect(page.getByText(/참석자 3명/)).toBeVisible();
     await snap(page, "참여자-수정");
   });
 
@@ -150,13 +157,13 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     await snap(page, "화자분리");
   });
 
-  await step("F2.2 화자 지정 — 두 화자에 참여자를 붙인다", async () => {
+  await step("F2.2 화자 지정 — 세 화자에 참여자를 붙인다", async () => {
     // 사람이 하는 순서 그대로: 줄의 「화자 X 화자 지정」을 열고 참여자를 고른다. 기본 범위는 그 화자의 모든 발화다.
     const panel = page.getByRole("tabpanel", { name: "스크립트" });
     const unnamed = panel.getByRole("combobox", { name: /^화자 \S+ 화자 지정$/ });
     const assigned: string[] = [];
-    // 첫 화자는 여자 목소리(Yuna)라 이서연, 둘째(Reed)가 박지훈 — 대본이 「지훈 님」·「서연 님」으로 부릅니다.
-    for (const name of ["이서연", "박지훈"]) {
+    // 처음 말하는 순서대로 Yuna(여자)=이서연, Reed=박지훈, Rocko=김민수 — 대본이 「서연 님」「지훈 님」「민수 님」으로 부릅니다.
+    for (const name of ["이서연", "박지훈", "김민수"]) {
       if ((await unnamed.count()) === 0) break;
       const before = await unnamed.count();
       await unnamed.first().click();
@@ -169,7 +176,7 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
       assigned.push(name);
     }
     note("speakers-assigned", { assigned, left: await unnamed.count() });
-    expect.soft(assigned.length, "[업체] 화자 둘에 참여자를 붙이지 못했습니다").toBe(2);
+    expect.soft(assigned.length, "[업체] 화자 셋에 참여자를 붙이지 못했습니다").toBe(3);
     await snap(page, "화자지정");
   });
 
@@ -229,11 +236,11 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     const done = page.getByRole("button", { name: / 완료로 표시$/ });
     const items = (await done.evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")))).map((l) => l!.replace(/ 완료로 표시$/, ""));
     // 담당 칸은 combobox 입니다(button 으로 세면 늘 0 — 20260925T152222Z 에서 드러남).
-    const named = await page.getByRole("combobox", { name: /^담당 (박지훈|이서연) 바꾸기$/ }).count();
+    const named = await page.getByRole("combobox", { name: /^담당 (박지훈|이서연|김민수) 바꾸기$/ }).count();
     const labeled = await page.getByRole("combobox", { name: /^담당 화자 \S+ 바꾸기$/ }).count();
     note("tasks", { project, open: items.length, items, named, labeled });
     expect(items.length, `이번 회의 프로젝트 「${project}」에 할 일이 없습니다`).toBeGreaterThan(0);
-    expect(named, "이번 회의의 할 일에 참여자 이름(박지훈·이서연) 담당이 하나도 없습니다").toBeGreaterThan(0);
+    expect(named, "이번 회의의 할 일에 참여자 이름(박지훈·이서연·김민수) 담당이 하나도 없습니다").toBeGreaterThan(0);
     expect.soft(labeled, `[업체] 담당이 화자 라벨(화자 A·B)로 남은 할 일 ${labeled}개`).toBe(0);
     // 20260926T070421Z: 중지→재개 직후 실시간 분석이 앞 제안을 못 알아보고 같은 할 일을 새 제안으로 다시 냄 — 한 회의에서 할 일 4쌍이 글자까지 같음.
     const twice = [...new Set(items.filter((c, i) => items.indexOf(c) !== i))];
@@ -312,7 +319,7 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     await page.getByRole("button", { name: "새 대화" }).click();
     const q = "누가 무슨 할 일을 맡았어? 담당자 이름으로 알려줘";
     const a = await ask(q);
-    const names = ["박지훈", "이서연"].filter((n) => a.includes(n));
+    const names = ["박지훈", "이서연", "김민수"].filter((n) => a.includes(n));
     const bad = ["확인되지 않", "발화자"].filter((w) => a.includes(w));
     const verdict = names.length && !bad.length ? "pass" : "fail";
     note("chat-assignee", { q, a: a.slice(0, 1500), names, bad, verdict, ...lastScope });

@@ -54,6 +54,11 @@ def segments(n: int, note: str) -> list[tuple[str, str]]:
     return [tuple(row.split("\t", 1)) for row in out.splitlines() if "\t" in row]
 
 
+def read_script(text: str) -> list[tuple[str, str]]:
+    """원고 줄 「목소리|문장[|끼어듦초]」 → (목소리, 문장). 셋째 칸은 소리를 만들 때만 씁니다."""
+    return [tuple(l.split("|")[:2]) for l in text.splitlines() if "|" in l]
+
+
 def check(n: int, note: str, script: list[tuple[str, str]]) -> dict:
     segs = segments(n, note)
     # 정규화한 전사를 이어 붙이고, 글자마다 어느 화자의 말인지 기억합니다
@@ -87,7 +92,7 @@ def check(n: int, note: str, script: list[tuple[str, str]]) -> dict:
     if heard and mean < MIN_MEAN:
         reasons.append(f"평균 닮음 {mean:.2f} < {MIN_MEAN}")
     if labeled and not distinct:
-        reasons.append(f"두 목소리가 서로 다른 화자로 갈리지 않음 {voice_label}")
+        reasons.append(f"목소리들이 서로 다른 화자로 갈리지 않음 {voice_label}")
     if labeled and misassigned > len(labeled) * MAX_MISASSIGNED_SHARE:
         reasons.append(f"화자 틀린 줄 {misassigned}/{len(labeled)}")
     return {"note": note, "segments": len(segs), "lines": rows, "heard": len(heard), "total": len(rows),
@@ -105,7 +110,7 @@ def main() -> int:
         notes = [re.sub(r"\?.*", "", e["url"]).rstrip("/").rsplit("/", 1)[-1] for e in events
                  if e.get("kind") == "note" and "title" not in e and e.get("test", "F1") == "F1"]
     src = run / "lines.txt" if (run / "lines.txt").exists() else Path(__file__).parent / "audio/lines.txt"
-    script = [tuple(l.split("|", 1)) for l in src.read_text().splitlines() if "|" in l]
+    script = read_script(src.read_text())
     if not notes:
         f1 = [e for e in events if e.get("test") == "F1"]
         if f1:

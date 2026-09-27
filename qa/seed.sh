@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# QA 계정 둘(A=ADMIN, B=MEMBER)과 워크스페이스 하나를 DB 에 직접 넣고, 쿠키로 심을 토큰을 만듭니다.
+# QA 계정 둘(A=ADMIN, B=MEMBER)·로그인 없는 셋째 멤버 김민수(원고의 셋째 목소리)와 워크스페이스 하나를 DB 에 직접 넣고, 쿠키로 심을 토큰을 만듭니다.
 # 구글 OAuth 를 건너뜁니다 — 서버는 HS256 서명과 sub·token_type 만 봅니다.
 # usage: qa/seed.sh N   → qa/state/env-00N-{a,b}.json (Playwright storageState)
 # 자기 일(psql·서명 키·토큰 쓰기)이 실패하면 비0 입니다. qa/run.sh 가 매번 부르고 그 exit 를 pf:seed 로 봅니다.
@@ -11,10 +11,12 @@ docker exec -i "$PG" sh -c 'psql -v ON_ERROR_STOP=1 -q -U "$POSTGRES_USER" -d he
 INSERT INTO workspaces (id,name,created_at,updated_at) VALUES ('0QA000000W001','QA 워크스페이스',now(),now()) ON CONFLICT DO NOTHING;
 INSERT INTO users (id,name,email,created_at,updated_at) VALUES
   ('0QA00000000A1','박지훈','qa-a@lab.invalid',now(),now()),
-  ('0QA00000000B1','이서연','qa-b@lab.invalid',now(),now()) ON CONFLICT DO NOTHING;
+  ('0QA00000000B1','이서연','qa-b@lab.invalid',now(),now()),
+  ('0QA00000000C1','김민수','qa-c@lab.invalid',now(),now()) ON CONFLICT DO NOTHING;
 INSERT INTO workspace_members (id,workspace_id,user_id,role,created_at,updated_at) VALUES
   ('0QA000000M0A1','0QA000000W001','0QA00000000A1','ADMIN',now(),now()),
-  ('0QA000000M0B1','0QA000000W001','0QA00000000B1','MEMBER',now(),now()) ON CONFLICT DO NOTHING;
+  ('0QA000000M0B1','0QA000000W001','0QA00000000B1','MEMBER',now(),now()),
+  ('0QA000000M0C1','0QA000000W001','0QA00000000C1','MEMBER',now(),now()) ON CONFLICT DO NOTHING;
 SQL
 # 서명 키는 **돌고 있는 server 가 실제로 받은 값**에서 읽습니다 — secrets.env 는 비어 있고
 # secrets.sh 가 기동 때 주입합니다. 파일을 믿으면 틀린 키로 서명합니다.
