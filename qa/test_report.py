@@ -272,9 +272,9 @@ for path in (f"/qa/run/{foot['run']}?at={foot['step']}", f"/api/qa/run/{foot['ru
     assert code == "200", (path, code)
 
 # ── DB 판정(check.sh 가 부르는 report.py checks) ──────────────────────────────
-# 233858Z(진짜 smoke 통과)의 db.txt 로 F1 판정, 065521Z(가짜 two-accounts 통과)에서 줄인 표로 S1·S4 판정을 봅니다. S1 표는 APP-694 흐름(A 중지 → B 종료)으로 고쳐 씀.
-def checks(text, test, fake=""):
-    p = subprocess.run([sys.executable, str(report), "checks", test], input=text, capture_output=True, text=True, env={**os.environ, "QA_FAKE": fake})
+# 233858Z(진짜 smoke 통과)의 db.txt 로 F1 판정, 065521Z(two-accounts 통과)에서 줄인 표로 S1·S4 판정을 봅니다. S1 표는 APP-694 흐름(A 중지 → B 종료)으로 고쳐 씀.
+def checks(text, test):
+    p = subprocess.run([sys.executable, str(report), "checks", test], input=text, capture_output=True, text=True)
     assert p.returncode == 0, p.stderr
     return {ln.split()[1]: ln.split()[2] for ln in p.stdout.splitlines() if ln.startswith("CHECK ")}
 
@@ -291,7 +291,6 @@ assert got == {"db-closed:F1": "pass", "db-segments:F1": "pass", "db-analysis-on
 assert checks(F1DB.replace("        1 |         1 | 2026-09-23 23:42:16", "        2 |         1 | 2026-09-23 23:42:16") + EDITED, "F1")["db-analysis-once:F1"] == "fail"
 assert checks(F1DB + EDITED.replace(" (QA 수정)", ""), "F1")["db-tasks:F1"] == "fail"       # 고친 내용이 DB 에 안 들어감
 assert checks(F1DB, "F1")["db-tasks:F1"] == "skip"                                          # F2.6 기록 없음
-assert checks(F1DB + EDITED, "F1", "pyannote,soniox,llm")["db-tasks:F1"] == "skip"           # 가짜 llm
 assert checks(F1DB.replace("COMMITTED |       4 | 3592960", "PENDING   |       4 | 3592960") + EDITED, "F1")["db-closed:F1"] == "fail"
 assert checks(F1DB.replace("       34\n", "        0\n") + EDITED, "F1")["db-segments:F1"] == "fail"
 

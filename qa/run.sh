@@ -60,8 +60,7 @@ ORIGIN="$(grep -m1 '^LAB_ORIGIN=' "../envs/$ENV/.env" | cut -d= -f2-)"
 ID="$(date -u +%Y%m%dT%H%M%SZ)"; RUN="runs/$ID"
 # 테스트가 쓸 state. 서명을 망가뜨린 사본을 넘기면 토큰 실패를 돈 들이지 않고 재현합니다(pf:token 이 막음).
 QA_STATE_A="${QA_STATE_A:-state/$ENV-a.json}"; QA_STATE_B="${QA_STATE_B:-state/$ENV-b.json}"
-QA_FAKE="$(grep -m1 '^LAB_FAKE=' "../envs/$ENV/.env" | cut -d= -f2-)"
-export QA_STATE_A QA_STATE_B QA_FAKE
+export QA_STATE_A QA_STATE_B
 # 관제 DB 에 running 으로 들어갑니다 — 터미널에서 돌려도 관제에 「도는 중」으로 보입니다.
 # 지금 배포(dep_…)와 데이터 세대를 이 실행에 묶고 deploy.json 을 남깁니다. 실패 배포여도 행을 만들고, 막는 것은 아래 preflight 입니다.
 labdb() { command -v node >/dev/null 2>&1 || return 2; node --no-warnings ../platform/labdb.mjs "$@"; }
@@ -170,7 +169,7 @@ PF="$(labdb preflight "$N" "$RUN" --seed-exit "$SEED")" || { BLOCKED=1; printf '
 # Playwright 출력은 stdout.log 로만 — 화면(SSM 은 앞 24,000자만)에는 RUN= 과 끝의 요약만 남깁니다.
 "${PW[@]}" \
   -e QA_BASE_URL="$ORIGIN" -e QA_ENV="$ENV" -e QA_PATH="${QA_PATH:-/}" -e QA_NOTE_URL="${QA_NOTE_URL:-}" -e QA_RUN_DIR="$RUN" \
-  -e QA_STATE_A -e QA_STATE_B -e QA_FAKE -e QA_MAIL --network "heymoa-${ENV}_default" \
+  -e QA_STATE_A -e QA_STATE_B -e QA_MAIL --network "heymoa-${ENV}_default" \
   "$IMG" npx playwright test "$@" > "$RUN/stdout.log" 2>&1
 CODE=$?
 exit "$CODE"

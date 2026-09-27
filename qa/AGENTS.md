@@ -24,7 +24,7 @@ Playwright 단계 결과(`qa_steps`)·전사 대조·채팅 담당자·DB 판정
 | `pf:web` | 공개 주소 `/` 가 5분 안에 200 이 아님 — `docker logs heymoa-env-00N-web-1` |
 | `pf:seed` | `seed.sh` 가 비0 — `runs/<ID>/seed.log` |
 | `pf:token` | A·B 가 테스트가 쓸 state(`QA_STATE_A/B`)로 `/v1/users/me` 200 이 아님. 토큰마다 exp 를 적습니다(값은 안 적음) |
-| `pf:keys` | 가짜가 아닌 업체의 키가 비었거나 compose 더미 기본값 (이름만 적음) |
+| `pf:keys` | 업체 키(Soniox·pyannote·LLM)가 비었거나 compose 더미 기본값 (이름만 적음) |
 | `pf:ses` | 초대 메일 발송이 켜졌는데 SES 엔드포인트가 ministack 이 아님 · `LAB_AWS_DIR` · 엔드포인트 무시 설정 (L-158, 배포도 같은 규칙으로 failed) |
 | `pf:disk` | `/` 여유 3GiB 미만 (10GiB 미만은 딱지) |
 | `pf:behind` · `pf:lab` | 막지 않음. SHA 가 dev·기준 통과보다 뒤인지(`web ↓17`, 지정했으면 `옛 버전(지정)`), 모르면 null · lab HEAD |
@@ -52,8 +52,7 @@ aws s3 sync s3://heymoa-lab/qa/runs/<ID>/ ~/Desktop/heymoa/lab-evidence/qa-runs/
 | `explore` | `QA_PATH` 를 열어 접근성 트리만 (라벨 찾기) |
 
 세트가 필요한 조합은 환경을 바꾸지 않고, 환경 `.env` 에 세트의 줄이 없으면 `./lab up N --from <세트>` 로 띄우라며 멈춥니다.
-지금 세트가 필요한 조합은 없습니다 — `sets/화자분리-실패.env`(`PYANNOTE_MODE=status_only`)를 쓰는 스펙이 아직 없고,
-그 노브는 `--fake pyannote` 와 함께여야 먹습니다.
+지금 세트가 필요한 조합은 없습니다.
 
 ## 실패를 물으면
 
@@ -80,12 +79,12 @@ ref 는 테스트 `F1` · 단계 `F1.8` · 판정 `chk:transcript` · 관찰 `ob
 
 | 이름 | 어디서 | 통과 |
 |---|---|---|
-| 전사 대조 `transcript` | `run.sh` 뒤 `transcript_check.py` — 원고(`audio/lines.txt`)와 실시간 전사 | 기준(파일 맨 위 상수) 미달이면 **실행 실패**. 가짜 soniox 면 `SKIP 가짜 soniox` |
-| 채팅 담당자 `chat-assignee` | F2.8 — 현재 회의 범위 채팅에 「누가 무슨 할 일을 맡았어? 담당자 이름으로 알려줘」 | 답에 「박지훈」이나 「이서연」이 있고 「확인되지 않」·「발화자」가 없음. `expect.soft` 라 멈추지 않고 실패로 셉니다. 가짜 llm 이면 `skip` |
+| 전사 대조 `transcript` | `run.sh` 뒤 `transcript_check.py` — 원고(`audio/lines.txt`)와 실시간 전사 | 기준(파일 맨 위 상수) 미달이면 **실행 실패** |
+| 채팅 담당자 `chat-assignee` | F2.8 — 현재 회의 범위 채팅에 「누가 무슨 할 일을 맡았어? 담당자 이름으로 알려줘」 | 답에 「박지훈」이나 「이서연」이 있고 「확인되지 않」·「발화자」가 없음. `expect.soft` 라 멈추지 않고 실패로 셉니다 |
 | DB `db-closed:<T>` (F1·S1·S4) | `check.sh N 노트 <T>` 끝의 `CHECK` 줄(판정 본체는 `report.py checks`) | 회의 ENDED · 열린 세션 0 · 오디오가 있는 세션마다 COMMITTED bytes>0 |
 | `db-segments:F1` | 〃 | 전사 조각 > 0 |
 | `db-analysis-once:F1` | 〃 | `meeting_analysis_requests` requests=1·callbacks=1 (`analysis_jobs` 는 통과 실행에서도 0행이라 안 봄) |
-| `db-tasks:F1` | 〃 — F2.6 이 events 의 `tasks` 줄에 남긴 그 할 일 id | 이 프로젝트 할 일 ≥ 1, 그 할 일에 `(QA 수정)`. 가짜 llm 이면 `skip 가짜 llm`, F2.6 기록이 없으면 `skip` |
+| `db-tasks:F1` | 〃 — F2.6 이 events 의 `tasks` 줄에 남긴 그 할 일 id | 이 프로젝트 할 일 ≥ 1, 그 할 일에 `(QA 수정)`. F2.6 기록이 없으면 `skip` |
 | `db-s1-end:S1` | 〃 | A 세션이 모두 `COMPLETED`·`end_reason` 없음(중지로 닫힘), 노트 `recording_seal=COMPLETE` |
 | `db-s4-turns:S4` | 〃 | 세션 소유가 A→B 로 교대, 시간이 겹치지 않음, `note_offset_ms` 가 늘어남 |
 | 초대 메일 `mail:I1` | `run.sh` — 발송이 켜진 실행에서 I1.2 가 초대를 만들었을 때(메일을 못 받아 I1.3 이 시간 초과여도 냅니다) | server 로그의 「초대 이메일 발송 완료」 수 ≤ ministack 이 이 실행 동안 받은 수. 많으면 어딘가 딴 데로 나간 것 |

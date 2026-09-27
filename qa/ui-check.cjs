@@ -162,7 +162,7 @@ const tryit = async (name, fn) => { try { await fn(); } catch (e) { ok(name, fal
     await ctx.close();
   });
 
-  // ── 목록 판정 딱지: 통과·건너뜀은 없음, 가짜 실행의 실패는 「가짜-제외」 흐리게 ──
+  // ── 목록 판정 딱지: 통과·건너뜀은 없음 ──
   await tryit("목록 딱지", async () => {
     const ctx = await ctxOf(1440); const page = await ctx.newPage();
     await page.goto(`${BASE}/qa`); await settle(page);
@@ -171,11 +171,7 @@ const tryit = async (name, fn) => { try { await fn(); } catch (e) { ok(name, fal
       const t = await row(id).innerText({ timeout: 3000 });
       ok(`${id} 채팅·전사 딱지 없음`, !/채팅|전사/.test(t), t.replace(/\s+/g, " ").slice(0, 120));
     }
-    const r = row("20260925T092015Z");
-    const t = await r.innerText({ timeout: 3000 });
-    const red = await r.locator(".text-bad").count();
-    ok("092015Z 가짜 실행: 「채팅 가짜-제외」, 빨강 없음", /채팅 가짜-제외/.test(t) && red === 0, `${t.replace(/\s+/g, " ").slice(0, 120)} red=${red}`);
-    await r.screenshot({ path: `${OUT}list-badge.png` });
+    await row("20260925T114718Z").screenshot({ path: `${OUT}list-badge.png` });
     await ctx.close();
   });
 
@@ -209,7 +205,7 @@ const tryit = async (name, fn) => { try { await fn(); } catch (e) { ok(name, fal
     const st = await page.evaluate(() => ({ v: document.querySelector("[role=dialog] video").currentTime, a: [...document.querySelectorAll("[data-sound] audio")].map((e) => [Number(e.dataset.at), e.currentTime]) }));
     const own = st.a.filter(([x]) => x <= to).pop();
     ok("전사 조각 클릭 → 영상·소리가 그 시작으로", Math.abs(st.v - to) <= 0.5 && own && Math.abs(own[0] + own[1] - to) <= 0.5, `${to} ${JSON.stringify(st)}`);
-    ok("가짜 soniox 면 「가짜 전사」", !run.fakes.includes("soniox") || await lane.getByText("가짜 전사").count() === 1);
+    ok("전사 줄 이름은 「전사」", await lane.getByText("전사", { exact: true }).count() === 1);
     await page.screenshot({ path: `${OUT}sound.png` });
     const w = await ctx.request.get(`${BASE}/api/qa/run/${SOUND}/audio/${snd.notes[0].sessions[0].id}.wav`);
     const head = (await w.body()).subarray(0, 4).toString();

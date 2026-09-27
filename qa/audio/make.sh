@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # lines.txt → meeting-2p-v4.wav. macOS 동봉 `say` 로 만듭니다(무료, 리눅스 박스에는 없음 — 맥에서 만들어 올립니다).
-# 48kHz mono PCM16, 줄 사이 0.7초 쉼. 가짜 마이크가 원고 전체를 한 번 흘리는 시간(flow.spec 115초) 안에 끝나야 합니다.
+# 48kHz mono PCM16, 줄 사이 0.7초 쉼. 브라우저 마이크(파일 재생)가 원고 전체를 한 번 흘리는 시간(flow.spec 115초) 안에 끝나야 합니다.
 set -euo pipefail
 cd "$(dirname "$0")"
 RATE="${RATE:-225}" OUT="${1:-meeting-2p-v4.wav}"

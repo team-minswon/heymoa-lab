@@ -61,13 +61,11 @@
         "LAB_REF_SERVER": "74e0848462ad8377b368c960dac33b39c5825468",
         "AI_IMAGE": "110080810555.dkr.ecr.ap-northeast-2.amazonaws.com/heymoa-ai:f632f60a9f3740b92f4b34c6457fe03c58ea6209",
         "LAB_REF_AI": "f632f60a9f3740b92f4b34c6457fe03c58ea6209",
-        "LAB_FAKE": "",
         "LAB_PROFILES": "web"
       },
       "svcEnv": {},
       "compose": "259b120ff2ec",
       "profiles": "web",
-      "fakes": [],
       "secrets": {
         "SONIOX_API_KEY": "sha256:90617750c7ea",
         "OAUTH2_GOOGLE_CLIENT_ID": "sha256:3ae243a9d560",

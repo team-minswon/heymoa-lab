@@ -1,4 +1,4 @@
-import { test, expect, snap, note, step, real, waited, watch, WAIT, RUN, WS } from "./kit";
+import { test, expect, snap, note, step, waited, watch, WAIT, RUN, WS } from "./kit";
 import { resumeProblems, endedBeforeReopen, reopenState, historyProblems, type Resume } from "./resume";
 import type { Page } from "@playwright/test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -56,7 +56,7 @@ test("F1 대표 동선 1 — 프로젝트·노트·참여자·녹음", async ({ 
     await snap(page, "참여자-수정");
   });
 
-  // 가짜 마이크는 멈췄다 다시 켜면 wav 를 처음부터 다시 틉니다(2026-09-23 확인 — 앞 7줄만 두 번 전사되고 뒤 6줄은 0번).
+  // 브라우저 마이크(파일 재생)는 멈췄다 다시 켜면 wav 를 처음부터 다시 틉니다(2026-09-23 확인 — 앞 7줄만 두 번 전사되고 뒤 6줄은 0번).
   // 그래서 원고 전체(111.6초)를 한 번에 흘린 뒤에 중지·재개를 봅니다. 재개 뒤 10초는 첫 줄이 다시 들어와도 판정에 무해합니다.
   // 녹음이 도는 사이 같은 노트를 두 번째 탭으로 늦게 열어, 거기에도 새 전사 줄이 오는지 봅니다(pub/sub 을 늦게 구독한 쪽). 판정은 F1.9.
   let late: Promise<{ n0: number; n1: number; ok: boolean } | { error: string }> = Promise.resolve({ error: "녹음이 시작되지 않음" });
@@ -67,12 +67,10 @@ test("F1 대표 동선 1 — 프로젝트·노트·참여자·녹음", async ({ 
     await page.getByRole("tab", { name: "스크립트" }).click().catch(() => {});
     late = lateSubscriber(page);
     const panel = page.getByRole("tabpanel", { name: "스크립트" });
-    if (real("soniox", "가짜 soniox 는 원고를 흘리지 않아 마지막 어절이 오지 않습니다 — 120초 고정(L-149)")) {
-      // 원고 마지막 줄(「회의 마치겠습니다」)이 스크립트에 보일 때까지. 공백·문장부호를 빼고 봅니다.
-      const heard = () => panel.innerText().then((t) => t.replace(/[\s\p{P}]/gu, "").includes("회의마치겠습니다"), () => false);
-      const ok = await waited("record", (ms) => expect.poll(heard, { timeout: ms, intervals: [2_000] }).toBe(true));
-      expect.soft(ok, `[업체] 원고 마지막 어절이 ${WAIT.record / 1000}초 안에 전사되지 않았습니다`).toBe(true);
-    } else await waited("recordFake", (ms) => page.waitForTimeout(ms), "가짜 soniox");
+    // 원고 마지막 줄(「회의 마치겠습니다」)이 스크립트에 보일 때까지. 공백·문장부호를 빼고 봅니다.
+    const heard = () => panel.innerText().then((t) => t.replace(/[\s\p{P}]/gu, "").includes("회의마치겠습니다"), () => false);
+    const ok = await waited("record", (ms) => expect.poll(heard, { timeout: ms, intervals: [2_000] }).toBe(true));
+    expect.soft(ok, `[업체] 원고 마지막 어절이 ${WAIT.record / 1000}초 안에 전사되지 않았습니다`).toBe(true);
     await snap(page, "녹음중");
   });
 
@@ -230,11 +228,10 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     await snap(page, "할일-목록");
     const done = page.getByRole("button", { name: / 완료로 표시$/ });
     const items = (await done.evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")))).map((l) => l!.replace(/ 완료로 표시$/, ""));
-    // 담당 칸은 combobox 입니다(button 으로 세면 늘 0 — 가짜 llm 은 할 일이 없어 20260925T152222Z 진짜 실행에서 처음 드러남).
+    // 담당 칸은 combobox 입니다(button 으로 세면 늘 0 — 20260925T152222Z 에서 드러남).
     const named = await page.getByRole("combobox", { name: /^담당 (박지훈|이서연) 바꾸기$/ }).count();
     const labeled = await page.getByRole("combobox", { name: /^담당 화자 \S+ 바꾸기$/ }).count();
     note("tasks", { project, open: items.length, items, named, labeled });
-    if (!real("llm", "가짜 모델은 할 일을 만들지 않습니다(L-149)")) return void await page.goto(back);
     expect(items.length, `이번 회의 프로젝트 「${project}」에 할 일이 없습니다`).toBeGreaterThan(0);
     expect(named, "이번 회의의 할 일에 참여자 이름(박지훈·이서연) 담당이 하나도 없습니다").toBeGreaterThan(0);
     expect.soft(labeled, `[업체] 담당이 화자 라벨(화자 A·B)로 남은 할 일 ${labeled}개`).toBe(0);
@@ -288,7 +285,7 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     const a = await page.getByTestId("assistant-message").last().innerText();
     // 오류 문구가 와도 통과하던 자리(web chat-thread 의 StreamNotice: role=alert 「응답을 만들지 못했습니다」).
     await expect.soft(page.getByRole("alert").filter({ hasText: "응답을 만들지 못했습니다" }), `채팅이 오류로 끝났습니다 — 「${q}」`).toHaveCount(0);
-    if (real("llm", "가짜 모델의 답은 스키마 최소값(8자)입니다(L-149)")) expect.soft(a.trim().length, `채팅 답이 20자 미만 — 「${q}」: ${a.slice(0, 80)}`).toBeGreaterThanOrEqual(20);
+    expect.soft(a.trim().length, `채팅 답이 20자 미만 — 「${q}」: ${a.slice(0, 80)}`).toBeGreaterThanOrEqual(20);
     lastScope = { noteIds: body?.noteIds ?? null, chips, message: body?.message ?? null };
     note("chat", { q, a: a.slice(0, 800), chips, message: body?.message ?? null, noteIds: body?.noteIds ?? null, projectIds: body?.projectIds ?? null });
     return a;
@@ -317,11 +314,9 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     const a = await ask(q);
     const names = ["박지훈", "이서연"].filter((n) => a.includes(n));
     const bad = ["확인되지 않", "발화자"].filter((w) => a.includes(w));
-    // 가짜 모델이면 판정하지 않고 skip 으로 남깁니다(chk:chat-assignee).
-    const judged = real("llm", "가짜 모델은 스키마 최소값으로 답합니다(L-149)");
-    const verdict = !judged ? "skip" : names.length && !bad.length ? "pass" : "fail";
+    const verdict = names.length && !bad.length ? "pass" : "fail";
     note("chat-assignee", { q, a: a.slice(0, 1500), names, bad, verdict, ...lastScope });
-    if (judged) expect.soft(verdict, `[업체] 채팅 답에 담당자 이름이 없습니다 — 이름 ${names.join(",") || "없음"} · 금지어 ${bad.join(",") || "없음"}`).toBe("pass");
+    expect.soft(verdict, `[업체] 채팅 답에 담당자 이름이 없습니다 — 이름 ${names.join(",") || "없음"} · 금지어 ${bad.join(",") || "없음"}`).toBe("pass");
     await snap(page, "채팅-담당자");
   });
 });

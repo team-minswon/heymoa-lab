@@ -63,13 +63,11 @@
         "LAB_REF_AI": "f632f60a9f3740b92f4b34c6457fe03c58ea6209",
         "WEB_SOURCE": "/home/ec2-user/heymoa-lab/../heymoa-web/.worktrees/lab-env-002",
         "LAB_REF_WEB": "dev",
-        "LAB_FAKE": "",
         "LAB_PROFILES": "web"
       },
       "svcEnv": {},
       "compose": "7203e8d0f64c",
       "profiles": "web",
-      "fakes": [],
       "secrets": {
         "SONIOX_API_KEY": "sha256:90617750c7ea",
         "OAUTH2_GOOGLE_CLIENT_ID": "sha256:3ae243a9d560",

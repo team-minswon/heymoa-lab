@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # usage: qa/check.sh N NOTE_ID [테스트 id] [F2.6 이 고친 할 일 id]
 #   화면이 아니라 DB 로 판정합니다. 한 노트의 회의·세션·오디오·분석·화자·요약·할 일 표를 찍고,
-#   테스트 id(F1·S1·S4)를 주면 끝에 `CHECK <이름>:<테스트> <pass|fail|skip> <요약>` 줄을 더합니다(판정은 report.py checks, 가짜 업체는 QA_FAKE).
+#   테스트 id(F1·S1·S4)를 주면 끝에 `CHECK <이름>:<테스트> <pass|fail|skip> <요약>` 줄을 더합니다(판정은 report.py checks).
 set -euo pipefail
 N="${1:?환경 번호}"; NOTE="${2:?노트 ID}"; TEST="${3:-}"; TASK="${4:-}"
 [[ "$NOTE$TASK" =~ ^[0-9A-Za-z]+$ ]] || { echo "✗ 노트·할 일 id 모양이 아닙니다"; exit 2; }

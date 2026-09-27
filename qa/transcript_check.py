@@ -7,10 +7,9 @@ usage: python3 qa/transcript_check.py N RUN_DIR [NOTE_ID ...]
 
 원고 한 줄마다 전사 전체에서 가장 닮은 구간을 찾아 닮음 비율(0~1)을 매깁니다.
 - 녹음을 중지한 동안 흘러간 줄은 전사에 없는 게 정상이라, 못 들은 줄은 정확도에 넣지 않고 따로 셉니다.
-- 가짜 마이크는 원고를 되풀이하므로 같은 줄이 두 번 전사돼도 가장 닮은 한 번만 봅니다.
+- 브라우저 마이크(파일 재생)는 원고를 되풀이하므로 같은 줄이 두 번 전사돼도 가장 닮은 한 번만 봅니다.
 """
 import json
-import os
 import re
 import subprocess
 import sys
@@ -115,10 +114,6 @@ def main() -> int:
             print(f"SKIP F1 이 노트를 못 만듦({run.name}#{(failed or steps or ['F1'])[-1]})")
         else:
             print("SKIP 이 조합에 F1 없음")
-        return 0
-    # 가짜 soniox 는 원고가 아니라 고정 낱말을 돌려 냅니다 — 대조하면 늘 0/13 입니다(L-149).
-    if "soniox" in os.environ.get("QA_FAKE", "").split(","):
-        print("SKIP 가짜 soniox")
         return 0
     results = [check(n, note, script) for note in dict.fromkeys(notes)]
     (run / "transcript.json").write_text(json.dumps(results, ensure_ascii=False, indent=1))

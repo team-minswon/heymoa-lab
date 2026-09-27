@@ -154,13 +154,6 @@ def connect():
     return c
 
 
-def fakes_of(config) -> str:
-    try:
-        return ",".join(sorted((json.loads(config) if isinstance(config, str) else config or {}).get("fakes") or []))
-    except (ValueError, AttributeError):
-        return ""
-
-
 def infra_run(r) -> bool:
     """확정 인프라 실행 — 조합 카드·이력·새/알려진에서 뺍니다."""
     if r["status"] == "cut" or r["cause"] in INFRA_SURE:
@@ -183,12 +176,12 @@ def run_row(con, rid):
 
 
 def prior(con, R, limit=40):
-    """같은 조합·같은 업체 모드에서 이 실행보다 앞의 끝난 실행(최신 먼저)."""
+    """같은 조합에서 이 실행보다 앞의 끝난 실행(최신 먼저)."""
     if not con or not R.row:
         return []
     rows = con.execute(f"SELECT {RUN_COLS} WHERE r.combo IS ? AND r.started_at < ? AND r.id <> ? AND r.status IN ('pass','fail','cut') "
                        "ORDER BY r.started_at DESC LIMIT ?", (R.row["combo"], R.row["started_at"], R.id, limit)).fetchall()
-    return [dict(x) for x in rows if fakes_of(x["config"]) == R.fakes]
+    return [dict(x) for x in rows]
 
 
 # ── 실행 하나 ────────────────────────────────────────────────────────────────
@@ -202,7 +195,6 @@ class Run:
         if self.row:   # DB 가 정본. 배포 행이 없으면 deploy.json
             for k in ("req_server", "req_ai", "req_web", "act_server", "act_ai", "act_web"):
                 self.dep.setdefault(k, self.row.get(k))
-        self.fakes = fakes_of(self.row["config"]) if self.row and self.row.get("config") else fakes_of(self.dep.get("config"))
         self.pf = rd("preflight.json")
         self.result = rd("result.json")
         self.transcript = rd("transcript.json")
@@ -409,7 +401,7 @@ def lab_of(r) -> str:
 
 
 def fixed_later(R: Run, ref: str):
-    """같은 조합·업체 모드·server·ai·web SHA 에서 qa/tests 가 바뀐 뒤 이 단계가 (판정 불가 없이) 통과한 첫 실행 → (RUN, lab, 고친 커밋들).
+    """같은 조합·server·ai·web SHA 에서 qa/tests 가 바뀐 뒤 이 단계가 (판정 불가 없이) 통과한 첫 실행 → (RUN, lab, 고친 커밋들).
     제품이 같으니 달라진 것은 테스트뿐입니다. 한 번 통과는 흔들림일 수도 있어 추정입니다."""
     mine = lab_of(R.row)
     if not (R.con and mine and R.status == "fail"):
@@ -417,7 +409,7 @@ def fixed_later(R: Run, ref: str):
     for p in map(dict, R.con.execute(f"SELECT {RUN_COLS} WHERE r.combo IS ? AND r.started_at > ? AND r.status IN ('pass','fail') ORDER BY r.started_at",
                                      (R.row["combo"], R.row["started_at"]))):
         lab = lab_of(p)
-        if (not lab or lab == mine or fakes_of(p["config"]) != R.fakes or infra_run(p)
+        if (not lab or lab == mine or infra_run(p)
                 or any(p[f"act_{s}"] != R.dep.get(f"act_{s}") for s in ("server", "ai", "web"))):
             continue
         st = R.con.execute("SELECT status FROM qa_steps WHERE run_id = ? AND step_id = ?", (p["id"], ref)).fetchone()
@@ -742,7 +734,7 @@ def digest(R: Run, obs: list) -> dict:
             groups.append(g)
         g["refs"].append(u["ref"])
         c["group"] = g["refs"]
-    # 통과한 실행에는 원인이 없습니다(실패한 판정은 머리에 이름만). 가짜 업체의 chat-assignee fail 이 그 예 — 4단계에서 skip 이 됩니다.
+    # 통과한 실행에는 원인이 없습니다(실패한 판정은 머리에 이름만).
     real = [(u, c) for u, c in zip(us, cls) if u["kind"] != "skip" and R.status != "pass"]
     cu, cc = real[0] if real else (None, None)
     infra = bool(cc and (cc["rule"] in INFRA_SURE or (cc["rule"] == "infra/token" and cc["sure"] == "확정")))
@@ -768,7 +760,7 @@ def digest(R: Run, obs: list) -> dict:
              else "끊김" if R.status == "cut" else "인프라" if infra else "실패")
     d = {"v": 1, "run": R.id, "combo": R.combo, "env": R.env, "slot": R.slot, "status": R.status, "state": state,
          "cause": cc["rule"] if cc else None, "sure": cc["sure"] if cc else None, "infra": infra, "ref": cu["ref"] if cu else None,
-         "fakes": R.fakes.split(",") if R.fakes else [], "tags": tags, "started": R.started,
+         "tags": tags, "started": R.started,
          "ms": (R.row or {}).get("ms"), "groups": groups, "units": units, "tests": tests, "steps": steps, "rows": rows,
          "notrun": sorted(i for i in SPEC.values() if "." in i and i.split(".")[0] in tests and i not in steps),
          "checks": [{"name": c["name"], "verdict": c["verdict"]} for c in R.checks],
@@ -781,7 +773,7 @@ def digest(R: Run, obs: list) -> dict:
 def run_md(R: Run, d: dict, us, cls, ctx) -> str:
     tail = ["--", footer(R, d["ref"] or "", d["cause"], ctx.get("base"))]
     und = [f"{k}({v['undecided'][0].split(' — ')[0]})" for k, v in d["tests"].items() if v.get("undecided")]
-    extra = (f" · 판정 불가 {' '.join(und)}" if und else "") + (" · " + " · ".join(d["tags"]) if d["tags"] else "") + (f" · 가짜 {','.join(d['fakes'])}" if d["fakes"] else "")
+    extra = (f" · 판정 불가 {' '.join(und)}" if und else "") + (" · " + " · ".join(d["tags"]) if d["tags"] else "")
     if d["status"] == "pass":
         n = len(d["checks"])
         badc = [c["name"] for c in d["checks"] if c["verdict"] == "fail"]
@@ -827,7 +819,7 @@ def _ts(s: str) -> str:
     return f"{m[1]}.{(m[2] or '').ljust(6, '0')}" if m else ""
 
 
-def db_checks(text: str, test: str, fake: set) -> list:
+def db_checks(text: str, test: str) -> list:
     t = tables(text)
     note = (t.get("노트") or [[""] * 6])[0]
     ses = t.get("전사 세션", [])
@@ -847,9 +839,7 @@ def db_checks(text: str, test: str, fake: set) -> list:
         req = (t.get("분석 요청") or [["0", "0"]])[0]
         check("db-analysis-once", req[:2] == ["1", "1"], f"requests={req[0]} callbacks={req[1]}")
         tasks, edited = t.get("이 프로젝트의 할 일", []), t.get("F2.6 이 고친 할 일")
-        if "llm" in fake:
-            out.append(("db-tasks:F1", "skip", "가짜 llm"))
-        elif edited is None:
+        if edited is None:
             out.append(("db-tasks:F1", "skip", "F2.6 기록 없음"))
         else:
             got = edited[0][1] if edited else ""
@@ -1285,8 +1275,7 @@ def main(argv) -> int:
     if argv and argv[0] == "reclassify":
         return cmd_reclassify(argv[1:])
     if argv and argv[0] == "checks":   # check.sh 가 부릅니다: psql 출력 → CHECK 줄
-        fake = set(filter(None, os.environ.get("QA_FAKE", "").split(",")))
-        for name, verdict, summ in db_checks(sys.stdin.read(), argv[1], fake):
+        for name, verdict, summ in db_checks(sys.stdin.read(), argv[1]):
             print(f"CHECK {name} {verdict} {summ}")
         return 0
     if not argv:

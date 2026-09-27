@@ -73,7 +73,7 @@ test("I1 초대 — A 가 새 워크스페이스에 B 를 초대하고 B 가 알
     // web 은 SPA 라 /invite 는 토큰이 무엇이든 200 입니다. 토큰이 살아 있는지는 A(다른 이메일)로 accept-by-token 을 불러 봅니다:
     // 서버는 토큰(없음 404·만료·처리됨 409)을 먼저 보고 이메일을 뒤에 봐서, 살아 있는 B 의 토큰이면 403 EMAIL_MISMATCH 이고 아무것도 안 바뀝니다.
     const probe = async (token: string) => { const r = await a.request.post("/v1/invitations/accept-by-token", { data: { token } }); return `${r.status()} ${(await r.json().catch(() => null))?.error?.code}`; };
-    expect(await probe("qa-bogus"), "가짜 토큰은 없는 초대(대조)").toBe("404 INVITATION_NOT_FOUND");
+    expect(await probe("qa-bogus"), "없는 토큰은 없는 초대(대조)").toBe("404 INVITATION_NOT_FOUND");
     expect(await probe(new URL(link!).searchParams.get("token")!), "메일 속 토큰 = 살아 있는 B 의 초대").toBe("403 INVITATION_EMAIL_MISMATCH");
   });
 
