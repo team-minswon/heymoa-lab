@@ -22,7 +22,7 @@ export function HoverTip() {
   const right = tip.x > window.innerWidth - 320;
   return (
     <div role="tooltip" data-hover-tip
-      className="pointer-events-none fixed z-[100] max-w-[300px] rounded-md bg-neutral-900/95 px-2.5 py-1.5 text-[12px] leading-snug text-white shadow-lg ring-1 ring-white/15"
+      className="pointer-events-none fixed z-[100] max-w-[300px] whitespace-pre-line rounded-md bg-neutral-900/95 px-2.5 py-1.5 text-[12px] leading-snug text-white shadow-lg ring-1 ring-white/15"
       style={{ top: tip.y - 12, left: right ? undefined : tip.x + 14, right: right ? window.innerWidth - tip.x + 14 : undefined, transform: "translateY(-100%)" }}>
       {tip.text}
     </div>

@@ -10,7 +10,7 @@ export const When = ({ iso }: { iso: string }) => <span className="whitespace-no
 export function CopyButton({ text, label, className }: { text: string; label: string; className?: string }) {
   const [done, setDone] = React.useState(false);
   return (
-    <button type="button" aria-label={label} title={text}
+    <button type="button" aria-label={label} data-tip={text}
       onClick={(e) => { e.stopPropagation(); navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1200); }, () => {}); }}
       className={cn("num shrink-0 cursor-copy whitespace-nowrap rounded-[4px] border border-line px-1.5 py-0.5 text-[11.5px] text-dim hover:text-ink", className)}>
       {done ? "복사됨" : label}
@@ -42,7 +42,7 @@ export function Id({ id, className, onOpen }: { id: string | null | undefined; c
   };
   return (
     <span className={cn("num inline-flex items-baseline gap-1 whitespace-nowrap", className)}>
-      <button type="button" title={id} onClick={copy} aria-label={`${id} 복사`}
+      <button type="button" data-tip={id} onClick={copy} aria-label={`${id} 복사`}
         className="cursor-copy rounded-[3px] hover:text-ink focus-visible:outline-1 focus-visible:outline-[color:var(--lab-accent)]">
         {copied ? "복사됨" : idShort(id)}
       </button>

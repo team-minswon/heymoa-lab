@@ -65,8 +65,8 @@ function Custom({ svc, kv }: { svc: string; kv: Record<string, string> }) {
         <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-3 gap-y-1">
           {keys.map((k) => (
             <React.Fragment key={k}>
-              <dt className="num truncate text-[12px] text-dim" title={k}>{k}</dt>
-              <dd className="num truncate text-right text-[12px] text-ink" title={kv[k]}>
+              <dt className="num truncate text-[12px] text-dim" data-tip={k}>{k}</dt>
+              <dd className="num truncate text-right text-[12px] text-ink" data-tip={kv[k]}>
                 {kv[k] || <span className="text-faint">빈 값</span>}
               </dd>
             </React.Fragment>
@@ -152,7 +152,7 @@ export function EnvView({
                 {c.local ? <span className="text-warn">로컬</span> : (<>
                   {c.ref && <span className="mr-1.5 text-ink">{c.ref}</span>}
                   <span className="text-body">{c.sha ?? "—"}</span>
-                  {!!env.behind[svc] && <span className="ml-1.5 text-dim" title={`dev 최신보다 ${env.behind[svc]} 뒤`}>↓{env.behind[svc]}</span>}
+                  {!!env.behind[svc] && <span className="ml-1.5 text-dim" data-tip={`dev 최신보다 ${env.behind[svc]} 뒤`}>↓{env.behind[svc]}</span>}
                 </>)}
               </span>
               {kv && Object.keys(kv).length > 0 && <Custom svc={svc} kv={kv} />}

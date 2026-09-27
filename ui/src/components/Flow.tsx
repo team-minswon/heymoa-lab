@@ -17,7 +17,7 @@ export function Shas({ sha, className }: { sha: Sha3; className?: string }) {
   return (
     <span className={cn("num inline-flex min-w-0 gap-2 truncate text-[11.5px]", className)}>
       {(["server", "ai", "web"] as const).map((k) => (
-        <span key={k} className="whitespace-nowrap" title={`${k} ${sha[k] ?? "읽지 못함"}`}>
+        <span key={k} className="whitespace-nowrap" data-tip={`${k} ${sha[k] ?? "읽지 못함"}`}>
           <span className="text-faint">{k[0]}</span> <span className={sha[k] ? "text-dim" : "text-faint"}>{sha7(sha[k]) ?? "—"}</span>
         </span>
       ))}
@@ -49,7 +49,7 @@ export function ConfigTable({ config, className }: { config: Deployment["config"
       ))}
       {secrets.length > 0 && <>
         <dt className="text-faint">비밀</dt>
-        <dd className="truncate text-dim" title={secrets.join("\n")}>{secrets.length}개</dd>
+        <dd className="truncate text-dim" data-tip={secrets.join("\n")}>{secrets.length}개</dd>
       </>}
     </dl>
   );
@@ -207,7 +207,7 @@ export function FlowDiagram({ entry, compact }: { entry: ComboEntry; compact?: b
   return (
     <div role="group" aria-label={`조합 ${entry.label} 의 흐름`} className="flex flex-col gap-2">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-        <span className="text-[14px] font-semibold text-ink" title={entry.name}>{entry.label}</span>
+        <span className="text-[14px] font-semibold text-ink" data-tip={entry.name}>{entry.label}</span>
         <span className="text-[12px] text-dim">
           {entry.desc}{entry.estimateMs ? <span className="num"> · 약 {fmtDur(entry.estimateMs)}</span> : null}
         </span>
@@ -269,7 +269,7 @@ export function ComboCards({ combos, value, onChange, deployment, flow, onFlow, 
             <input type="radio" name="qa-combo" value={c.name} checked={on} className="sr-only"
               onChange={() => onChange(c.name)} />
             <span className="flex items-baseline gap-2">
-              <span className={cn("min-w-0 flex-1 truncate text-[13.5px] font-semibold", on ? "text-ink" : "text-body")} title={c.name}>{c.label}</span>
+              <span className={cn("min-w-0 flex-1 truncate text-[13.5px] font-semibold", on ? "text-ink" : "text-body")} data-tip={c.name}>{c.label}</span>
               {onFlow && (
                 <button type="button" aria-label={`${c.label} 흐름`} aria-pressed={flow === c.name}
                   onClick={(e) => { e.preventDefault(); e.stopPropagation(); onFlow(c.name); }}

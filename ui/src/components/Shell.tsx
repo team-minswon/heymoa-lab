@@ -42,7 +42,7 @@ function NavItem({
 function Gauge({ label, used, total, tone }: { label: string; used: number; total: number; tone?: "warn" | "bad" }) {
   const pct = total > 0 ? Math.min(100, (used * 100) / total) : 0;
   return (
-    <span className="flex items-center gap-2" title={`${label} ${fmtSize(used)} / ${fmtSize(total)}`}>
+    <span className="flex items-center gap-2" data-tip={`${label} ${fmtSize(used)} / ${fmtSize(total)}`}>
       <span className="tag">{label}</span>
       <span className="hidden h-1.5 w-14 overflow-hidden sm:block rounded-full bg-sunk ring-1 ring-inset ring-line-soft">
         <span className="block h-full transition-[width] duration-500"
@@ -127,12 +127,12 @@ export function Shell({
             <Gauge label="디스크" used={host.disk.used} total={host.disk.total}
               tone={diskPct > 80 ? "warn" : undefined} />
             {!!reclaim?.mib && (
-              <span className="num text-[12px] text-faint" title={`qa/runs 보관 규칙 · 실행 ${reclaim.runs}건 · 최근 ${reclaim.keep}건 유지`}>
+              <span className="num text-[12px] text-faint" data-tip={`qa/runs 보관 규칙 · 실행 ${reclaim.runs}건 · 최근 ${reclaim.keep}건 유지`}>
                 회수 {fmtSize(reclaim.mib)}
               </span>
             )}
           </span>
-          <span className={cn("num hidden text-[12px] md:inline", over ? "text-warn" : "text-faint")} title={`${host.cpus}코어`}>
+          <span className={cn("num hidden text-[12px] md:inline", over ? "text-warn" : "text-faint")} data-tip={`${host.cpus}코어`}>
             부하 {host.load[0]?.toFixed(2)}
           </span>
           <span className={cn("hidden text-[12px] md:inline", free >= ENV_MiB ? "text-faint" : "text-warn")}>

@@ -130,12 +130,12 @@ function RunRow({ r, onOpen, onCause }: { r: QaRun; onOpen: (id: string) => void
       <span className="flex min-w-0 flex-col">
         <span className="flex min-w-0 items-baseline gap-2 text-[12.5px]">
           <Id id={r.id} className="text-body" />
-          <span className="truncate text-dim md:hidden" title={r.combo ?? r.specs.join(" ")}>{comboOf(r)}</span>
+          <span className="truncate text-dim md:hidden" data-tip={r.combo ?? r.specs.join(" ")}>{comboOf(r)}</span>
         </span>
         <span className="truncate text-[11.5px] text-faint">
           <EnvName slot={r.slot} className="md:hidden" />{!r.currentPeriod && <span className="md:hidden"> · 지난</span>}
           <span className="mr-1.5 md:hidden" />
-          <span className="mr-1.5 hidden text-dim md:inline" title={r.combo ?? r.specs.join(" ")}>{comboOf(r)}</span>
+          <span className="mr-1.5 hidden text-dim md:inline" data-tip={r.combo ?? r.specs.join(" ")}>{comboOf(r)}</span>
           {r.actor ?? "—"}{r.source === "cli" && " · 터미널"}
         </span>
       </span>
@@ -152,13 +152,13 @@ function RunRow({ r, onOpen, onCause }: { r: QaRun; onOpen: (id: string) => void
                 className={cn("num shrink-0 cursor-pointer rounded-[3px] px-1 ring-1 ring-inset ring-line hover:text-ink", ruleTone(r.cause))}>{r.cause}{r.sure === "추정" ? " 추정" : ""}</button>
             )}
             {r.ref && <span className="num shrink-0 text-dim">#{r.ref}</span>}
-            <span className="min-w-0 truncate text-dim" title={r.line ?? r.failedStep ?? undefined}>{r.line ?? r.failedStep}</span>
+            <span className="min-w-0 truncate text-dim" data-tip={r.line ?? r.failedStep ?? undefined}>{r.line ?? r.failedStep}</span>
           </span>
         )}
       </span>
       <span className="num col-span-full flex flex-wrap gap-x-2 text-[11.5px] text-dim empty:hidden md:col-span-1 md:flex-col md:items-end">
         {r.tags.map((t) => <span key={t} className="whitespace-nowrap">{t}</span>)}
-        {r.fakes.length > 0 && <span title={`가짜 ${r.fakes.join(",")}`}>가짜</span>}
+        {r.fakes.length > 0 && <span data-tip={`가짜 ${r.fakes.join(",")}`}>가짜</span>}
         {r.depStatus === "failed" && <span>실패 배포</span>}
       </span>
       <span className="num hidden text-right text-[12px] text-faint md:block">{dur(r.wallMs ?? r.ms)}</span>
@@ -1148,7 +1148,7 @@ export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, 
         <span className="text-[12.5px] text-dim">{comboOf(run)}</span>
         <span className={cn("text-[12.5px] font-medium", st.c)}>{st.t}</span>
         <span className="num flex min-w-0 flex-wrap items-baseline gap-x-2 text-[12px] text-dim">
-          <EnvName slot={run.slot} />{!run.currentPeriod && <span className="text-faint" title="이 실행의 환경은 내려갔습니다">지난 기간</span>}
+          <EnvName slot={run.slot} />{!run.currentPeriod && <span className="text-faint" data-tip="이 실행의 환경은 내려갔습니다">지난 기간</span>}
           <Id id={run.deploymentId} className="text-dim" onOpen={run.deploymentId ? () => onIdent(run.deploymentId!) : undefined} />
           {dep?.status === "failed" && <span>실패 배포</span>}
           <Id id={run.dataGenId} className="text-dim" onOpen={run.dataGenId ? () => onIdent(run.dataGenId!) : undefined} />
@@ -1169,7 +1169,7 @@ export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, 
         ))}
         <span className="flex-1" />
         {traces.map((f) => (
-          <a key={f.path} href={qaFile(run.id, f.path)} download={`${label(f.path)}.trace.zip`} title={f.path}
+          <a key={f.path} href={qaFile(run.id, f.path)} download={`${label(f.path)}.trace.zip`} data-tip={f.path}
             className="num inline-flex max-w-[190px] shrink-0 whitespace-nowrap rounded-[5px] px-2 py-1 text-[12px] text-dim hover:bg-secondary hover:text-ink">
             <span className="truncate">trace · {label(f.path)}</span>
           </a>
