@@ -134,8 +134,10 @@ PY
   # 화면 프레임(kit.watch) + 서버 소리 → 영상 옆 <이름>.mp4 (소리 있음). 이미지는 없을 때 한 번 짓습니다(mux/Dockerfile).
   if [ -d "$RUN/frames" ]; then
     docker image inspect heymoa-lab/qa-mux >/dev/null 2>&1 || docker build -q -t heymoa-lab/qa-mux mux >/dev/null
-    docker run --rm --network host -e LAB_PORT -v "$PWD:/qa" -w /qa heymoa-lab/qa-mux nice -n 10 node mux.mjs "$RUN" "$ID" > "$RUN/mux.log" 2>&1 || true
+    docker run --rm --network host -e LAB_PORT -v "$PWD:/qa" -w /qa heymoa-lab/qa-mux nice -n 10 node mux.mjs "$RUN" "$ID" > "$RUN/mux.log" 2>&1; MUX=$?
     sudo chown -R "$(id -u):$(id -g)" "$RUN" 2>/dev/null
+    # 프레임은 한 실행에 150–300MB 라 디스크를 채웠습니다. 영상이 나왔을 때만 지웁니다.
+    [ "$MUX" = 0 ] && [ -n "$(ls -A "$RUN/av" 2>/dev/null)" ] && rm -rf "$RUN/frames"
   fi
   python3 report.py "$RUN" "$NOTE" >/dev/null && echo "📄 $RUN/report.md"
   labdb qa-observe "$ID" "$RUN" >/dev/null   # 관찰·분류(report.py 의 observations.json·digest.json) → 목록 뱃지·원인 칸·qa_runs.digest
