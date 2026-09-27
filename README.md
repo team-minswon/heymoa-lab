@@ -17,8 +17,8 @@ heymoa 한 벌을 **띄웠다 내립니다.** 여러 벌이 동시에 뜹니다.
 ## 처음 한 번
 
 ```bash
-cp secrets.env.example secrets.env    # 기본이 진짜 업체라 키가 필요합니다. 박스는 ./secrets.sh
-./lab up                              # 키 없이: ./lab up --fake pyannote,soniox,llm
+cp secrets.env.example secrets.env    # 업체가 언제나 진짜라 키가 필요합니다. 박스는 ./secrets.sh
+./lab up
 ```
 
 `server` 와 `ai` 는 옆 저장소(`../heymoa-server`, `../heymoa-ai`)의 **지금 작업 트리**를
@@ -29,7 +29,7 @@ cp secrets.env.example secrets.env    # 기본이 진짜 업체라 키가 필요
 | | |
 |---|---|
 | 프로젝트 이름 | `compose -p heymoa-env-002` → 네트워크·볼륨·컨테이너 이름이 전부 갈립니다 |
-| 포트 | `env-001` → `12101..12109`, `env-002` → `12201..12209`. `./lab ports N` |
+| 포트 | `env-001` → `12101..12108`, `env-002` → `12201..12208`. `./lab ports N` |
 | DB·캐시 | 환경마다 자기 컨테이너. **이름·포트·데이터가 갈립니다** — 다만 IP 로는 서로 닿습니다([L-48](결정사항.md#l-48)) |
 
 환경 하나가 **1,720 → 1,796 MiB** 입니다. **한 수로 못 적습니다** — 회의를 한 번
@@ -39,12 +39,12 @@ cp secrets.env.example secrets.env    # 기본이 진짜 업체라 키가 필요
 |---|---|---|
 | 지금 쓰는 양 | 1,720 | 3,440 |
 | **정점** (`memory.peak`) | **1,796** | **3,592** |
-| `mem_limit` 합 | 2,952 | 5,904 |
+| `mem_limit` 합 | 2,568 | 5,136 |
 
 🔴 **정점으로 셉니다.** 예전에 여기 `1,340` 이라고 적혀 있었는데 그건
 `docker stats` 의 **지금 쓰는 양**이었습니다 — **컨테이너는 정점에서 죽습니다.**
 그 수 하나 때문에 [L-31](결정사항.md#l-31) 의 「5벌」도 한 벌 많았습니다
-([L-89](결정사항.md#l-89)). `mem_limit` 합도 `fake-soniox` 가 생긴 뒤로 낡아
+([L-89](결정사항.md#l-89)). `mem_limit` 합도 서비스가 바뀐 뒤로 낡아
 **2,596** 에 멈춰 있었습니다.
 
 (2026-09-15 실측 · `memory.peak` · web 제외 · 두 벌은 [L-115](결정사항.md#l-115) 에서 동시에 띄워 확인)
@@ -64,15 +64,13 @@ web 은 **기본으로 뜨고**(`--no-web` 으로 끕니다) `pnpm build && pnpm
 기본 8 GiB 루트로는 빠듯합니다. 박스는 **20 GiB** 를 권합니다 —
 [RUNBOOK B-1](RUNBOOK.md) 에 이유가 있습니다.
 
-⚠️ **이 수는 잘 낡습니다.** 가짜를 하나 더하면(2026-09-15 `fake-soniox`) 바로 틀립니다.
+⚠️ **이 수는 잘 낡습니다.** 서비스를 하나 더하거나 빼면 바로 틀립니다.
 `./lab doctor N` 끝에 지금 값이 나옵니다 — 문서보다 그쪽을 믿으세요.
 
 ## 노브
 
 ```bash
-./lab set 1 PYANNOTE_MODE=failed     # 업체가 실패로 답한다
-./lab set 1 PYANNOTE_DROP=1          # webhook 이 아예 안 온다
-./lab set 1 PYANNOTE_SKEW=299        # 업체 시계가 299초 앞선다 (2026-08-19 실측)
+./lab set 1 LOG_LEVEL=DEBUG          # ai 로그 레벨
 ./lab restart 1
 ```
 
@@ -136,11 +134,11 @@ WebSocket `Origin` 검사 · 빌드에 백엔드 주소를 박는 일이 **한�
 |---|---|---|---|
 | Google OAuth | server | 아웃 + **리디렉션 인바운드** | 🔴 진짜만 |
 | **S3** (audio) | server ×4 | 아웃 | 🔴 진짜만 — `endpointOverride` 가 없습니다 |
-| pyannote | server | 아웃 + **webhook 인바운드** | 진짜 (`--fake pyannote` 로 가짜) |
-| Soniox (전사) | server, wss | 아웃 | 진짜 (`--fake soniox` 로 가짜) |
-| LLM 게이트웨이 | ai | 아웃 | 진짜 (`--fake llm` 으로 가짜) |
-| Linear **OAuth 만** | server | 아웃 + 리디렉션 | 가짜 값으로 뜸 |
-| GitHub **OAuth 만** | server | 아웃 + 리디렉션 | 가짜 값으로 뜸 |
+| pyannote | server | 아웃 + **webhook 인바운드** | 진짜만 |
+| Soniox (전사) | server, wss | 아웃 | 진짜만 |
+| LLM 게이트웨이 | ai | 아웃 | 진짜만 |
+| Linear **OAuth 만** | server | 아웃 + 리디렉션 | 더미 값으로 뜸 |
+| GitHub **OAuth 만** | server | 아웃 + 리디렉션 | 더미 값으로 뜸 |
 | SES (초대 메일) | server | 아웃 | 꺼짐 — 로그만 찍습니다. 켜면 🟢 **MiniStack** — 엔드포인트 고정 · 롤에 `ses:SendEmail` 없음 · 배포·사전 점검 가드(L-158) |
 | SQS | server | 양방향 | 🟢 **MiniStack** — 엔드포인트를 돌려서 운영 큐에 못 갑니다 |
 | Langfuse | ai | 아웃 | 꺼짐 |
@@ -183,25 +181,23 @@ WebSocket `Origin` 검사 · 빌드에 백엔드 주소를 박는 일이 **한�
 web 의 `cdn.heymoa.com`·`images.heymoa.test` 는 **msw 목과 테스트 픽스처**라 밖으로
 안 나갑니다 — 확인했습니다.
 
-## 무엇이 가짜인가
+## 바깥 의존의 기본
 
-🔵 **2026-09-17 부터 기본이 진짜입니다.** 업체 셋은 `./lab up N --fake pyannote,soniox,llm` 으로
-지목한 것만 가짜 컨테이너로 돌리고 주소를 그쪽으로 돌립니다. 요금이 나갑니다.
+🔵 **업체 셋(pyannote · Soniox · LLM)은 언제나 진짜입니다**(2026-09-27, 결정사항 L-161).
+요금이 나갑니다. 키는 `secrets.env` 에 넣습니다.
 
-| | 기본 | 가짜로 |
+| | 기본 | 바꾸는 법 |
 |---|---|---|
-| LLM | 진짜 (`GATEWAY_BASE_URL` 기본 openrouter + `LLM_API_KEY`) | `--fake llm` → `fake-model` |
-| 화자 분리 | 진짜 pyannote | `--fake pyannote` → `fake-pyannote` |
-| 전사 (Soniox) | 진짜 Soniox (`SONIOX_API_KEY`) | `--fake soniox` → `fake-soniox` |
+| LLM | 진짜 (`GATEWAY_BASE_URL` 기본 openrouter + `LLM_API_KEY`) | — |
+| 화자 분리 | 진짜 pyannote | — |
+| 전사 (Soniox) | 진짜 Soniox (`SONIOX_API_KEY`) | — |
 | 메일 (SES) | 로그만 찍음 | `INVITATION_EMAIL_ENABLED=true` → MiniStack 에만 쌓임(`_ministack/ses/messages`). 엔드포인트는 compose 고정, 어기면 배포 failed(L-158) |
 | Langfuse | 꺼짐 | 키 셋 |
 | OTel | 꺼짐 | `OTEL_SDK_DISABLED=false` |
 | **S3** | **없음 → 화자 분리가 통째로 안 됨** | 진짜 버킷밖에 없습니다 |
-| **Google 로그인** | 가짜 → 로그인 못 함 | 진짜 클라이언트밖에 없습니다 |
+| **Google 로그인** | 더미 → 로그인 못 함 | 진짜 클라이언트밖에 없습니다 |
 
-**진짜밖에 길이 없는 것이 둘입니다.** 나머지 열셋은 전부 끄거나 가짜로 돕니다.
-
-### S3 — 가짜가 안 되는 이유
+### S3 — 대역이 안 되는 이유
 
 S3 클라이언트가 네 곳(`S3AudioObjectStore` · `S3MergedAudioStore` · `S3MergedAudioSource` +
 presigner) 인데 **어디에도 `endpointOverride` 가 없습니다.** SDK 가 무조건 진짜 AWS 를 봅니다.
@@ -230,8 +226,8 @@ MinIO·LocalStack 으로 못 바꿉니다.
 세 벌을 등록해야 합니다 — 앞단을 쓰는 실용적인 이유 중 하나입니다.
 
 **운영 클라이언트에 랩 주소를 넣지 마세요.** dev 전용을 따로 팝니다.
-Linear·GitHub 는 없어도 서버가 뜹니다 — 다만 `compose.yml` 이 주는 가짜 값으로 뜨고
-연동 버튼만 안 됩니다. (예전에는 `application-local.yml` 이 그 가짜를 갖고 있었는데,
+Linear·GitHub 는 없어도 서버가 뜹니다 — 다만 `compose.yml` 이 주는 더미 값으로 뜨고
+연동 버튼만 안 됩니다. (예전에는 `application-local.yml` 이 그 더미를 갖고 있었는데,
 APP-640 이 랩을 `dev` 프로필로 옮기면서 제품에서 걷어내고 랩이 줍니다.)
 
 ### 진짜 pyannote
@@ -239,9 +235,6 @@ APP-640 이 랩을 `dev` 프로필로 옮기면서 제품에서 걷어내고 랩
 업체가 결과를 **webhook 으로 되돌려 칩니다.** 우리 주소가 인터넷에서 닿아야 합니다.
 `--origin public` 으로 띄우면 `APP_API_BASE_URL` 이 `LAB_ORIGIN`(`https://env-00N.realillust.com`)
 을 따라가므로 따로 할 일이 없습니다. 로컬 주소로 띄운 환경은 webhook 이 못 돌아옵니다.
-
-⚠️ **진짜를 붙이면 잃는 게 있습니다.** 웹훅 유실·시계 어긋남·업체 실패는 진짜로는
-만들 수가 없습니다. `fake-pyannote` 의 노브가 싼 대체품이 아니라 **진짜가 못 주는 것**입니다.
 
 ### Langfuse
 
@@ -353,9 +346,7 @@ secrets.sh          Secrets Manager 에서 dev 것만 받아옵니다
 audit.jsonl         누가 무엇을 했나 (gitignore)
 envs/env-00N/.env   환경별 포트·노브 (lab 이 만듭니다)
 sets/               저장해둔 노브 묶음
-fake-pyannote/      진짜가 못 주는 상황을 만드는 가짜 업체
 aws-init.sh         MiniStack 에 큐를 만듭니다 (DLQ · maxReceiveCount 3)
-fake-soniox/        같은 것, 실시간 전사
 patches/            저장소에 얹을 것의 장부 — 상태는 patches/README.md 가 정본
 qa/                 박스 안 Playwright 회귀 — qa/AGENTS.md
 ui/                 관제 화면 소스 (맥에서 구워 platform/dist/ 로)

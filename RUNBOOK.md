@@ -153,7 +153,7 @@ curl -H 'Host: env-001.realillust.com' http://127.0.0.1:8088/
 `sync` 는 Caddy 를 **각 환경 네트워크에 붙이는 일**도 합니다 — 그래서 호스트 포트를
 안 내놔도 닿습니다([L-97](결정사항.md#l-97)).
 
-안쪽 다섯(postgres·valkey·가짜 셋)은 **밖에 안 내놓습니다.** 내놓으면 옆 환경이
+안쪽 셋(postgres·valkey·ministack)은 **밖에 안 내놓습니다.** 내놓으면 옆 환경이
 닿습니다([L-96](결정사항.md#l-96)). psql 이 필요하면:
 
 ```bash
@@ -182,8 +182,7 @@ Vercel preview 를 우리 도메인 아래로 끌어오는 건 **아직 안 했�
 
 ## D. 진짜 키를 넣는다
 
-**기본이 진짜 업체라(2026-09-17) 키가 있어야 돕니다.** 키 없이 볼 거면
-`./lab up N --fake pyannote,soniox,llm` 로 가짜를 지목합니다.
+**업체(pyannote·Soniox·LLM)는 언제나 진짜라 키가 있어야 돕니다**(L-161).
 
 ```bash
 ./secrets.sh          # Secrets Manager → secrets.env  (기본 heymoa/*/dev)
@@ -263,7 +262,7 @@ $EDITOR safety.sh
 | 화자 분리가 영영 안 끝남 | `AUDIO_S3_BUCKET` 이 비어 있음 | `./lab doctor 1` |
 | 로그인이 안 됨 (오류도 없음) | `__Host-` 에 `Domain` 이 붙음 | `./lab safety 1` 의 쿠키 항목 |
 | 회의 요약이 안 나옴 | server↔ai 버전이 어긋남 | `qa/run.sh 1 smoke` 의 `report.md` |
-| 진짜 키를 넣었는데 가짜로 돔 | `secrets.env` 가 안 닿음 | `./lab safety 1` 의 ⑩ |
+| 진짜 키를 넣었는데 더미 키로 돔 | `secrets.env` 가 안 닿음 | `./lab safety 1` 의 ⑩ |
 | 다 healthy 인데 unhealthy 로 뜸 | actuator 8081 은 **dev·prod** | `./lab doctor 1` 의 상태 줄 |
 | 컨테이너가 자꾸 다시 뜸 | 크래시 루프 | `docker inspect -f '{{.RestartCount}}' <이름>` |
 | 램이 모자란 것 같음 | — | `./lab doctor 1` 끝의 메모리 표 |
@@ -300,19 +299,10 @@ cat qa/runs/<RUN ID>/deploy.json
 ### 노브 조합을 저장해 두고 재사용
 
 ```bash
-./lab set 1 PYANNOTE_MODE=failed SONIOX_MODE=silent
-./lab save 1 장애조합        # 노브만 저장합니다 — 포트는 안 섞입니다
+./lab set 1 LOG_LEVEL=DEBUG
+./lab save 1 디버그          # 노브만 저장합니다 — 포트는 안 섞입니다
 ./lab sets                  # 저장된 것 목록
-./lab up 2 --from 장애조합   # 다른 환경에 그 조합으로
-```
-
-### 업체가 이상하게 굴 때를 만들어 봅니다
-
-```bash
-./lab set 1 PYANNOTE_MODE=failed   # 실패로 답한다
-./lab set 1 PYANNOTE_DROP=1        # webhook 이 아예 안 온다
-./lab set 1 PYANNOTE_SKEW=299      # 시계가 299초 앞선다 (2026-08-19 실측값)
-./lab restart 1
+./lab up 2 --from 디버그     # 다른 환경에 그 조합으로
 ```
 
 ### 로그를 오래 봐야 할 때

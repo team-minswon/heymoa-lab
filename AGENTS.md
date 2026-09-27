@@ -8,7 +8,7 @@ CLI `./lab` 과, 그 위에서 도는 브라우저 회귀 `qa/` 입니다. 박�
 
 | 할 일 | 읽을 것 |
 |---|---|
-| 띄우기 · 노브 · 무엇이 진짜/가짜인가 | [README.md](README.md) |
+| 띄우기 · 노브 · 바깥 의존 | [README.md](README.md) |
 | 붙여 넣을 명령 · 사고 순서 · 조용히 안 될 때 | [RUNBOOK.md](RUNBOOK.md) |
 | 브라우저 회귀(QA) | [qa/AGENTS.md](qa/AGENTS.md) → [qa/README.md](qa/README.md) |
 | 왜 그렇게 정했나 (L-NN) | [결정사항.md](결정사항.md) — 길어서 번호로 찾습니다 |
