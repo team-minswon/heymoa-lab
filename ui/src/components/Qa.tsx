@@ -998,7 +998,7 @@ function SyncView({ run, test, t, events, onClose, onT }: {
         {ready && <SoundLanes run={run} test={test} start={t0} T={T} total={total} playing={playing} onSeek={commit} events={events} silent={!!avs[0]} />}
         <div className="relative h-4">
           {ticks.map(({ s, at: x }) => (
-            <button key={s.step_id} type="button" data-tick={x.toFixed(2)} data-tip={`${s.step_id} ${STEP[s.status] ?? s.status}`} onClick={() => commit(x)}
+            <button key={s.step_id} type="button" data-tick={x.toFixed(2)} data-tip={`${s.title} · ${STEP[s.status] ?? s.status}`} onClick={() => commit(x)}
               style={{ left: `${(x / (total || 1)) * 100}%` }}
               className={cn("absolute top-0 h-4 w-1 -translate-x-1/2 cursor-pointer rounded-[1px]", bad(s) ? "bg-[color:var(--lab-bad)]" : "bg-white/60")} />
           ))}
