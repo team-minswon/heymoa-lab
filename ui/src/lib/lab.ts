@@ -63,15 +63,14 @@ export const envUptime = (e: Env) => e.services
   .map((s) => s.startedAt!).sort()[0] ?? null;
 
 /** 서비스를 **역할로 묶습니다.** 열한 개를 한 덩어리로 내놓으면 벽입니다 —
- *  postgres 와 fake-soniox 는 고장났을 때 할 일이 완전히 다른데 같이 놓여 있었습니다.
+ *  postgres 와 server 는 고장났을 때 할 일이 완전히 다른데 같이 놓여 있었습니다.
  *  🔴 목록을 손으로 적지 않습니다: 여기 없는 이름은 「그 밖」으로 떨어지지
- *  **사라지지 않습니다**(`ORDER` 배열에서 fake-soniox 를 빼먹은 적이 있습니다). */
+ *  **사라지지 않습니다**(`ORDER` 배열에서 서비스 하나를 빼먹은 적이 있습니다). */
 export const ROLES = [
   // 🔴 **우리 코드가 맨 앞입니다.** 고장 났을 때 제일 먼저 보는 것이고, 도커가 주는
-  //    순서대로 두면 fake 들 뒤로 묻힙니다(실측: server 가 오른쪽 끝에서 두 번째).
+  //    순서대로 두면 다른 것들 뒤로 묻힙니다(실측: server 가 오른쪽 끝에서 두 번째).
   { id: "app", label: "우리 코드", has: (n: string) => ["server", "ai", "web"].includes(n) },
   { id: "store", label: "저장소", has: (n: string) => ["postgres", "valkey", "ministack"].includes(n) },
-  { id: "fake", label: "바깥 대역", has: (n: string) => n.startsWith("fake-") },
   { id: "init", label: "한 번만 도는 것", has: (n: string) => n.endsWith("-init") || n.endsWith("-migrate") },
   { id: "etc", label: "그 밖", has: () => true },
 ];
@@ -83,10 +82,6 @@ export type Knob = {
 };
 /** 노브는 자유 입력이 아니라 고른 값입니다 — 오타 하나가 환경을 조용히 죽입니다. */
 export const KNOBS: Knob[] = [
-  { key: "PYANNOTE_MODE", label: "화자분리", opts: ["succeeded", "failed", "status_only"] },
-  { key: "PYANNOTE_DROP", label: "웹훅유실", opts: ["0", "1"] },
-  { key: "PYANNOTE_SKEW", label: "시계차", opts: ["0", "299", "1200"] },
-  { key: "SONIOX_MODE", label: "실시간전사", opts: ["ok", "error", "close", "silent"] },
   { key: "LOG_LEVEL", label: "로그", opts: ["INFO", "DEBUG", "WARNING"] },
   // 🔴 **exporter 만 바꾸면 아무 일도 안 납니다.** `OTEL_SDK_DISABLED` 가 기본 `true` 라
   //    끈 채로 「otlp」 를 골라도 조용히 아무것도 안 나갑니다 — 화면에 **죽은 노브가 둘**

@@ -10,7 +10,7 @@ import { splitLine, type Line } from "@/components/LogPane";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   getGetQaCatalogQueryOptions, useGetAudit, useGetHost, useGetQa, useGetState,
-  usePostEnvAction, usePostQaCancel, usePostQaRun, type EnvActionBody, type PostEnvActionMutationVariables,
+  usePostEnvAction, usePostQaCancel, usePostQaRun, type PostEnvActionMutationVariables,
 } from "@/api/gen";
 import { failText } from "@/api/fetcher";
 import type { ComboEntry } from "@/lib/api";
@@ -316,7 +316,7 @@ export default function App() {
             <NewEnvView slots={freeSlots} host={host} job={job} domain={state.domain}
               onUp={(slot, p) => {
                 setView({ kind: "env", slot });
-                fire({ slot, action: "up", data: { refs: p.refs, origin: "public", fake: p.fake as EnvActionBody["fake"], env: p.env } },
+                fire({ slot, action: "up", data: { refs: p.refs, origin: "public", env: p.env } },
                   `env-00${slot} · 조립 중`);
               }} />
             </Screen>

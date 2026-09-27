@@ -97,20 +97,6 @@ test("5 실제 스펙에 id 가 없거나 겹치면 parseSpec 이 던진다", ()
   assert.throws(() => L.parseSpec(flow.replace('"F1.2 ', '"'), "noid"), /id/);
 });
 
-test("6 가짜 업체 실행의 통과는 진짜 실행의 기준이 아니다", () => {
-  const db = freshDb();
-  const dep = (id, fakes) => db.prepare("INSERT INTO deployments (id, slot, action, status, config, started_at) VALUES (?,1,'up','ok',?,?)")
-    .run(id, JSON.stringify({ fakes }), "2026-09-25T00:00:00Z");
-  dep("dep_REAL", []); dep("dep_FAKE", ["soniox", "llm"]);
-  const run = (id, d, status) => db.prepare("INSERT INTO qa_runs (id, slot, deployment_id, combo, specs, status, started_at) VALUES (?,1,?,'smoke','[]',?,?)")
-    .run(id, d, status, `${id.slice(0, 4)}-${id.slice(4, 6)}-${id.slice(6, 8)}T${id.slice(9, 11)}:${id.slice(11, 13)}:${id.slice(13, 15)}Z`);
-  run("20260925T010000Z", "dep_REAL", "pass");
-  run("20260925T020000Z", "dep_FAKE", "pass");
-  run("20260925T030000Z", "dep_REAL", "fail");
-  const r = db.prepare("SELECT * FROM qa_runs WHERE id = '20260925T030000Z'").get();
-  assert.equal(L.baselineRun(db, r)?.id, "20260925T010000Z");
-});
-
 test("7 통과한 단계에도 t0/t1 이 있고, 옛 실행(단계 기록 없음)은 추정 창이 나온다", () => {
   const db = freshDb();
   const ev = [
@@ -129,35 +115,14 @@ test("7 통과한 단계에도 t0/t1 이 있고, 옛 실행(단계 기록 없음
   assert.equal(o.loc, null, "추정 창은 loc 가 비어 있음으로 구분");
 });
 
-const dep = (db, id, fakes) => db.prepare("INSERT INTO deployments (id, slot, action, status, config, started_at) VALUES (?,1,'up','ok',?,?)")
-  .run(id, JSON.stringify({ fakes }), "2026-09-25T00:00:00Z");
-const iso = (id) => `${id.slice(0, 4)}-${id.slice(4, 6)}-${id.slice(6, 8)}T${id.slice(9, 11)}:${id.slice(11, 13)}:${id.slice(13, 15)}Z`;
 
-test("8 가짜 업체를 적은 순서가 달라도 같은 모드끼리 기준이 된다", () => {
+test("9 db show F1.1 은 id 가 붙기 전 옛 행도 id 뗀 제목으로 보인다", () => {
   const db = freshDb();
-  dep(db, "dep_A", ["llm", "soniox"]); dep(db, "dep_B", ["soniox", "llm"]);
-  const run = (id, d, status) => db.prepare("INSERT INTO qa_runs (id, slot, deployment_id, combo, specs, status, started_at) VALUES (?,1,?,'smoke','[]',?,?)")
-    .run(id, d, status, iso(id));
-  run("20260925T010000Z", "dep_A", "pass");
-  run("20260925T020000Z", "dep_B", "fail");
-  assert.equal(L.baselineRun(db, db.prepare("SELECT * FROM qa_runs WHERE id = '20260925T020000Z'").get())?.id, "20260925T010000Z");
-});
-
-test("9 db show F1.1 은 업체 모드별로 나누고, id 가 붙기 전 옛 행도 id 뗀 제목으로 보인다", () => {
-  const db = freshDb();
-  dep(db, "dep_REAL", []); dep(db, "dep_FAKE", ["soniox", "llm"]);
-  const put = (id, d, res) => { finish(db, id, res); db.prepare("UPDATE qa_runs SET deployment_id = ? WHERE id = ?").run(d, id); };
-  put("20260925T010000Z", "dep_REAL", result([["동선", [["가"]]]]));
-  put("20260925T020000Z", "dep_FAKE", result([["F1 동선", [["F1.1 가"]]]]));
-  put("20260925T030000Z", "dep_REAL", result([["F1 동선", [["F1.1 가"]]]]));
+  finish(db, "20260925T010000Z", result([["동선", [["가"]]]]));
+  finish(db, "20260925T030000Z", result([["F1 동선", [["F1.1 가"]]]]));
   const out = execFileSync("node", ["--no-warnings", join(ROOT, "platform", "labdb.mjs"), "show", "F1.1"],
     { env: { ...process.env, LAB_DB: db.path }, encoding: "utf8" });
-  const real = out.indexOf("진짜"), fake = out.indexOf("가짜");
-  assert.ok(real >= 0 && fake >= 0, out);
-  const block = (a, b) => out.slice(a, b > a ? b : undefined);
-  const r = real < fake ? block(real, fake) : block(real), f = fake < real ? block(fake, real) : block(fake);
-  assert.match(r, /20260925T030000Z/); assert.match(r, /20260925T010000Z/); assert.doesNotMatch(r, /20260925T020000Z/);
-  assert.match(f, /20260925T020000Z/); assert.doesNotMatch(f, /20260925T0[13]0000Z/);
+  assert.match(out, /20260925T030000Z/); assert.match(out, /20260925T010000Z/);
 });
 
 test("10 이미 DB 에 있는 옛 실행에도 추정 창을 채운다 (끝난 시각은 그대로)", () => {
@@ -183,22 +148,12 @@ test("11 두 쪽 다 옛 행이어도 지금 스펙의 id 로 맞춘다 (043522Z
   assert.equal(baseline[0].key, "F1.8");
 });
 
-test("12 조합 이력은 업체 모드로 거를 수 있고, 행마다 모드가 붙는다", () => {
-  const db = freshDb();
-  dep(db, "dep_REAL", []); dep(db, "dep_FAKE", ["soniox", "llm"]);
-  const run = (id, d) => db.prepare("INSERT INTO qa_runs (id, slot, deployment_id, combo, specs, status, started_at) VALUES (?,1,?,'smoke','[]','pass',?)").run(id, d, iso(id));
-  run("20260925T010000Z", "dep_REAL"); run("20260925T020000Z", "dep_FAKE");
-  assert.deepEqual(L.comboRuns(db, "smoke").map((r) => [r.id, r.fakes]), [["20260925T020000Z", "llm,soniox"], ["20260925T010000Z", ""]]);
-  assert.deepEqual(L.comboRuns(db, "smoke", { fakes: "" }).map((r) => r.id), ["20260925T010000Z"]);
-  assert.deepEqual(L.comboRuns(db, "smoke", { fakes: "llm,soniox" }).map((r) => r.id), ["20260925T020000Z"]);
-});
-
 test("13 check.sh 의 CHECK 줄이 qa_checks 에 들어간다 (이름:테스트 · 요약은 명세의 객체 {line})", () => {
   const db = freshDb(), dir = tmp(), id = "20260925T030000Z";
   writeFileSync(join(dir, "result.json"), JSON.stringify(result([["F1 대표 동선 1", [["F1.1 프로젝트 생성"]]]])));
-  writeFileSync(join(dir, "db.txt"), "######## 0RQX\n== 노트\nCHECK db-closed:F1 pass ENDED · 열린 세션 0\nCHECK db-tasks:F1 skip 가짜 llm\nCHECK db-s4-turns:S4 fail 소유 A→A\n");
+  writeFileSync(join(dir, "db.txt"), "######## 0RQX\n== 노트\nCHECK db-closed:F1 pass ENDED · 열린 세션 0\nCHECK db-tasks:F1 skip F2.6 기록 없음\nCHECK db-s4-turns:S4 fail 소유 A→A\n");
   db.prepare("INSERT INTO qa_runs (id, slot, combo, specs, status, started_at) VALUES (?,1,'smoke','[]','running',?)").run(id, "2026-09-25T03:00:00Z");
   L.qaFinish(db, id, 1, dir);
   const got = db.prepare("SELECT name, verdict, summary FROM qa_checks WHERE run_id = ? ORDER BY name").all(id).map((c) => [c.name, c.verdict, JSON.parse(c.summary)]);
-  assert.deepEqual(got, [["db-closed:F1", "pass", { line: "ENDED · 열린 세션 0" }], ["db-s4-turns:S4", "fail", { line: "소유 A→A" }], ["db-tasks:F1", "skip", { line: "가짜 llm" }]]);
+  assert.deepEqual(got, [["db-closed:F1", "pass", { line: "ENDED · 열린 세션 0" }], ["db-s4-turns:S4", "fail", { line: "소유 A→A" }], ["db-tasks:F1", "skip", { line: "F2.6 기록 없음" }]]);
 });

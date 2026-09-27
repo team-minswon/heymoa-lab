@@ -12,7 +12,7 @@ import type { Host } from "@/lib/box";
 const SVCS = ["server", "ai", "web"] as const;
 export type Svc = (typeof SVCS)[number];
 
-/** 밖으로 나가는 셋. **기본은 진짜**이고, 가짜는 실패·지연을 만들어 볼 때 고릅니다. */
+/** 밖으로 나가는 셋. 언제나 진짜 업체를 부릅니다. */
 const VENDORS = [
   { id: "pyannote", 일: "화자 분리", 업체: "pyannote", 값: "회의 시간만큼 과금" },
   { id: "soniox", 일: "실시간 전사", 업체: "Soniox", 값: "시간당 $0.12" },
@@ -21,17 +21,11 @@ const VENDORS = [
 
 export type Plan = {
   refs: Record<Svc, string>;
-  fake: string[];
   env: Record<Svc, Record<string, string>>;
 };
 
-/**
- * 🔵 **기본은 셋 다 진짜입니다** (2026-09-17 에 뒤집었습니다). 랩은 「운영에 가까운 한 벌」이
- *  목적이고, 가짜는 실패를 만들어 볼 때 고르는 쪽입니다.
- */
 export const emptyPlan = (): Plan => ({
   refs: { server: "dev", ai: "dev", web: "dev" },
-  fake: [],
   env: { server: {}, ai: {}, web: {} },
 });
 
@@ -47,22 +41,6 @@ function Section({ 제목, children }: { 제목: string; children: React.ReactNo
       <h2 className="text-[13px] font-semibold text-ink">{제목}</h2>
       {children}
     </section>
-  );
-}
-
-/** 두 칸짜리 고르개. 진짜가 기본이라 진짜 쪽이 평범하고 가짜 쪽이 색을 씁니다. */
-function Pair({ fake, onReal, onFake }: { fake: boolean; onReal: () => void; onFake: () => void }) {
-  const base = "px-3 py-1 text-[12.5px] transition-colors";
-  return (
-    <span className="inline-flex shrink-0 overflow-hidden rounded-control border border-line">
-      <button type="button" onClick={onReal}
-        className={cn(base, !fake ? "bg-raise text-ink" : "bg-sunk text-faint hover:text-dim")}>진짜</button>
-      <button type="button" onClick={onFake}
-        className={cn(base, "border-l border-line",
-          fake ? "bg-raise text-ink" : "bg-sunk text-faint hover:text-dim")}>
-        가짜
-      </button>
-    </span>
   );
 }
 
@@ -113,7 +91,6 @@ export function NewEnv({ slot, plan, domain, host, busy, blocked, onUp }: {
     Object.entries(plan.env[s]).map(([key, val]) => [s, key, val] as const));
   const free = host ? Math.max(0, host.mem.total - host.mem.used) : null;
   const tight = free !== null && free < ENV_MiB;
-  const realOnes = VENDORS.filter((x) => !plan.fake.includes(x.id));
 
   return (
     <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_260px]">
@@ -178,24 +155,16 @@ export function NewEnv({ slot, plan, domain, host, busy, blocked, onUp }: {
 
         <Section 제목="바깥">
           <div className="border-y border-line">
-            {VENDORS.map((v0, i) => {
-              const fake = plan.fake.includes(v0.id);
-              return (
-                <div key={v0.id}
-                  className={cn("grid grid-cols-[88px_auto_minmax(0,1fr)] items-center gap-3 px-1 py-1.5",
-                    i > 0 && "border-t border-line-soft")}>
-                  <span className="text-[13px] text-ink">{v0.일}</span>
-                  <Pair fake={fake}
-                    onReal={() => touch(() => { plan.fake = plan.fake.filter((x) => x !== v0.id); })}
-                    onFake={() => touch(() => { if (!fake) plan.fake = [...plan.fake, v0.id]; })} />
-                  <span className="min-w-0 text-[12px] leading-snug">
-                    {fake
-                      ? <span className="text-faint">{v0.업체} 대역</span>
-                      : <><span className="text-body">{v0.업체}</span><span className="text-faint"> · {v0.값}</span></>}
-                  </span>
-                </div>
-              );
-            })}
+            {VENDORS.map((v0, i) => (
+              <div key={v0.id}
+                className={cn("grid grid-cols-[88px_minmax(0,1fr)] items-center gap-3 px-1 py-1.5",
+                  i > 0 && "border-t border-line-soft")}>
+                <span className="text-[13px] text-ink">{v0.일}</span>
+                <span className="min-w-0 text-[12px] leading-snug">
+                  <span className="text-body">{v0.업체}</span><span className="text-faint"> · {v0.값}</span>
+                </span>
+              </div>
+            ))}
           </div>
         </Section>
 
@@ -247,21 +216,13 @@ export function NewEnv({ slot, plan, domain, host, busy, blocked, onUp }: {
                 : <span className="num text-ink">{/^[0-9a-f]{40}$/.test(plan.refs[s])
                     ? plan.refs[s].slice(0, 8) : plan.refs[s]}</span>} />
           ))}
-          <Row 이름="바깥" 값={
-            plan.fake.length === 0
-              ? <span className="text-ink">진짜</span>
-              : realOnes.length === 0
-                ? <span className="text-warn">가짜</span>
-                : <span className="text-warn">
-                    가짜 {VENDORS.filter((x) => plan.fake.includes(x.id)).map((x) => x.일).join(" · ")}
-                  </span>} />
           {envRows.length > 0 && <Row 이름="환경변수" 값={<span className="num text-dim">{envRows.length}</span>} />}
         </div>
 
         <Row 이름="시간" 값={<span className={cn("num", bake.length ? "text-warn" : "text-body")}>
           {mins}{bake.length ? ` · ${bake.join("·")} 빌드` : ""}</span>} />
         {unknown.length > 0 && <Row 이름="ECR" 값={<span className="num text-warn">확인 못 함 {unknown.join("·")}</span>} />}
-        {plan.fake.length === 0 && <Row 이름="과금" 값={<span className="text-warn">업체 3 실제 호출</span>} />}
+        <Row 이름="과금" 값={<span className="text-warn">업체 3 실제 호출</span>} />
 
         <Button className="w-full" onClick={onUp} loading={busy} disabled={tight || !!blocked}>
           env-00{slot} 띄우기

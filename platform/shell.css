@@ -53,7 +53,7 @@
   --busy: var(--el-muted);
   --fail: var(--el-error);
   --idle: var(--el-muted-soft);
-  --alt:  var(--el-scope-project);   /* 가짜·대역. 무채색에 들이는 단 하나의 색 */
+  --alt:  var(--el-scope-project);   /* 대역(ministack 등). 무채색에 들이는 단 하나의 색 */
 
   --run-w:  color-mix(in srgb, var(--run) 10%, transparent);
   --busy-w: color-mix(in srgb, var(--busy) 10%, transparent);
@@ -345,7 +345,7 @@ pre.sh .p { color: var(--run) }
 
   --run:#3fcf8e; --busy:#e8b046; --fail:#e8695c; --idle:#3a414b;
   --mark:#5aa8f0;
-  --alt:#7aa2d6;              /* 가짜·대역 — 정체색 하나 */
+  --alt:#7aa2d6;              /* 대역 — 정체색 하나 */
 
   --run-w:  color-mix(in srgb, #3fcf8e 12%, transparent);
   --busy-w: color-mix(in srgb, #e8b046 12%, transparent);

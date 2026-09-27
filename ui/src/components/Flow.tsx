@@ -26,7 +26,7 @@ export function Shas({ sha, className }: { sha: Sha3; className?: string }) {
 }
 
 type Config = NonNullable<Deployment["config"]>;
-/** 표에서 뺄 것: 포트·슬롯 이름(자리), 이미지·ref(SHA 칸에 있음), LAB_FAKE(바깥 칸에 있음). */
+/** 표에서 뺄 것: 포트·슬롯 이름(자리), 이미지·ref(SHA 칸에 있음), LAB_FAKE(없어진 키 — 옛 배포 기록에만 남음). */
 const HIDE = /^(PORT_\w+|LAB_ENV|LAB_REF_\w+|\w+_IMAGE|LAB_FAKE)$/;
 const cfgRows = (c: Config): [string, string][] => [
   ...Object.entries(c.env).filter(([k]) => !HIDE.test(k)),
@@ -64,7 +64,6 @@ export function deployDiff(cur: Deployment, prev: Deployment): string[] {
   }
   const pc = prev.config, cc = cur.config;
   if (!pc || !cc) return out;
-  if (pc.fakes.join() !== cc.fakes.join()) out.push(`가짜 ${pc.fakes.join(",") || "없음"}→${cc.fakes.join(",") || "없음"}`);
   const a = new Map(cfgRows(pc)), b = new Map(cfgRows(cc));
   for (const k of new Set([...a.keys(), ...b.keys()])) {
     const x = a.get(k), y = b.get(k);
@@ -94,11 +93,11 @@ export function History({ items, current, deployment, onOpen, className, bare }:
     <span className={cn("num inline-flex flex-wrap items-center gap-x-2 gap-y-1 whitespace-nowrap text-[11.5px] text-dim", className)}>
       <span className="inline-flex items-center gap-[2px]" aria-label={`최근 ${seq.length}건 · ${deployment ? "지금 배포 " : ""}${mine.length}건 중 통과 ${pass}`}>
         {seq.map((r, i) => {
-          const cls = cn("block w-1.5 rounded-[1px]", r.fakes.length ? "h-1.5" : "h-2.5", r.state === "pass" ? (r.flaky ? "bg-[color:var(--lab-warn)]" : "bg-[color:var(--lab-ok)]") : "bg-[color:var(--lab-bad)]",
+          const cls = cn("block w-1.5 rounded-[1px]", "h-2.5", r.state === "pass" ? (r.flaky ? "bg-[color:var(--lab-warn)]" : "bg-[color:var(--lab-ok)]") : "bg-[color:var(--lab-bad)]",
             i > 0 && seq[i - 1].deploymentId !== r.deploymentId && "ml-1.5",
             deployment && r.deploymentId !== deployment && "opacity-40",
             r.id === current && "outline outline-1 outline-offset-1 outline-ink");
-          const title = `${r.id} ${r.state}${r.flaky ? ` · 재시도 ${r.flaky}` : ""}${r.fakes.length ? ` · 가짜 ${r.fakes.join(",")}` : ""} · ${r.deploymentId ?? "배포 없음"}`;
+          const title = `${r.id} ${r.state}${r.flaky ? ` · 재시도 ${r.flaky}` : ""} · ${r.deploymentId ?? "배포 없음"}`;
           return onOpen
             ? <button key={r.id} type="button" data-tip={title} onClick={(e) => { e.stopPropagation(); onOpen(r.id); }} className={cn(cls, "cursor-pointer")} />
             : <span key={r.id} data-tip={title} className={cls} />;

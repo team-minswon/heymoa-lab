@@ -78,7 +78,7 @@ td code { overflow-wrap: anywhere }
   <div class="scroll"><table>
     <tr><th>항목</th><th>값</th></tr>
     <tr><td class="n">ref</td><td>40자 SHA. 박스는 server·ai 를 fetch 못 함 — 브랜치 이름이면 <code>lab up</code> 이 멈춤</td></tr>
-    <tr><td class="n">업체</td><td>기본 진짜(요금 발생). 가짜는 <code>--fake pyannote,soniox,llm</code> 중 지목한 것만</td></tr>
+    <tr><td class="n">업체</td><td>언제나 진짜(pyannote · Soniox · LLM, 요금 발생). 키는 <code>secrets.env</code></td></tr>
     <tr><td class="n">주소</td><td><code>--origin public</code> → <code>https://env-00N.realillust.com</code> · <code>--origin local</code> → localhost 포트</td></tr>
     <tr><td class="n">web</td><td>기본으로 뜸. 끄기 <code>--no-web</code></td></tr>
   </table></div>
@@ -149,7 +149,7 @@ td code { overflow-wrap: anywhere }
     <tr><th>무엇</th><th>파일</th></tr>
     <tr><td class="n">운영 원칙</td><td><code>CLAUDE.md</code></td></tr>
     <tr><td class="n">구조 · 식별자 · 함정</td><td><code>AGENTS.md</code></td></tr>
-    <tr><td class="n">띄우기 · 노브 · 진짜/가짜</td><td><code>README.md</code></td></tr>
+    <tr><td class="n">띄우기 · 노브 · 바깥 의존</td><td><code>README.md</code></td></tr>
     <tr><td class="n">붙여 넣을 명령 · 사고 순서</td><td><code>RUNBOOK.md</code></td></tr>
     <tr><td class="n">QA</td><td><code>qa/AGENTS.md</code> · <code>qa/README.md</code></td></tr>
     <tr><td class="n">관제</td><td><code>platform/AGENTS.md</code></td></tr>
@@ -274,9 +274,6 @@ td code { overflow-wrap: anywhere }
     <div class="flow-row"><b>postgres</b><span>pgvector/pg18 · database 둘(heymoa · heymoa_ai)</span></div>
     <div class="flow-row"><b>valkey</b><span>캐시</span></div>
     <div class="flow-row"><b>ministack</b><span>SQS 대역</span></div>
-    <div class="flow-row"><b>fake-model</b><span>LLM 게이트웨이 대역 · <code>--fake llm</code></span></div>
-    <div class="flow-row"><b>fake-pyannote</b><span>화자 분리 대역 · <code>--fake pyannote</code></span></div>
-    <div class="flow-row"><b>fake-soniox</b><span>실시간 전사 대역 · <code>--fake soniox</code></span></div>
   </div>
   <p class="dim">메모리 상한 <code>compose.yml</code> · 지금 값 <code>./lab doctor N</code></p>
 </section>
@@ -297,13 +294,13 @@ td code { overflow-wrap: anywhere }
   <h2>바깥 의존</h2>
   <div class="scroll"><table>
     <tr><th>대상</th><th>기본</th><th>바꾸는 법</th></tr>
-    <tr><td class="n">LLM</td><td><span class="tag">진짜</span></td><td><code>--fake llm</code></td></tr>
-    <tr><td class="n">화자 분리</td><td><span class="tag">진짜</span></td><td><code>--fake pyannote</code>. 진짜는 <code>--origin public</code> 필요(webhook)</td></tr>
-    <tr><td class="n">전사 Soniox</td><td><span class="tag">진짜</span></td><td><code>--fake soniox</code></td></tr>
+    <tr><td class="n">LLM</td><td><span class="tag">진짜만</span></td><td><code>LLM_API_KEY</code></td></tr>
+    <tr><td class="n">화자 분리</td><td><span class="tag">진짜만</span></td><td><code>--origin public</code> 필요(webhook)</td></tr>
+    <tr><td class="n">전사 Soniox</td><td><span class="tag">진짜만</span></td><td><code>SONIOX_API_KEY</code></td></tr>
     <tr><td class="n">S3</td><td><span class="tag">진짜만</span></td><td>대역 없음 — 공용 버킷 + env 접두</td></tr>
     <tr><td class="n">Google 로그인</td><td><span class="tag">진짜만</span></td><td>QA 는 <code>qa/seed.sh</code> 가 토큰 발급</td></tr>
     <tr><td class="n">SQS</td><td><span class="tag alt">ministack</span></td><td>—</td></tr>
-    <tr><td class="n">Linear · GitHub OAuth</td><td><span class="tag off">가짜 값</span></td><td>dev 전용 OAuth 앱</td></tr>
+    <tr><td class="n">Linear · GitHub OAuth</td><td><span class="tag off">더미 값</span></td><td>dev 전용 OAuth 앱</td></tr>
     <tr><td class="n">Linear · GitHub API (ai)</td><td><span class="tag off">쓰기 막힘</span></td><td><code>EXTERNAL_WRITES_ENABLED</code> — 운영 태스크 정의만</td></tr>
     <tr><td class="n">메일 SES</td><td><span class="tag off">로그만</span></td><td><code>INVITATION_EMAIL_ENABLED=true</code></td></tr>
     <tr><td class="n">Langfuse</td><td><span class="tag off">꺼짐</span></td><td>키 셋</td></tr>

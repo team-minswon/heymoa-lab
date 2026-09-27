@@ -28,7 +28,7 @@ import { dirname, extname, join, resolve, sep, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { request as httpRequest } from "node:http";
-import { INFRA, KEEP, PERIOD_OF_SLOT, QA_S3, alignSteps, baselineRun, behind, comboCounts, comboInfra, comboRuns, ecrImages, fakesOf, kst, openDb, parseSpec, slotFakes, ulid, prunePlan, qaAbandon, qaCancelQueued, qaDispatch, qaEnqueue, qaNote, qaReap } from "./labdb.mjs";
+import { INFRA, KEEP, PERIOD_OF_SLOT, QA_S3, alignSteps, baselineRun, behind, comboCounts, comboInfra, comboRuns, ecrImages, kst, openDb, parseSpec, ulid, prunePlan, qaAbandon, qaCancelQueued, qaDispatch, qaEnqueue, qaNote, qaReap } from "./labdb.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
@@ -54,15 +54,14 @@ const ONE_SHOT = ["aws-init", "ai-migrate"];
 const OPTIONAL = ["web"];
 
 // ⚠️ **여기에 없는 서비스는 순서가 안 정해집니다.** compose 에 서비스를 더하면
-//    이 줄도 같이 고칩니다 -- `fake-soniox` 를 더하고 여기를 빠뜨렸습니다(2026-09-15).
-const ORDER = ["postgres", "valkey", "ministack", "aws-init", "fake-model", "fake-pyannote",
-  "fake-soniox", "ai-migrate", "server", "ai", "web"];
+//    이 줄도 같이 고칩니다 -- 서비스 하나를 더하고 여기를 빠뜨린 적이 있습니다(2026-09-15).
+const ORDER = ["postgres", "valkey", "ministack", "aws-init", "ai-migrate", "server", "ai", "web"];
 
 const isSlot = (v) => /^[1-9]$/.test(String(v)) && Number(v) <= MAX_SLOT;
 const isKey = (v) => /^[A-Z][A-Z0-9_]{0,63}$/.test(String(v));
 const isValue = (v) => typeof v === "string" && v.length <= 512 && !/[\r\n]/.test(v);
 /** 쉘 인자로 나가는 이름이라 **목록으로 막습니다.** 다만 그 목록을 **손으로 안 적습니다** —
- *  `fake-soniox` 하나를 더하면서 관제의 `ORDER`·로그 탭·이 목록 **셋이 어긋났습니다**
+ *  서비스 하나를 더하면서 관제의 `ORDER`·로그 탭·이 목록 **셋이 어긋났습니다**
  *  (2026-09-15). compose 가 정본이니 거기서 읽습니다.
  *
  *  YAML 파서를 들이지 않습니다([L-05](../결정사항.md#l-05) 의 의존 0) — `services:` 블록의
@@ -93,7 +92,7 @@ function composeDefaults() {
   return composeDefaultsCache.map;
 }
 /** `lab up` 이 슬롯마다 계산해 넣는 키. 사람이 고른 값이 아닙니다. */
-const LAB_COMPUTED = /^(LAB_ENV|PORT_\w+|LAB_ORIGIN|LAB_COOKIE_DOMAIN|AUTH_\w+_COOKIE_NAME|\w+_IMAGE|LAB_REF_\w+|LAB_FAKE|LAB_PROFILES|\w+_CONTEXT|WEB_SOURCE)$/;
+const LAB_COMPUTED = /^(LAB_ENV|PORT_\w+|LAB_ORIGIN|LAB_COOKIE_DOMAIN|AUTH_\w+_COOKIE_NAME|\w+_IMAGE|LAB_REF_\w+|LAB_PROFILES|\w+_CONTEXT|WEB_SOURCE)$/;
 /** 기본과 다른 설정 키 — lab 이 계산한 키가 아니고, compose 기본이 없거나 그와 값이 다른 것. 서비스별 --env 는 전부. */
 function customKeys(config) {
   if (!config) return [];
@@ -404,7 +403,7 @@ function readCustom(n) {
  *     「바뀐 게 없다」며 재생성을 안 하니까요(2026-09-15 실측).
  *     그래서 화면 문구도 **시각만** 말합니다. 아는 것보다 세게 말하지 않습니다.
  *
- *     값까지 대조하려면 compose 변수(`PYANNOTE_MODE`)와 컨테이너 변수(`MODE`) 사이의
+ *     값까지 대조하려면 compose 변수(`SONIOX_ENDPOINT`)와 컨테이너 변수(`TRANSCRIPTION_SONIOX_ENDPOINT`) 사이의
  *     **이름 대응**이 있어야 합니다 -- 그건 `compose.yml` 만 압니다. 필요해지면 그때. */
 function staleKnobs(slot, services) {
   const f = join(ENVS, `env-${String(slot).padStart(3, "0")}`, ".env");
@@ -590,7 +589,7 @@ async function transcriptRule() {
 
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : null; };
 /** `slot` 을 주면 이력·마지막 결과가 그 환경의 지금 기간만입니다(다시 띄우면 비어서 시작). 예상 시간은 기록이 아니라 예측이라 전체에서.
- *  마지막 결과·예상 시간은 같은 업체 모드끼리만 — 슬롯을 주면 그 배포의 모드, 안 주면 진짜. 이력 줄에는 모드(`fakes`)를 붙입니다. */
+ */
 async function qaCatalog(slot = null) {
   const { source, combos } = await qaCombos();
   const specCache = new Map();
@@ -605,11 +604,10 @@ async function qaCatalog(slot = null) {
     const post = [];
     if (parsed.some((p) => p.db)) post.push({ name: "db", title: "DB 판정 — check.sh", kind: "gate", detail: "노트마다 DB 판정(db-*) — 하나라도 fail 이면 실행 실패" });
     if (parsed.some((p) => p.transcript)) post.push({ name: "transcript", title: "전사 대조 — 원고와 실시간 전사", kind: "gate", detail: rule });
-    const mode = slot ? slotFakes(db, slot) ?? "" : "";
     const rows = comboRuns(db, c.name, { slot });
-    const lastRow = rows.find((r) => r.fakes === mode);
-    const walls = comboRuns(db, c.name, { limit: 5, fakes: mode }).filter((r) => r.ended_at).map((r) => Date.parse(r.ended_at) - Date.parse(r.started_at));
-    const history = rows.map((r) => ({ id: r.id, state: r.status, flaky: r.flaky ?? 0, slot: r.slot, deploymentId: r.deployment_id, period: r.period, fakes: r.fakes ? r.fakes.split(",") : [],
+    const lastRow = rows[0];
+    const walls = comboRuns(db, c.name, { limit: 5 }).filter((r) => r.ended_at).map((r) => Date.parse(r.ended_at) - Date.parse(r.started_at));
+    const history = rows.map((r) => ({ id: r.id, state: r.status, flaky: r.flaky ?? 0, slot: r.slot, deploymentId: r.deployment_id, period: r.period,
       wallMs: r.ended_at ? Date.parse(r.ended_at) - Date.parse(r.started_at) : null }));
     out.push({
       name: c.name, label: c.label, desc: c.desc, specs: c.specs, needsSet: c.needsSet, history,
@@ -651,7 +649,7 @@ const RUN_SELECT = `
     (SELECT verdict FROM qa_checks c WHERE c.run_id = r.id AND c.name = 'chat-assignee') AS chat,
     (SELECT json_array_length(summary, '$.items') FROM qa_checks c WHERE c.run_id = r.id AND c.name = 'observations') AS observations,
     (SELECT title FROM qa_steps s WHERE s.run_id = r.id AND s.status NOT IN ('passed','skipped') ORDER BY s.idx < 0, s.rowid LIMIT 1) AS failed_step,
-    ${INFRA} AS infra, ${fakesOf("d")} AS fakes,
+    ${INFRA} AS infra,
     CASE WHEN json_valid(r.digest) THEN json_extract(r.digest, '$.sure') END AS dg_sure,
     CASE WHEN json_valid(r.digest) THEN json_extract(r.digest, '$.ref') END AS dg_ref,
     CASE WHEN json_valid(r.digest) THEN json_extract(r.digest, '$.groups[0].line') END AS dg_line,
@@ -668,7 +666,7 @@ const toRun = (r) => ({
   sha: { server: r.act_server, ai: r.act_ai, web: r.act_web }, transcript: r.transcript, chat: r.chat,
   failedStep: r.failed_step, observations: r.observations || null, period: r.period, currentPeriod: !!r.current_period,
   cause: r.cause ?? null, sure: r.dg_sure ?? null, ref: r.dg_ref ?? null, line: r.dg_line ?? null,
-  tags: parseJson(r.dg_tags) ?? [], infra: !!r.infra, fakes: r.fakes ? r.fakes.split(",") : [],
+  tags: parseJson(r.dg_tags) ?? [], infra: !!r.infra,
 });
 
 const QA_PAGE = 25, QA_PAGE_MAX = 100, QA_STATES = ["pass", "fail", "running", "starting", "cut", "cancelled"];
@@ -935,7 +933,7 @@ async function runSound(id, slot) {
     seal.set(m[1], { elapsedMs: +m[2], headMs: +m[3], tailMs: +m[4] });
   return { notes: notes.map((n) => ({ ...n, sessions: n.sessions.map(({ objs, ch, ...x }) => ({ ...x, cap0: objs?.[0]?.[1] ?? 0, ...seal.get(x.id) })) })), ...(gone && { gone }), ...(sec && { script: { sec } }) };
 }
-/** QA 가 가짜 마이크로 흘리는 원고 wav. qa/playwright.config.ts 의 QA_AUDIO 기본값을 읽습니다(run.sh 는 QA_AUDIO 를 바꾸지 않음). */
+/** QA 가 브라우저 마이크(파일 재생)로 흘리는 원고 wav. qa/playwright.config.ts 의 QA_AUDIO 기본값을 읽습니다(run.sh 는 QA_AUDIO 를 바꾸지 않음). */
 async function scriptWav() {
   const m = /QA_AUDIO \?\? "\/qa\/([^"]+)"/.exec(await readFile(join(QA_DIR, "playwright.config.ts"), "utf8").catch(() => ""));
   return m ? join(QA_DIR, m[1]) : null;
@@ -1270,15 +1268,6 @@ const server = createServer(async (req, res) => {
           if (b.origin !== "local" && b.origin !== "public")
             return json(res, 400, { error: "주소는 local 또는 public 입니다" });
           args.push("--origin", b.origin);
-        }
-        // 🔵 **가짜/진짜**: `LAB_PROFILES` 를 바꿔서 **컨테이너 구성 자체가 달라집니다.**
-        //    띄운 뒤 `set` 으로는 못 바꿉니다 -- 여기서 정해야 합니다.
-        //    기본은 **진짜**이고 가짜로 쓸 것만 지목합니다(2026-09-17 에 뒤집었습니다).
-        if (b.fake !== undefined) {
-          const ok = ["pyannote", "soniox", "llm"];
-          if (!Array.isArray(b.fake) || b.fake.some((r) => !ok.includes(r)))
-            return json(res, 400, { error: `가짜로 쓸 것은 ${ok.join(" · ")} 중에서입니다` });
-          if (b.fake.length) args.push("--fake", b.fake.join(","));
         }
         // 🔵 **저장소별 자유 환경변수.** `lab set N svc:KEY=VAL` 이 `envs/env-00N/<svc>.env`
         //    에 쓰고 compose 가 `env_file` 로 뭅니다. 검증(compose 에 이미 박힌 키인가,

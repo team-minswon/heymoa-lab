@@ -240,7 +240,7 @@ paths:
   /api/qa/run/{id}/script.wav:
     get:
       operationId: getQaRunScript
-      summary: QA 가 가짜 마이크로 흘린 원고 wav(qa/playwright.config.ts 의 QA_AUDIO 기본값). 서버 소리가 없을 때 화면이 「원고(추정)」로 대신 놓습니다
+      summary: QA 가 브라우저 마이크(파일 재생)로 흘린 원고 wav(qa/playwright.config.ts 의 QA_AUDIO 기본값). 서버 소리가 없을 때 화면이 「원고(추정)」로 대신 놓습니다
       parameters:
         - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/RunId" } }
       responses:
@@ -425,11 +425,10 @@ components:
           properties: { mib: { type: integer }, runs: { type: integer }, keep: { type: integer } }
     EnvActionBody:
       type: object
-      description: 작업마다 쓰는 칸이 다릅니다. up — refs·origin·fake·env·from·web·noBuild. set — sets 또는 key·value. unset — keys 또는 key. restart — service.
+      description: 작업마다 쓰는 칸이 다릅니다. up — refs·origin·env·from·web·noBuild. set — sets 또는 key·value. unset — keys 또는 key. restart — service.
       properties:
         refs: { type: object, additionalProperties: { type: [string, "null"] } }
         origin: { enum: [local, public] }
-        fake: { type: array, items: { enum: [pyannote, soniox, llm] } }
         env: { type: object, additionalProperties: { type: object, additionalProperties: { type: string } } }
         from: { type: string }
         web: { type: boolean }
@@ -468,13 +467,12 @@ components:
           anyOf:
             - type: "null"
             - type: object
-              required: [env, svcEnv, compose, profiles, fakes, custom]
+              required: [env, svcEnv, compose, profiles, custom]
               properties:
                 env: { type: object, additionalProperties: { type: string } }
                 svcEnv: { type: object, additionalProperties: { type: object, additionalProperties: { type: string } } }
                 compose: { type: [string, "null"] }
                 profiles: { type: string }
-                fakes: { type: array, items: { type: string } }
                 secrets: { type: object, additionalProperties: { type: string }, description: 값이 아니라 해시 }
                 custom:
                   type: array
@@ -531,7 +529,7 @@ components:
       type: object
       required: [id, at, endedAt, slot, specs, combo, actor, source, state, exit, passed, failed, flaky, skipped, ms, wallMs,
         deploymentId, dataGenId, depStatus, sha, transcript, chat, note, prunedAt, failedStep, observations, period, currentPeriod,
-        cause, sure, ref, line, tags, infra, fakes]
+        cause, sure, ref, line, tags, infra]
       properties:
         id: { anyOf: [{ $ref: "#/components/schemas/RunId" }, { $ref: "#/components/schemas/QueueId" }] }
         at: { $ref: "#/components/schemas/Time" }
@@ -567,7 +565,6 @@ components:
         line: { type: [string, "null"], description: 첫 원인 묶음의 한 줄 }
         tags: { type: array, items: { type: string }, description: "사전 점검 딱지(web ↓17 · 옛 버전(지정))" }
         infra: { type: boolean, description: "확정 인프라(끊김·사전 점검 막힘·exp 로 증명된 토큰). 카드에서 인프라로 셈" }
-        fakes: { type: array, items: { type: string }, description: 가짜로 세운 업체. 빈 배열이면 진짜 }
     QaCheck:
       type: object
       required: [name, verdict, summary]
@@ -683,10 +680,9 @@ components:
         actors: { type: array, items: { type: string } }
     QaHistory:
       type: object
-      required: [id, state, flaky, wallMs, slot, deploymentId, period, fakes]
+      required: [id, state, flaky, wallMs, slot, deploymentId, period]
       properties:
         id: { $ref: "#/components/schemas/RunId" }
-        fakes: { type: array, items: { type: string }, description: 가짜로 세운 업체. 빈 배열이면 진짜 }
         slot: { $ref: "#/components/schemas/Slot" }
         deploymentId: { anyOf: [{ $ref: "#/components/schemas/DeploymentId" }, { type: "null" }] }
         period: { anyOf: [{ $ref: "#/components/schemas/Period" }, { type: "null" }] }

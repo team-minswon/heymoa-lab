@@ -38,7 +38,6 @@ const stateOf = (r: QaRun) => r.infra && r.state === "fail" ? { t: "인프라", 
 
 function CheckFail({ r, name, v }: { r: QaRun; name: string; v: string | null }) {
   if (v !== "fail") return null;
-  if (r.fakes.length) return <span className="text-dim">{name} 가짜-제외</span>;
   return <span className={r.state === "pass" ? "text-warn" : "text-bad"}>{name} 판정 ✗</span>;
 }
 
@@ -158,7 +157,6 @@ function RunRow({ r, onOpen, onCause }: { r: QaRun; onOpen: (id: string) => void
       </span>
       <span className="num col-span-full flex flex-wrap gap-x-2 text-[11.5px] text-dim empty:hidden md:col-span-1 md:flex-col md:items-end">
         {r.tags.map((t) => <span key={t} className="whitespace-nowrap">{t}</span>)}
-        {r.fakes.length > 0 && <span data-tip={`가짜 ${r.fakes.join(",")}`}>가짜</span>}
         {r.depStatus === "failed" && <span>실패 배포</span>}
       </span>
       <span className="num hidden text-right text-[12px] text-faint md:block">{dur(r.wallMs ?? r.ms)}</span>
@@ -382,7 +380,7 @@ const WIN = "__window";
 
 /** report.py 의 digest.json 중 화면이 읽는 것. 모양은 qa/report.py `digest()` 가 정본입니다. */
 type Digest = {
-  state?: string; cause?: string | null; sure?: string | null; ref?: string | null; tags?: string[]; fakes?: string[]; ms?: number | null;
+  state?: string; cause?: string | null; sure?: string | null; ref?: string | null; tags?: string[]; ms?: number | null;
   groups?: { rule: string; sure: string; key: string; refs: string[]; line: string; skip?: boolean }[];
   units?: Record<string, { rule: string; sure: string; kind: string; line: string; hist?: string; md: string }>;
   checks?: { name: string; verdict: string }[];
@@ -542,7 +540,7 @@ function Summary({ run, dg, onOpen, history, base: baseParam, onBase, at, onAt, 
                 <SelectItem value={AUTO}>직전 통과</SelectItem>
                 {history.filter((h) => h.id !== run.id).map((h) => (
                   <SelectItem key={h.id} value={h.id}><span className="num">{h.id}</span><span className={cn("ml-2 text-[12px]", h.state === "pass" ? "text-dim" : "text-bad")}>{STATE[h.state as QaRun["state"]]?.t ?? h.state}</span>
-                    <span className="num ml-2 text-[11.5px] text-faint">{h.fakes.length ? "가짜 · " : ""}{h.slot !== run.slot ? `${envName(h.slot)} · ` : ""}{h.period === run.period ? "같은 기간" : "다른 기간"}</span></SelectItem>
+                    <span className="num ml-2 text-[11.5px] text-faint">{h.slot !== run.slot ? `${envName(h.slot)} · ` : ""}{h.period === run.period ? "같은 기간" : "다른 기간"}</span></SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -733,7 +731,6 @@ function SoundLanes({ run, test, start, T, total, playing, onSeek, events, silen
     const x0 = Math.max(0, a), x1 = Math.min(total, b);
     return x1 <= x0 ? "0%" : `${Math.max(0.2, ((x1 - x0) / (total || 1)) * 100)}%`;
   };
-  const fake = run.fakes.includes("soniox");
   const row = (label: React.ReactNode, children: React.ReactNode, hint: string) => (
     <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
       <span className="cursor-help text-[11px] text-white/60" data-tip={hint}>{label}</span>
@@ -753,7 +750,7 @@ function SoundLanes({ run, test, start, T, total, playing, onSeek, events, silen
           className={cn("absolute top-0 h-full cursor-pointer rounded-[2px]", guess(x.id) ? "border border-dashed border-white/50" : "bg-white/35")}
           style={{ left: pct(x.at), width: w(x.at, x.end) }} />)}
       </>, "서버가 실제로 받은 녹음 구간 — 막대 하나가 녹음 세션 하나, 빈칸은 중지. 이름을 누르면 소리 끔/켬")}
-      {notes.length > 0 && row(fake ? "가짜 전사" : "전사", <>
+      {notes.length > 0 && row("전사", <>
         {notes.flatMap((n) => n.segments.map(([a, b, spk, text], i) => {
           const x = place(n, a), y = place(n, b);
           return <button key={`${n.id}${i}`} type="button" data-seg={x.toFixed(2)} onClick={() => onSeek(x)}
@@ -1153,7 +1150,6 @@ export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, 
           {dep?.status === "failed" && <span>실패 배포</span>}
           <Id id={run.dataGenId} className="text-dim" onOpen={run.dataGenId ? () => onIdent(run.dataGenId!) : undefined} />
           {run.tags.map((x) => <span key={x}>{x}</span>)}
-          {run.fakes.length > 0 && <span>가짜 {run.fakes.join(",")}</span>}
           <When iso={run.at} /><span>{dur(run.wallMs ?? run.ms)}</span>
           {run.note && <span className="text-faint">{kstText(run.note)}</span>}
         </span>
@@ -1296,7 +1292,6 @@ export function IdentView({ id, onBack, onOpen, onIdent }: {
                 <dt className="tag self-center">시각</dt>
                 <dd className="num text-body"><When iso={d.started_at} />{d.finished_at && <> → <When iso={d.finished_at} /></>}{d.ended_at && <span className="text-faint"> · 끝 <When iso={d.ended_at} /></span>}</dd>
                 <dt className="tag self-center">lab</dt><dd className="num text-dim">{d.lab_sha?.slice(0, 8) ?? "—"}</dd>
-                <dt className="tag self-center">바깥</dt><dd className="num text-body">{d.config?.fakes.length ? `가짜 ${d.config.fakes.join(",")}` : "진짜"}</dd>
                 <dt className="tag">설정</dt><dd><ConfigTable config={d.config} className="max-w-[640px] text-[12px]" /></dd>
                 {d.note && <><dt className="tag self-center">메모</dt><dd className={d.status === "failed" ? "text-bad" : "text-dim"}>{d.note}</dd></>}
               </dl>

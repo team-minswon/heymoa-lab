@@ -44,11 +44,6 @@ function combo(env: Env, svc: "server" | "ai" | "web") {
   return { ref, sha: ecr ? (img.split(":").pop() ?? "").slice(0, 8) : null, local: !ecr };
 }
 
-/** 바깥을 가짜로 세운 것만 이름으로 말합니다 -- **기본이 진짜**라 안 적힌 것이 진짜입니다. */
-const FAKE = { pyannote: "화자 분리", soniox: "실시간 전사", llm: "모델 호출" } as const;
-const fakeList = (env: Env) =>
-  (env.knobs.LAB_FAKE ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-
 /** 🔵 띄울 때 준 저장소별 환경변수. 넣어 놓고 볼 데가 없으면 「무엇으로 띄웠더라」를
  *  컨테이너를 뒤져서 알아내야 합니다. 평소엔 **칩 하나**이고, 누르면 값까지 폅니다 --
  *  띠는 한 줄이어야 해서(카드로 만들면 로그를 밀어냅니다) 값은 접어 둡니다. */
@@ -202,7 +197,7 @@ export function EnvView({
                 {on && <span className="absolute top-0 bottom-0 left-0 w-[2px]"
                   style={{ background: "var(--lab-ink)" }} />}
                 <Dot tone={w.tone} pulse={w.tone === "warn"} />
-                {/* 🔴 **이름이 곧 색입니다.** 로그의 `fake-soniox-1 |` 앞머리와 같은 색이라
+                {/* 🔴 **이름이 곧 색입니다.** 로그의 `server-1 |` 앞머리와 같은 색이라
                     한 번 익히면 로그만 보고 누구 말인지 압니다. 점(상태)과는 자리가
                     달라서 안 섞입니다 -- 색은 「무엇인지」, 점은 「어떤지」입니다. */}
                 <span className="num truncate text-[13px] font-medium"
@@ -265,7 +260,6 @@ function CurrentDeploy({ env, onIdent, onOpenRun }: {
   const prev = rows?.[0]?.id === d0.id && rows[1]?.period === d0.period ? rows[1] : undefined;
   const diff = d && prev ? deployDiff(d, prev) : [];
   const runs = x?.runs.slice(0, 3) ?? [];
-  const fakes = fakeList(env);
   const open = onIdent ? (id: string) => () => onIdent(id) : () => undefined;
   return (
     <section aria-label="지금 배포" className="thin-scroll flex min-h-0 flex-col gap-3 overflow-y-auto px-4 py-3 md:px-5">
@@ -280,10 +274,6 @@ function CurrentDeploy({ env, onIdent, onOpenRun }: {
         <dd className="num break-all text-body">{d0.actor ?? "—"}</dd>
         <dt className="tag self-center">데이터</dt>
         <dd><Id id={env.dataGen} className="text-body" onOpen={env.dataGen && onIdent ? open(env.dataGen) : undefined} /></dd>
-        {/* 🔴 돈이 나가는 칸 — 기본이 진짜 업체 호출입니다. */}
-        <dt className="tag self-center">바깥</dt>
-        <dd>{fakes.length === 0 ? <span className="text-ink">진짜</span>
-          : <><span className="text-warn">가짜 </span><span className="text-dim">{fakes.map((f) => FAKE[f as keyof typeof FAKE] ?? f).join(" · ")}</span></>}</dd>
       </dl>
       {d0.status === "failed" && d0.note && (
         <p role="alert" className="text-[12px] leading-snug text-bad">{d0.note}</p>

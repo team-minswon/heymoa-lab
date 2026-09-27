@@ -312,26 +312,16 @@ export const EnvActionBodyOrigin = {
   public: 'public',
 } as const;
 
-export type EnvActionBodyFakeItem = typeof EnvActionBodyFakeItem[keyof typeof EnvActionBodyFakeItem];
-
-
-export const EnvActionBodyFakeItem = {
-  pyannote: 'pyannote',
-  soniox: 'soniox',
-  llm: 'llm',
-} as const;
-
 export type EnvActionBodyEnv = {[key: string]: {[key: string]: string}};
 
 export type EnvActionBodySets = {[key: string]: string};
 
 /**
- * 작업마다 쓰는 칸이 다릅니다. up — refs·origin·fake·env·from·web·noBuild. set — sets 또는 key·value. unset — keys 또는 key. restart — service.
+ * 작업마다 쓰는 칸이 다릅니다. up — refs·origin·env·from·web·noBuild. set — sets 또는 key·value. unset — keys 또는 key. restart — service.
  */
 export interface EnvActionBody {
   refs?: EnvActionBodyRefs;
   origin?: EnvActionBodyOrigin;
-  fake?: EnvActionBodyFakeItem[];
   env?: EnvActionBodyEnv;
   from?: string;
   web?: boolean;
@@ -376,7 +366,6 @@ export type DeploymentConfig = {
   /** @nullable */
   compose: string | null;
   profiles: string;
-  fakes: string[];
   /** 값이 아니라 해시 */
   secrets?: DeploymentConfigSecrets;
   /** 기본과 다른 키 — lab 이 계산한 키가 아니고, compose `${KEY:-기본}` 이 없거나 그와 값이 다른 것. 서비스별 환경변수는 `svc:KEY` */
@@ -567,8 +556,6 @@ export interface QaRun {
   tags: string[];
   /** 확정 인프라(끊김·사전 점검 막힘·exp 로 증명된 토큰). 카드에서 인프라로 셈 */
   infra: boolean;
-  /** 가짜로 세운 업체. 빈 배열이면 진짜 */
-  fakes: string[];
 }
 
 export type Ident = {
@@ -806,8 +793,6 @@ export const QaHistoryState = {
 
 export interface QaHistory {
   id: RunId;
-  /** 가짜로 세운 업체. 빈 배열이면 진짜 */
-  fakes: string[];
   slot: Slot;
   deploymentId: DeploymentId | null;
   period: DeploymentId | null;
@@ -3514,7 +3499,7 @@ export const getGetQaRunScriptUrl = (id: RunId,) => {
 }
 
 /**
- * @summary QA 가 가짜 마이크로 흘린 원고 wav(qa/playwright.config.ts 의 QA_AUDIO 기본값). 서버 소리가 없을 때 화면이 「원고(추정)」로 대신 놓습니다
+ * @summary QA 가 브라우저 마이크(파일 재생)로 흘린 원고 wav(qa/playwright.config.ts 의 QA_AUDIO 기본값). 서버 소리가 없을 때 화면이 「원고(추정)」로 대신 놓습니다
  */
 export const getQaRunScript = async (id: RunId, options?: Parameters<typeof fetcher>[1]): Promise<Blob | void> => {
 
@@ -3585,7 +3570,7 @@ export function useGetQaRunScript<TData = Awaited<ReturnType<typeof getQaRunScri
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary QA 가 가짜 마이크로 흘린 원고 wav(qa/playwright.config.ts 의 QA_AUDIO 기본값). 서버 소리가 없을 때 화면이 「원고(추정)」로 대신 놓습니다
+ * @summary QA 가 브라우저 마이크(파일 재생)로 흘린 원고 wav(qa/playwright.config.ts 의 QA_AUDIO 기본값). 서버 소리가 없을 때 화면이 「원고(추정)」로 대신 놓습니다
  */
 
 export function useGetQaRunScript<TData = Awaited<ReturnType<typeof getQaRunScript>>, TError = ErrorType<ErrorResponse>>(
@@ -3640,7 +3625,7 @@ export function useGetQaRunScriptSuspense<TData = Awaited<ReturnType<typeof getQ
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary QA 가 가짜 마이크로 흘린 원고 wav(qa/playwright.config.ts 의 QA_AUDIO 기본값). 서버 소리가 없을 때 화면이 「원고(추정)」로 대신 놓습니다
+ * @summary QA 가 브라우저 마이크(파일 재생)로 흘린 원고 wav(qa/playwright.config.ts 의 QA_AUDIO 기본값). 서버 소리가 없을 때 화면이 「원고(추정)」로 대신 놓습니다
  */
 
 export function useGetQaRunScriptSuspense<TData = Awaited<ReturnType<typeof getQaRunScript>>, TError = ErrorType<ErrorResponse>>(

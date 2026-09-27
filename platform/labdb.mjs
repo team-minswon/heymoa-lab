@@ -286,7 +286,6 @@ function configOf(slot) {
   const config = {
     env, svcEnv, compose,
     profiles: env.LAB_PROFILES ?? "",
-    fakes: (env.LAB_FAKE ?? "").split(",").filter(Boolean),
     secrets: envFile(join(ROOT, "secrets.env"), { maskAll: true }),
   };
   return { config, hash: sha256(JSON.stringify(config)).slice(0, 12) };
@@ -490,20 +489,15 @@ export function alignSteps(steps, base = [], known = []) {
   return { steps: steps.map(key), baseline: base.map(key) };
 }
 
-/** 비교의 기준 실행. `base` 를 주면 그 실행, 아니면 같은 조합에서 이 실행 전의 마지막 통과.
- *  가짜 업체 실행과 진짜 실행은 서로의 기준이 되지 않습니다 — 소요·새 실패가 섞입니다(fakes 가 같은 배포끼리만). */
+/** 비교의 기준 실행. `base` 를 주면 그 실행, 아니면 같은 조합에서 이 실행 전의 마지막 통과. */
 export function baselineRun(db, r, base) {
   const cols = `SELECT r.id, r.started_at, r.ended_at, r.deployment_id, d.act_server, d.act_ai, d.act_web
       FROM qa_runs r LEFT JOIN deployments d ON d.id = r.deployment_id`;
   if (base) return db.prepare(`${cols} WHERE r.id = ?`).get(base) ?? null;
   if (!r.combo) return null;
   return db.prepare(`${cols} WHERE r.combo = ? AND r.status = 'pass' AND r.started_at < ?
-      AND ${fakesOf("d")} = (SELECT ${fakesOf("x")} FROM (SELECT 1) LEFT JOIN deployments x ON x.id = ?)
-      ORDER BY r.started_at DESC LIMIT 1`).get(r.combo, r.started_at, r.deployment_id ?? null) ?? null;
+      ORDER BY r.started_at DESC LIMIT 1`).get(r.combo, r.started_at) ?? null;
 }
-/** 배포 `alias` 의 가짜 업체 집합을 정렬한 글자(`llm,soniox`). 진짜면 ''. 적은 순서가 달라도 같은 모드입니다. */
-export const fakesOf = (alias) =>
-  `COALESCE((SELECT group_concat(value, ',') FROM (SELECT value FROM json_each(${alias}.config, '$.fakes') ORDER BY value)), '')`;
 
 function walkSteps(suite, out = []) {
   for (const s of suite.suites ?? []) walkSteps(s, out);
@@ -609,12 +603,11 @@ export function qaFinish(db, id, exitCode, dir) {
 // ── 조합 카드 ────────────────────────────────────────────────────────────────
 /** 슬롯의 지금 기간(`:slot`). 내려가 있으면 NULL. */
 export const PERIOD_OF_SLOT = "SELECT pd.period FROM slots ps JOIN deployments pd ON pd.id = ps.deployment_id WHERE ps.slot = :slot";
-/** 조합의 끝난 실행(최신 먼저). `slot` 을 주면 그 슬롯의 지금 기간만 — 내려가 있으면 빈 목록.
- *  `fakes`(정렬한 가짜 업체 글자, 진짜는 '')를 주면 그 업체 모드만. 행마다 `fakes` 가 붙습니다. */
-export function comboRuns(db, combo, { slot = null, limit = 12, fakes = null } = {}) {
-  return db.prepare(`SELECT * FROM (SELECT r.*, d.period, ${fakesOf("d")} AS fakes FROM qa_runs r LEFT JOIN deployments d ON d.id = r.deployment_id
-      WHERE r.combo = :combo AND r.status IN ('pass','fail') AND NOT ${INFRA} AND (:slot IS NULL OR d.period = (${PERIOD_OF_SLOT})))
-      WHERE :fakes IS NULL OR fakes = :fakes ORDER BY started_at DESC LIMIT :limit`).all({ combo, slot, limit, fakes });
+/** 조합의 끝난 실행(최신 먼저). `slot` 을 주면 그 슬롯의 지금 기간만 — 내려가 있으면 빈 목록. */
+export function comboRuns(db, combo, { slot = null, limit = 12 } = {}) {
+  return db.prepare(`SELECT r.*, d.period FROM qa_runs r LEFT JOIN deployments d ON d.id = r.deployment_id
+      WHERE r.combo = :combo AND r.status IN ('pass','fail') AND NOT ${INFRA} AND (:slot IS NULL OR d.period = (${PERIOD_OF_SLOT}))
+      ORDER BY r.started_at DESC LIMIT :limit`).all({ combo, slot, limit });
 }
 /** 확정 인프라 실행 — 끊김, 사전 점검에서 막힘, exp 로 증명된 토큰(report.py 의 digest.infra). 조합 카드·이력·예상 시간에서 빼고 따로 셉니다.
  *  추정(stale·추정 token)은 여기 들지 않고 실패에 남습니다(명세 3절 「실행 수준」). */
@@ -641,10 +634,6 @@ export function qaClassify(db, id, dg) {
     db.prepare("UPDATE qa_runs SET cause = ?, digest = ? WHERE id = ?").run(dg.cause ?? null, JSON.stringify(dg), id);
     db.exec("COMMIT");
   } catch (e) { db.exec("ROLLBACK"); throw e; }
-}
-/** 슬롯의 지금 배포의 업체 모드(`comboRuns` 의 fakes 와 같은 글자). 내려가 있으면 null. */
-export function slotFakes(db, slot) {
-  return db.prepare(`SELECT ${fakesOf("d")} AS f FROM slots s JOIN deployments d ON d.id = s.deployment_id WHERE s.slot = ?`).get(slot)?.f ?? null;
 }
 
 // ── 대기열 ──────────────────────────────────────────────────────────────────
@@ -703,7 +692,7 @@ export async function ecrImages() {
 // ── 사전 점검 ── qa/run.sh 가 qa-start·seed 뒤, Playwright 앞에 부릅니다 ──────────
 // 항목을 다 재고 preflight.json 에 적은 뒤 막을 것이 있으면 exit 1. 증거는 아래 순서로 첫 막음 항목입니다.
 // 🔴 못 잰 값은 null(모름)입니다. 0 으로 쓰지 않습니다 — 「뒤처지지 않음」으로 읽힙니다.
-const DUMMY_KEYS = { SONIOX_API_KEY: "lab-fake-soniox-key", PYANNOTE_API_KEY: "local-pyannote-key", LLM_API_KEY: "dev-test" };
+const DUMMY_KEYS = { SONIOX_API_KEY: "lab-dummy-soniox-key", PYANNOTE_API_KEY: "local-pyannote-key", LLM_API_KEY: "dev-test" };
 const KEY_OF = { soniox: ["server", "SONIOX_API_KEY"], pyannote: ["server", "PYANNOTE_API_KEY"], llm: ["ai", "LLM_API_KEY"] };
 const GiB = 1073741824;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -716,15 +705,14 @@ function gitYes(dir, args) {
   catch (e) { return e.status === 1 ? false : null; }
 }
 
-/** 같은 조합·같은 업체 모드에서 그 서비스를 **지정하지 않고**(req NULL) 통과한 마지막 실행의 SHA — stale 비교의 기준.
+/** 같은 조합에서 그 서비스를 **지정하지 않고**(req NULL) 통과한 마지막 실행의 SHA — stale 비교의 기준.
  *  web 은 dev 위의 커밋을 지정한 통과도 기준입니다(`src` 로 origin/dev 조상인지 봄) — smoke 통과는 전부 web 을 dev 커밋으로 지정했습니다(L-154).
  *  앞선 브랜치를 지정한 통과는 여전히 빠집니다. report.py 의 stale_base 와 같은 규칙입니다. */
-function behindBase(db, qr, dep, svc, src = null) {
+function behindBase(db, qr, svc, src = null) {
   if (!qr?.combo) return null;
   const rows = db.prepare(`SELECT d.act_${svc} AS sha, d.req_${svc} AS req, r.id FROM qa_runs r JOIN deployments d ON d.id = r.deployment_id
       WHERE r.combo = ? AND r.status = 'pass' AND r.id <> ? AND r.started_at < ?
-        AND ${fakesOf("d")} = (SELECT ${fakesOf("x")} FROM deployments x WHERE x.id = ?)
-      ORDER BY r.started_at DESC LIMIT 20`).all(qr.combo, qr.id, qr.started_at, dep.id);
+      ORDER BY r.started_at DESC LIMIT 20`).all(qr.combo, qr.id, qr.started_at);
   return rows.find((r) => r.sha && (r.req == null || (svc === "web" && src && gitYes(src, ["merge-base", "--is-ancestor", r.req, "origin/dev"])))) ?? null;
 }
 
@@ -737,7 +725,7 @@ export async function behind(db, slot, dep, qr, { fetch = true } = {}) {
     const src = svc === "web" ? webSource(inspect(`${proj(slot)}-web-1`))?.src : null;
     // 10초 안에 못 받으면 마지막으로 받은 origin/dev 로 셉니다 — 그 시각을 같이 적습니다.
     if (fetch && src && SHA.test(act ?? "")) run("git", ["-C", src, "fetch", "-q", "origin", "dev"], { timeout: 10_000 });
-    const base = behindBase(db, qr, dep, svc, src);
+    const base = behindBase(db, qr, svc, src);
     const o = { act, req: dep[`req_${svc}`] ?? null, asked: null, dev: null, base: base?.sha ?? null, baseRun: base?.id ?? null, older: null };
     // 「지정」 = 사람이 SHA 를 골랐다. lab up 은 안 댄 서비스도 dev 최신을 SHA 로 풀어 req 에 적으므로(L-151) req 만으로는 못 가릅니다.
     // 배포 시작 때의 dev 최신(web: 그 시각 origin/dev, server·ai: 그 시각 전에 ECR 에 마지막으로 올라온 것)과 같으면 기본값입니다(L-154).
@@ -808,11 +796,9 @@ export async function preflight(db, slot, { dir = null, seedExit = null, env = p
   const badTok = Object.entries(tokens).find(([, t]) => t.status !== 200);
   add("pf:token", badTok, tokens, badTok ? `pf:token ${badTok[0]} ${badTok[1].status ?? "state 없음"}` : "pf:token A·B 200");
 
-  // 가짜가 아닌 업체의 키가 비었거나 compose 더미 기본값이면 진짜 업체 실행이 첫 요청에서 깨집니다. 이름만 적습니다.
-  const fakes = (envVars.LAB_FAKE ?? "").split(",").filter(Boolean);
+  // 업체 키가 비었거나 compose 더미 기본값이면 실행이 첫 요청에서 깨집니다. 이름만 적습니다.
   const bad = [];
-  for (const [vendor, [svc, key]] of Object.entries(KEY_OF)) {
-    if (fakes.includes(vendor)) continue;
+  for (const [svc, key] of Object.values(KEY_OF)) {
     const val = (inspect(`${proj(slot)}-${svc}-1`)?.Config?.Env ?? []).find((l) => l.startsWith(`${key}=`))?.slice(key.length + 1);
     if (!val || val === DUMMY_KEYS[key]) bad.push(key);
   }
@@ -983,9 +969,9 @@ const HELP = `labdb — 관제 DB (${DB_PATH})
 
 읽기
   deploys [slot] [n]                배포 이력 (최신순)
-  runs [n]                          QA 실행 (최신순) · 상태(인프라 = 확정 인프라) · 가짜 · 원인 규칙(추정은 ?)과 첫 실패 ref
+  runs [n]                          QA 실행 (최신순) · 상태(인프라 = 확정 인프라) · 원인 규칙(추정은 ?)과 첫 실패 ref
   show <dep_…|data_…|RUN ID>        한 줄 전부 (JSON · 저장값 그대로라 시각은 UTC)
-  show <F1.8|F1>                    그 단계·테스트의 업체 모드별 최근 20회 (결과 · 초 · 규칙)
+  show <F1.8|F1>                    그 단계·테스트의 최근 20회 (결과 · 초 · 규칙)
   id <접두>                         <접두>_<ULID> 하나 (DB 안 씀 · 활동 기록 act_)
 
 실행자: LAB_ACTOR (관제가 이메일을 넣습니다) → 없으면 $USER`;
@@ -1163,33 +1149,30 @@ function main(argv) {
     }
     case "runs": {
       // 상태 칸의 「인프라」는 확정 인프라(카드에서 따로 세는 것). 규칙 칸은 원인(추정이면 ?)과 첫 실패 ref.
-      for (const r of db.prepare(`SELECT r.*, ${INFRA} AS infra, ${fakesOf("d")} AS fakes FROM qa_runs r LEFT JOIN deployments d ON d.id = r.deployment_id
+      for (const r of db.prepare(`SELECT r.*, ${INFRA} AS infra FROM qa_runs r
           ORDER BY r.started_at DESC LIMIT ?`).all(Number(a[0] ?? 20))) {
         let dg = null; try { dg = JSON.parse(r.digest); } catch { /* 분류 전 실행 */ }
         const state = r.status === "fail" && r.infra ? "인프라 " : r.status.padEnd(7);   // 한글은 두 칸이라 넓이로 맞춥니다
         const cause = r.cause ? `${r.cause}${dg?.sure === "추정" ? "?" : ""}${dg?.ref ? ` #${dg.ref}` : ""}` : "";
         console.log(`${kst(r.started_at)} ${r.id} ${envName(r.slot)} ${(r.combo ?? JSON.parse(r.specs).join("+")).padEnd(13)} ${state} ` +
-          `${r.fakes ? "가짜 " : ""}${cause.padEnd(28)} ${r.deployment_id ?? "—"} ${r.actor ?? "—"}`);
+          `${cause.padEnd(28)} ${r.deployment_id ?? "—"} ${r.actor ?? "—"}`);
       }
       return 0;
     }
     case "show": {
       const id = a[0] ?? "";
       if (/^[A-Z]\d+(\.\d+)?$/.test(id)) {
-        // 테스트·단계 하나의 업체 모드별 최근 20회 — 가짜와 진짜의 소요를 한 표에 섞지 않습니다.
+        // 테스트·단계 하나의 최근 20회.
         // id 가 붙기 전 행은 id 를 뗀 테스트·단계 제목으로 찾습니다(L-150: id 뒤 글자는 옛 제목 그대로).
         const named = db.prepare("SELECT test, title FROM qa_steps WHERE step_id = ? ORDER BY run_id DESC LIMIT 1").get(id);
-        const rows = db.prepare(`SELECT s.run_id, s.status, s.ms, s.rule, d.act_web, ${fakesOf("d")} AS fakes
+        const rows = db.prepare(`SELECT s.run_id, s.status, s.ms, s.rule, d.act_web
             FROM qa_steps s JOIN qa_runs r ON r.id = s.run_id LEFT JOIN deployments d ON d.id = r.deployment_id
             WHERE s.step_id = :id OR (s.step_id IS NULL AND s.test = :test AND s.title = :title AND (s.idx < 0) = :whole)
             ORDER BY s.run_id DESC`).all({ id, test: bare(named?.test), title: id.includes(".") ? bare(named?.title) : bare(named?.test), whole: id.includes(".") ? 0 : 1 });
         if (!rows.length) { console.error(`${id} 를 돈 실행이 없습니다`); return 1; }
-        const modes = [...new Set(rows.map((r) => r.fakes))];
-        for (const m of modes) {
-          console.log(`${m ? `가짜 ${m}` : "진짜"}\nRUN               결과     초     web      규칙`);
-          for (const r of rows.filter((x) => x.fakes === m).slice(0, 20))
-            console.log(`${r.run_id}  ${r.status.padEnd(7)} ${r.ms == null ? "    —" : String(Math.round(r.ms / 1000)).padStart(5)}  ${short(r.act_web).padEnd(8)} ${r.rule ?? "—"}`);
-        }
+        console.log("RUN               결과     초     web      규칙");
+        for (const r of rows.slice(0, 20))
+          console.log(`${r.run_id}  ${r.status.padEnd(7)} ${r.ms == null ? "    —" : String(Math.round(r.ms / 1000)).padStart(5)}  ${short(r.act_web).padEnd(8)} ${r.rule ?? "—"}`);
         return 0;
       }
       const row = id.startsWith("dep_") ? db.prepare("SELECT * FROM deployments WHERE id = ?").get(id)

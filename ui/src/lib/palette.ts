@@ -27,7 +27,7 @@ const IDENT = [
   "#a48fc4", // 라일락
 ];
 
-/** `heymoa-env-001-fake-model-1` 도 `fake-model` 도 **같은 색**이어야 합니다 —
+/** `heymoa-env-001-server-1` 도 `server` 도 **같은 색**이어야 합니다 —
  *  목록에서 본 색과 로그에서 본 색이 다르면 색이 정보가 아니라 장식이 됩니다. */
 export function baseName(raw: string) {
   return raw
