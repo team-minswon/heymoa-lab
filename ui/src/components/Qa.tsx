@@ -14,7 +14,7 @@ import {
 import {
   encPath, qaFile, type ComboEntry, type Deployment, type Qa, type QaFile, type QaHistory, type QaQuery, type QaRun, type QaRunDetail, type QaStep,
 } from "@/lib/api";
-import { identColor } from "@/lib/palette";
+import { identColor, speakerColor } from "@/lib/palette";
 import type { Env } from "@/lib/lab";
 import { cn } from "@/lib/utils";
 import { replaceQuery } from "@/lib/route";
@@ -759,13 +759,13 @@ function SoundLanes({ run, test, start, T, total, playing, onSeek, events, silen
           return <button key={`${n.id}${i}`} type="button" data-seg={x.toFixed(2)} onClick={() => onSeek(x)}
             data-tip={`${spk ?? "?"} · ${((b - a) / 1000).toFixed(1)}초 · ${text}`}
             className={cn("absolute top-0 h-full cursor-pointer rounded-[2px] border-white", b - a > 60000 ? "border-2" : "border-r")}
-            style={{ left: pct(x), width: w(x, y), background: spk ? identColor(spk) : "rgba(255,255,255,.3)" }} />;
+            style={{ left: pct(x), width: w(x, y), background: spk ? speakerColor(spk) : "rgba(255,255,255,.3)" }} />;
         }))}
       </>, "STT(Soniox) 전사 조각 — 막대 하나가 문장 하나, 색은 최종 배정된 화자. 60초 넘는 조각은 굵은 테두리")}
       {notes.length > 0 && row("화자", <>
         {notes.flatMap((n) => n.turns.flatMap(([a, b, spk], i) => spans(n, a, b).map(([x, y], j) =>
           <button key={`${n.id}${i}-${j}`} type="button" onClick={() => onSeek(x)} data-tip={`${spk} · ${((b - a) / 1000).toFixed(1)}초`}
-            className="absolute top-0 h-full cursor-pointer rounded-[2px]" style={{ left: pct(x), width: w(x, y), background: identColor(spk) }} />)))}
+            className="absolute top-0 h-full cursor-pointer rounded-[2px]" style={{ left: pct(x), width: w(x, y), background: speakerColor(spk) }} />)))}
         {notes.every((n) => !n.turns.length) && <span className="absolute inset-0 pl-1 text-[11px] leading-[14px] text-white/40">결과 없음</span>}
       </>, "pyannote 화자 분리 구간 — 색은 pyannote 가 본 화자. 위 전사 줄과 색이 다르면 매핑이 어긋난 자리")}
     </div>

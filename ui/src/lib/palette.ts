@@ -43,6 +43,12 @@ export function identColor(raw: string) {
   return IDENT[h % IDENT.length];
 }
 
+/** 화자 A·B·C… — 소리 줄에서 **서로를 가려야** 하는 색이라 해시가 아니라 라벨 순서로 고정하고, 색상환에서 멀리 떨어뜨립니다.
+ *  해시로는 A·B 가 보라·하늘처럼 붙어 나와 끼어드는 구간을 못 가렸습니다(20260927T104511Z). 신호색(초록·호박)과 강조 파랑은 피합니다. */
+const SPEAKER = ["#d77fb3", "#4fbfb0", "#9d86e8", "#d2a56c", "#6aa8e8", "#c2c86a"];
+export const speakerColor = (label: string) =>
+  /^[A-Z]$/.test(label) ? SPEAKER[(label.charCodeAt(0) - 65) % SPEAKER.length] : identColor(label);
+
 /** 환경은 **파랑을 안 씁니다** — 강조색이 파랑이라 「고른 것」과 헷갈립니다. */
 const SLOT = ["#9b8cd4", "#6fb3ab", "#c99a6e", "#c98fa8", "#8fb37a"];
 export const slotColor = (slot: number) => SLOT[(slot - 1) % SLOT.length];
