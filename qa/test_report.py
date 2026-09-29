@@ -260,13 +260,16 @@ live = {k: v for k, v in os.environ.items() if k not in ("LAB_DB", "LAB_QA_RUNS"
 opens = [["./lab", "db", "show", foot["dep"]], ["./lab", "db", "show", foot["data"]], ["./lab", "db", "show", foot["run"]],
          ["grep", "-n", foot["rule"], "qa/report.py"], ["git", "cat-file", "-e", foot["lab"] + "^{commit}"], ["./lab", "show", foot["env"][-1]]]
 for c in opens:
-    p = subprocess.run(c, cwd=ROOT, env=live, capture_output=True)
+    # run 은 픽스처 실행이라 관제 DB 에 없을 수 있습니다(옛 실행은 지워짐) — 시험 DB 로 엽니다.
+    p = subprocess.run(c, cwd=ROOT, env=ENV if c[-1] == foot["run"] else live, capture_output=True)
     assert p.returncode == 0, (c, p.stdout[-300:], p.stderr[-300:])
 assert why(f"{foot['run']}#{foot['step']}").startswith(f"# {foot['run']}#{foot['step']}")
 assert why(foot["base"]).startswith(f"# {foot['base']} smoke 통과")
 assert foot["open"] == f"https://lab.realillust.com/qa/run/{foot['run']}?at={foot['step']}", foot
 # 관제는 Cloudflare Access 뒤라 신원 헤더가 있어야 답합니다 — 앞단이 붙이는 것과 같은 헤더로 박스 안에서 엽니다.
-for path in (f"/qa/run/{foot['run']}?at={foot['step']}", f"/api/qa/run/{foot['run']}", f"/qa?flow={foot['combo']}"):
+# 픽스처 실행은 관제 DB 에서 지워졌을 수 있어, 주소 꼴은 위에서 보고 여는 것은 관제의 최근 실행으로 봅니다.
+alive = sqlite3.connect(ROOT / "platform" / "data" / "lab.db").execute("SELECT id FROM qa_runs WHERE id NOT LIKE 'q_%' ORDER BY id DESC").fetchone()[0]
+for path in (f"/qa/run/{alive}?at={foot['step']}", f"/api/qa/run/{alive}", f"/qa?flow={foot['combo']}"):
     code = subprocess.run(["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "-H", "cf-access-authenticated-user-email: test-report@lab.invalid",
                            f"http://127.0.0.1:7070{path}"], capture_output=True, text=True).stdout
     assert code == "200", (path, code)

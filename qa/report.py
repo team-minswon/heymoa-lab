@@ -124,23 +124,37 @@ def is_anc(src, a, c):
 
 
 # ── 스펙의 id ── 옛 실행(id 없는 제목)은 지금 스펙에서 id 를 뗀 같은 제목으로 찾습니다(1단계 L-150).
+STEP_RE = r'(?:test|step)\(\s*["\'`]([A-Z]\d+(?:\.\d+)?) ([^"\'`]+)["\'`]'
+
+
 def spec_ids() -> dict:
     m = {}
     for f in sorted((ROOT / "qa" / "tests").glob("*.spec.ts")):
-        for i, t in re.findall(r'(?:test|step)\(\s*["\'`]([A-Z]\d+(?:\.\d+)?) ([^"\'`]+)["\'`]', f.read_text()):
+        for i, t in re.findall(STEP_RE, f.read_text()):
             m[t] = i
     return m
 
 
+def past_titles() -> dict:
+    """제목을 바꾸기 전 옛 실행(id 없는 제목)도 id 를 찾도록 스펙 이력의 제목까지 봅니다."""
+    try:
+        log = subprocess.run(["git", "-C", str(ROOT), "log", "-p", "--reverse", "--format=", "--", "qa/tests"],
+                             capture_output=True, text=True, timeout=20).stdout
+    except Exception:
+        return {}
+    return {t: i for i, t in re.findall(STEP_RE, log)}
+
+
 SPEC = spec_ids()
+TITLES = {**past_titles(), **SPEC}
 
 
 def idof(title):
     m = ID_RE.match(title or "")
     if m:
         return m[1]
-    if title in SPEC:
-        return SPEC[title]
+    if title in TITLES:
+        return TITLES[title]
     m = re.match(r"^([A-Z]\d+) — ", title or "")   # 옛 S1 — …
     return m[1] if m else None
 
