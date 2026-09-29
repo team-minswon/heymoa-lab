@@ -22,13 +22,16 @@ for name in "$SQS_QUEUE_OUTBOUND" "$SQS_QUEUE_MEDIA"; do
   echo "큐 준비됨: $name (+dlq)"
 done
 
-# ai 가 소비하는 두 큐(APP-711 NOTE_DELETED · APP-752 회의 분석). 소비자 visibility 가 120초라 큐도 120초,
-# maxReceiveCount 5 — 운영 heymoa-meeting-analysis 와 같은 값입니다.
-for name in "$SQS_QUEUE_AI" "$SQS_QUEUE_ANALYSIS"; do
+# ai 가 소비하는 두 큐(APP-711 NOTE_DELETED · APP-752 회의 분석). 값은 운영 heymoa-ai · heymoa-meeting-analysis 와 같습니다
+# (2026-09-29 get-queue-attributes): visibility 120초, maxReceiveCount ai 3 · 회의 분석 20(APP-756).
+# 속성은 set-queue-attributes 로 겁니다. create-queue 는 있는 큐의 속성을 안 바꿔서, 이미 뜬 env 는 restart 로 맞춰집니다.
+for pair in "$SQS_QUEUE_AI:3" "$SQS_QUEUE_ANALYSIS:20"; do
+  name="${pair%:*}"; max="${pair##*:}"
   q create-queue --queue-name "${name}-dlq" >/dev/null
   arn=$(q get-queue-attributes --queue-url "$EP/000000000000/${name}-dlq" \
         --attribute-names QueueArn --query 'Attributes.QueueArn' --output text)
-  q create-queue --queue-name "$name" --attributes \
-    "{\"RedrivePolicy\":\"{\\\"deadLetterTargetArn\\\":\\\"$arn\\\",\\\"maxReceiveCount\\\":\\\"5\\\"}\",\"VisibilityTimeout\":\"120\"}" >/dev/null
-  echo "큐 준비됨: $name (+dlq)"
+  attrs="{\"RedrivePolicy\":\"{\\\"deadLetterTargetArn\\\":\\\"$arn\\\",\\\"maxReceiveCount\\\":\\\"$max\\\"}\",\"VisibilityTimeout\":\"120\"}"
+  q create-queue --queue-name "$name" >/dev/null
+  q set-queue-attributes --queue-url "$EP/000000000000/$name" --attributes "$attrs"
+  echo "큐 준비됨: $name (+dlq, maxReceiveCount $max)"
 done

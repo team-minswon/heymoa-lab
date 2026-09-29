@@ -271,6 +271,17 @@ APP-640 이 랩을 `dev` 프로필로 옮기면서 제품에서 걷어내고 랩
 
 ---
 
+## 강제 종료 시험
+
+`./lab kill N 서비스 [term|kill] [초]` — `term` 은 SIGTERM 뒤 **120초**(운영 ECS `stopTimeout`)를 기다려 SIGKILL, `kill` 은 곧바로 SIGKILL.
+초를 주면 그만큼 뒤 같은 컨테이너를 다시 켭니다(배포가 아니라 `docker start`). 옛 `~/killrun.sh` 는 `docker stop -t 30` 이라
+90초 드레인을 30초에 끊었습니다(2026-09-29 판정 ②b). 신호를 언제 쏠지(「실행 시작」 로그를 본 즉시 등)는 시나리오 쪽 몫입니다.
+
+큐 설정은 `aws-init.sh` 가 운영과 같게 겁니다 — 회의 분석 maxReceiveCount 20 · ai 3 · 둘 다 visibility 120초(2026-09-29 운영 `get-queue-attributes`).
+outbound·media 는 maxReceiveCount 3 은 같고 visibility 가 30초(운영 120초)입니다.
+
+---
+
 ## 막아둔 것
 
 랩이 운영을 건드릴 수 있는 자리를 찾아 닫았습니다. **그리고 닫힌 채로 있는지 검사합니다.**

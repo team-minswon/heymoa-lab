@@ -843,6 +843,20 @@ cmd_restart() {
 }
 cmd_logs()    { local n="${1:?환경 번호}"; shift; dc "$n" logs --tail 200 "$@" ; }
 cmd_sh()      { local n="${1:?환경 번호}"; local s="${2:-server}"; dc "$n" exec "$s" sh ; }
+# 강제 종료 시험(APP-760). term 은 ECS stopTimeout 과 같은 120초를 기다린 뒤 SIGKILL — 30초로 끊으면 90초 드레인을 못 봅니다.
+# 초를 주면 그만큼 뒤 같은 컨테이너를 다시 켭니다(배포가 아님). 안 주면 내린 채 둡니다 — 다시 켜기: docker start heymoa-env-00N-<서비스>-1
+cmd_kill() {
+  local n="${1:?환경 번호}" svc="${2:?서비스}" how="${3:-term}" back="${4:-}"
+  local c; c="$(slot_proj "$n")-$svc-1"
+  case "$how" in term|kill) ;; *) die "usage: ./lab kill N 서비스 [term|kill] [다시 켤 때까지 초]" ;; esac
+  docker inspect "$c" >/dev/null 2>&1 || die "$c 가 없습니다"
+  say "$how $svc $(date -u +%T.%3N)Z"
+  if [ "$how" = term ]; then dc "$n" stop -t 120 "$svc"; else dc "$n" kill -s KILL "$svc"; fi >/dev/null 2>&1
+  say "멈춤 $(date -u +%T.%3N)Z exit=$(docker inspect -f '{{.State.ExitCode}}' "$c")"
+  [ -n "$back" ] || return 0
+  sleep "$back"; dc "$n" start "$svc" >/dev/null 2>&1
+  say "다시 켬 $(date -u +%T.%3N)Z"
+}
 
 cmd_down() {
   local n="${1:?환경 번호 또는 all}"
@@ -1345,6 +1359,8 @@ heymoa-lab — heymoa 한 벌을 띄웠다 내립니다. 여러 벌이 동시에
   ./lab show N            이 환경의 .env (적어 둔 것 — 도는 것은 doctor·knobs)
   ./lab knobs N           적어 둔 노브가 컨테이너 안까지 닿았나
   ./lab restart N [서비스] 안 내리고 다시 (안 대면 설정이 바뀐 것만, 대면 그것만 강제로)
+  ./lab kill N 서비스 [term|kill] [초]  강제 종료 시험. term = SIGTERM 뒤 120초(ECS stopTimeout) 기다려 SIGKILL, kill = 곧바로 SIGKILL.
+                          초를 주면 그만큼 뒤 같은 컨테이너를 다시 켭니다
   ./lab reset N           데이터만 비웁니다 — 안 내리고 시나리오를 다시 돌릴 때
   ./lab audit [N줄]       누가 언제 무엇을 (기본 50줄)
   ./lab deploys [N]       배포 이력 — dep_ID · 도는 SHA(요청이 아니라 컨테이너에서 읽은 것) · 실패 사유
@@ -1398,7 +1414,7 @@ audit_write() {   # $1 = action, $2 = exit, 나머지 = args
 #: 상태를 바꾸는 것만 남깁니다. 읽기만 하는 것(ls·ports·show·logs·doctor·audit)은 안 남깁니다 --
 #  남기면 **기록이 조회로 가득 차서** 「누가 무엇을 바꿨나」가 안 보입니다.
 case "${1:-help}" in
-  up|down|restart|reset|set|unset|knobs|proxy)
+  up|down|restart|reset|set|unset|knobs|proxy|kill)
     # 🔴 **감싸지 않고 덫을 놓습니다.** `cmd_x "$@" || c=$?` 로 감싸면
     #    `die` 가 **그 자리에서 exit** 해 버려서 **실패한 것만 기록에 안 남습니다** --
     #    제일 남아야 하는 것이 빠집니다(첫 판이 그랬습니다, 2026-09-15).
