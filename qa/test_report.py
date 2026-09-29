@@ -375,6 +375,15 @@ for bad in ("ended=5 done=3", "queue=1/0", "queue=0/2", "dlq=1/0", "outbox=1", "
     t = re.sub(rf"{k}=\S+", bad, OK) if k != "ended" else OK.replace("ended=5 done=5", bad)
     assert drain(t) == [["db-drain", "fail"]], (bad, t, drain(t))
 assert drain("") == [["db-drain", "fail"]]
+# 판 시작 때 찍은 DRAIN0(앞 판 잔여) — DLQ 는 이번 판에 는 만큼만, 큐·아웃박스 잔여가 남아 있으면 판정 불가(skip)
+B = "DRAIN0 queue=0/0 dlq=2/1 outbox=0\n"
+assert drain(B + "DRAIN ended=5 done=5 queue=0/0 dlq=2/1 outbox=0\n") == [["db-drain", "pass"]]      # 앞 판 DLQ 3 은 이번 판 탓이 아님
+assert drain(B + "DRAIN ended=5 done=5 queue=0/0 dlq=3/1 outbox=0\n") == [["db-drain", "fail"]]      # 이번 판에 DLQ 1 늘어남
+R = "DRAIN0 queue=1/2 dlq=0/0 outbox=4\n"
+assert drain(R + "DRAIN ended=5 done=5 queue=0/0 dlq=0/0 outbox=0\n") == [["db-drain", "pass"]]      # 잔여가 다 빠졌으면 판정
+p = subprocess.run([sys.executable, str(report), "drain"], input=R + "DRAIN ended=5 done=4 queue=1/0 dlq=0/0 outbox=0\n", capture_output=True, text=True)
+assert p.stdout.startswith("CHECK db-drain skip 판정 불가 · 앞 판 잔여 7"), p.stdout
+assert drain("DRAIN0 queue=?/? dlq=0/0 outbox=0\n" + OK) == [["db-drain", "pass"]]                  # 시작 값을 못 읽어도 끝이 깨끗하면 통과
 
 # 3단계 넘김 — 판정 불가 · token exp · 「다음」이 제자리 · reclassify 가 딱지도 새 규칙으로
 t = why("20260101T000007Z#F3")

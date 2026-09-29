@@ -896,8 +896,18 @@ def drain_check(text: str) -> tuple:
     if not m:
         return "fail", "DRAIN 줄 없음"
     ended, done, *rest = m.groups()
-    ok = ended == done and all(v == "0" for v in rest)
-    return ("pass" if ok else "fail"), f"종료 {ended} · 종결 {done} · 큐 {rest[0]}/{rest[1]} · DLQ {rest[2]}/{rest[3]} · 아웃박스 PENDING {rest[4]}"
+    # 판 시작 때의 DRAIN0: DLQ 는 쌓이기만 하니 이번 판에 는 것만, 큐·아웃박스 잔여는 빠지기 전엔 판정 불가.
+    b = re.search(r"^DRAIN0 queue=(\S+)/(\S+) dlq=(\S+)/(\S+) outbox=(\S+)$", text, re.M)
+    base = [int(v) if v.isdigit() else 0 for v in b.groups()] if b else [0] * 5
+    now = list(rest)
+    if all(v.isdigit() for v in now[2:4]):
+        now[2:4] = [str(max(0, int(now[2]) + int(now[3]) - base[2] - base[3])), "0"]
+    ok = ended == done and all(v == "0" for v in now)
+    left = base[0] + base[1] + base[4]
+    summary = f"종료 {ended} · 종결 {done} · 큐 {rest[0]}/{rest[1]} · DLQ {rest[2]}/{rest[3]}" + (f"(시작 {base[2]}/{base[3]})" if b else "") + f" · 아웃박스 PENDING {rest[4]}"
+    if not ok and left:
+        return "skip", f"판정 불가 · 앞 판 잔여 {left} · {summary}"
+    return ("pass" if ok else "fail"), summary
 
 
 def observations(R: Run) -> list:

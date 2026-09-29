@@ -78,6 +78,7 @@ case "$DBRC" in
 esac
 mkdir -p "$RUN/logs"; echo "$ENV" > "$RUN/env"
 SINCE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+./check.sh "$N" --drain0 > "$RUN/drain0.txt" 2>/dev/null   # 앞 판 잔여 — db-drain 이 이번 판 몫만 보게
 
 # 뒤처리는 여기 하나 — 통과·실패·막힘·끊김 모두 EXIT 덫으로 옵니다.
 # 끊긴 실행(128 이상)과 사전 점검에서 막힌 실행은 DB 판정·전사 대조를 돌리지 않습니다 — 그 판정은 원인과 무관한 빨강입니다.
@@ -115,7 +116,7 @@ PY
     done <<< "$PAIRS"
     # APP-760: 이 실행에서 끝낸 회의가 모두 분석 종결까지 갔고 회의 분석 큐·DLQ·밀린 아웃박스가 비었나 — 실행마다 한 줄(db-drain).
     echo "######## drain" >> "$RUN/db.txt"
-    ./check.sh "$N" --drain $NOTE >> "$RUN/db.txt" 2>&1; rc=$?
+    QA_DRAIN0="$RUN/drain0.txt" ./check.sh "$N" --drain $NOTE >> "$RUN/db.txt" 2>&1; rc=$?
     grep -q '^CHECK db-drain ' "$RUN/db.txt" || echo "CHECK db-drain fail check.sh --drain exit $rc · 판정 줄 없음" >> "$RUN/db.txt"
     # DB 판정(CHECK) 이 하나라도 fail 이면 실행 실패입니다.
     # 초대 메일: server 가 「발송 완료」라 한 수가 ministack 이 받은 수보다 많으면 어딘가 딴 데로 나간 것입니다(L-158).

@@ -3,6 +3,7 @@
 #   화면이 아니라 DB 로 판정합니다. 한 노트의 회의·세션·오디오·분석·화자·요약·할 일 표를 찍고,
 #   테스트 id(F1·S1·S4)를 주면 끝에 `CHECK <이름>:<테스트> <pass|fail|skip> <요약>` 줄을 더합니다(판정은 report.py checks).
 #        qa/check.sh N --drain [NOTE_ID...]   이 실행의 노트로 `CHECK db-drain` 한 줄 (APP-760). 분석이 도는 중이면 QA_DRAIN_SEC(기본 300)까지 기다립니다
+#        qa/check.sh N --drain0               판 시작 때 잔여 `DRAIN0 queue= dlq= outbox=` 한 줄. --drain 에 QA_DRAIN0=<그 파일> 로 넘기면 앞 판 잔여를 뺍니다
 set -euo pipefail
 N="${1:?환경 번호}"; NOTE="${2:?노트 ID}"; TEST="${3:-}"; TASK="${4:-}"
 PG=$(printf 'heymoa-env-%03d-postgres-1' "$N"); C=$(printf 'heymoa-env-%03d' "$N")
@@ -10,8 +11,8 @@ q() { docker exec -i -e PGTZ=Asia/Seoul "$PG" sh -c 'psql -U "$POSTGRES_USER" -d
 # 숫자 하나. $1 = DB, 나머지 = SQL. 여러 줄(\gexec 로 만든 count 들)은 더합니다. psql 이 실패하면 ? — 판정이 0 으로 읽지 않게.
 n() { local db="$1" o; shift; o="$(docker exec -i "$PG" sh -c "psql -U \"\$POSTGRES_USER\" -d $db -At -v ON_ERROR_STOP=1" <<< "$*")" || { echo '?'; return; }; awk '{s+=$1} END {print s+0}' <<< "$o"; }
 
-if [ "$NOTE" = --drain ]; then
-  shift 2; NOTES="$*"
+if [ "$NOTE" = --drain ] || [ "$NOTE" = --drain0 ]; then
+  MODE="$NOTE"; shift 2; NOTES="$*"
   [[ "${NOTES// /}" =~ ^[0-9A-Za-z]*$ ]] || { echo "✗ 노트 id 모양이 아닙니다"; exit 2; }
   QUEUE="$(docker exec "$C-server-1" printenv SQS_QUEUE_ANALYSIS)"
   depth() {   # 보임/안보임 — 못 읽으면 ?/?
@@ -19,6 +20,12 @@ if [ "$NOTE" = --drain ]; then
       --queue-url "http://localhost:4566/000000000000/$1" --attribute-names ApproximateNumberOfMessages ApproximateNumberOfMessagesNotVisible \
       --query 'join(`/`, [Attributes.ApproximateNumberOfMessages, Attributes.ApproximateNumberOfMessagesNotVisible])' --output text 2>/dev/null || echo '?/?'
   }
+  PENDING="select count(*) from outbox_events where status = 'PENDING' and next_attempt_at <= now()"
+  if [ "$MODE" = --drain0 ]; then
+    echo "DRAIN0 queue=$(depth "$QUEUE") dlq=$(depth "$QUEUE-dlq") outbox=$(n heymoa "$PENDING")"
+    exit 0
+  fi
+  BASE="$(cat "${QA_DRAIN0:-/dev/null}" 2>/dev/null)"
   IN="string_to_array('$NOTES', ' ')"
   end=$(( $(date +%s) + ${QA_DRAIN_SEC:-300} ))
   while :; do
@@ -26,12 +33,12 @@ if [ "$NOTE" = --drain ]; then
     line="DRAIN ended=$(n heymoa "select count(*) from notes where id = any($IN) and meeting_status = 'ENDED'") \
 done=$(n heymoa "select count(distinct note_id) from meeting_analysis_requests where note_id = any($IN) and callback_body is not null") \
 queue=$(depth "$QUEUE") dlq=$(depth "$QUEUE-dlq") \
-outbox=$(n heymoa "select count(*) from outbox_events where status = 'PENDING' and next_attempt_at <= now()")"
-    verdict="$(printf '%s\n' "$line" | python3 "$(dirname "$0")/report.py" drain)"
+outbox=$(n heymoa "$PENDING")"
+    verdict="$(printf '%s\n%s\n' "$BASE" "$line" | python3 "$(dirname "$0")/report.py" drain)"
     [[ "$verdict" == "CHECK db-drain pass"* ]] || [ "$(date +%s)" -ge "$end" ] && break
     sleep 10
   done
-  printf '%s\n%s\n' "$line" "$verdict"
+  printf '%s\n%s\n%s\n' "$BASE" "$line" "$verdict"
   exit 0
 fi
 
