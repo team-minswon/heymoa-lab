@@ -846,10 +846,21 @@ cmd_sh()      { local n="${1:?환경 번호}"; local s="${2:-server}"; dc "$n" e
 # 강제 종료 시험(APP-760). term 은 ECS stopTimeout 과 같은 120초를 기다린 뒤 SIGKILL — 30초로 끊으면 90초 드레인을 못 봅니다.
 # 초를 주면 그만큼 뒤 같은 컨테이너를 다시 켭니다(배포가 아님). 안 주면 내린 채 둡니다 — 다시 켜기: docker start heymoa-env-00N-<서비스>-1
 cmd_kill() {
+  local when="" a=()
+  while [ $# -gt 0 ]; do case "$1" in --when) when="${2:-}"; shift 2 ;; *) a+=("$1"); shift ;; esac; done
+  set -- "${a[@]}"
   local n="${1:?환경 번호}" svc="${2:?서비스}" how="${3:-term}" back="${4:-}"
   local c; c="$(slot_proj "$n")-$svc-1"
-  case "$how" in term|kill) ;; *) die "usage: ./lab kill N 서비스 [term|kill] [다시 켤 때까지 초]" ;; esac
+  case "$how" in term|kill) ;; *) die "usage: ./lab kill N 서비스 [term|kill] [다시 켤 때까지 초] [--when analysis-started]" ;; esac
+  case "$when" in ''|analysis-started) ;; *) die "--when 은 analysis-started 만 압니다" ;; esac
   docker inspect "$c" >/dev/null 2>&1 || die "$c 가 없습니다"
+  if [ "$when" = analysis-started ]; then
+    # ai 의 「회의 분석 실행 시작:」 줄(meeting_execution)을 본 즉시 쏩니다. 30분 안에 안 오면 안 쏘고 끝냅니다.
+    local seen
+    say "ai 로그에서 「회의 분석 실행 시작」을 기다립니다"
+    seen="$(grep -m1 '회의 분석 실행 시작:' < <(timeout 1800 docker logs -f --tail 0 "$(slot_proj "$n")-ai-1" 2>&1))" || die "30분 안에 분석 시작이 없어 안 쐈습니다"
+    say "봄: ${seen:0:160}"
+  fi
   say "$how $svc $(date -u +%T.%3N)Z"
   if [ "$how" = term ]; then dc "$n" stop -t 120 "$svc"; else dc "$n" kill -s KILL "$svc"; fi >/dev/null 2>&1
   say "멈춤 $(date -u +%T.%3N)Z exit=$(docker inspect -f '{{.State.ExitCode}}' "$c")"
@@ -1360,7 +1371,7 @@ heymoa-lab — heymoa 한 벌을 띄웠다 내립니다. 여러 벌이 동시에
   ./lab knobs N           적어 둔 노브가 컨테이너 안까지 닿았나
   ./lab restart N [서비스] 안 내리고 다시 (안 대면 설정이 바뀐 것만, 대면 그것만 강제로)
   ./lab kill N 서비스 [term|kill] [초]  강제 종료 시험. term = SIGTERM 뒤 120초(ECS stopTimeout) 기다려 SIGKILL, kill = 곧바로 SIGKILL.
-                          초를 주면 그만큼 뒤 같은 컨테이너를 다시 켭니다
+                          초를 주면 그만큼 뒤 같은 컨테이너를 다시 켭니다. --when analysis-started 는 ai 의 「회의 분석 실행 시작」 줄을 본 즉시 쏩니다
   ./lab reset N           데이터만 비웁니다 — 안 내리고 시나리오를 다시 돌릴 때
   ./lab audit [N줄]       누가 언제 무엇을 (기본 50줄)
   ./lab deploys [N]       배포 이력 — dep_ID · 도는 SHA(요청이 아니라 컨테이너에서 읽은 것) · 실패 사유

@@ -275,7 +275,7 @@ APP-640 이 랩을 `dev` 프로필로 옮기면서 제품에서 걷어내고 랩
 
 `./lab kill N 서비스 [term|kill] [초]` — `term` 은 SIGTERM 뒤 **120초**(운영 ECS `stopTimeout`)를 기다려 SIGKILL, `kill` 은 곧바로 SIGKILL.
 초를 주면 그만큼 뒤 같은 컨테이너를 다시 켭니다(배포가 아니라 `docker start`). 옛 `~/killrun.sh` 는 `docker stop -t 30` 이라
-90초 드레인을 30초에 끊었습니다(2026-09-29 판정 ②b). 신호를 언제 쏠지(「실행 시작」 로그를 본 즉시 등)는 시나리오 쪽 몫입니다.
+90초 드레인을 30초에 끊었습니다(2026-09-29 판정 ②b). `--when analysis-started` 를 붙이면 ai 로그의 「회의 분석 실행 시작」 줄을 본 즉시 쏩니다(30분 안에 안 오면 안 쏨).
 
 큐 설정은 `aws-init.sh` 가 운영과 같게 겁니다 — maxReceiveCount 회의 분석 20 · ai·outbound·media 3, 넷 다 visibility 120초(2026-09-29 운영 `get-queue-attributes`).
 
