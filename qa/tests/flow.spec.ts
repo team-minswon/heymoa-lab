@@ -215,7 +215,7 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
   });
 
   if (!reviewed) await step("F2.5 요약 검토를 완료한다 — 「확정됨」", async () => {
-    await page.getByRole("button", { name: "검토 완료" }).click();
+    await page.getByRole("button", { name: "검토 완료", exact: true }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "검토 완료" }).click();
     await expect(page.getByText("확정됨", { exact: true })).toBeVisible({ timeout: WAIT.state });
     await snap(page, "검토완료");
