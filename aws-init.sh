@@ -12,20 +12,10 @@ R="${AWS_REGION:-ap-northeast-2}"
 # 아니면 원래 페이저를 안 띄우므로 이 플래그가 없어도 같은 동작입니다.
 q() { aws --endpoint-url "$EP" --region "$R" sqs "$@"; }
 
-for name in "$SQS_QUEUE_OUTBOUND" "$SQS_QUEUE_MEDIA"; do
-  q create-queue --queue-name "${name}-dlq" >/dev/null
-  arn=$(q get-queue-attributes --queue-url "$EP/000000000000/${name}-dlq" \
-        --attribute-names QueueArn --query 'Attributes.QueueArn' --output text)
-  # maxReceiveCount 3 -- 세 번 실패하면 DLQ 로. 운영과 같은 값입니다.
-  q create-queue --queue-name "$name" --attributes \
-    "{\"RedrivePolicy\":\"{\\\"deadLetterTargetArn\\\":\\\"$arn\\\",\\\"maxReceiveCount\\\":\\\"3\\\"}\",\"VisibilityTimeout\":\"30\"}" >/dev/null
-  echo "큐 준비됨: $name (+dlq)"
-done
-
-# ai 가 소비하는 두 큐(APP-711 NOTE_DELETED · APP-752 회의 분석). 값은 운영 heymoa-ai · heymoa-meeting-analysis 와 같습니다
-# (2026-09-29 get-queue-attributes): visibility 120초, maxReceiveCount ai 3 · 회의 분석 20(APP-756).
+# 큐 넷 — server 가 소비하는 outbound·media, ai 가 소비하는 ai(APP-711 NOTE_DELETED)·회의 분석(APP-752). 값은 운영 heymoa-* 와 같습니다
+# (2026-09-29 get-queue-attributes): 넷 다 visibility 120초, maxReceiveCount 회의 분석 20(APP-756) · 나머지 3.
 # 속성은 set-queue-attributes 로 겁니다. create-queue 는 있는 큐의 속성을 안 바꿔서, 이미 뜬 env 는 restart 로 맞춰집니다.
-for pair in "$SQS_QUEUE_AI:3" "$SQS_QUEUE_ANALYSIS:20"; do
+for pair in "$SQS_QUEUE_OUTBOUND:3" "$SQS_QUEUE_MEDIA:3" "$SQS_QUEUE_AI:3" "$SQS_QUEUE_ANALYSIS:20"; do
   name="${pair%:*}"; max="${pair##*:}"
   q create-queue --queue-name "${name}-dlq" >/dev/null
   arn=$(q get-queue-attributes --queue-url "$EP/000000000000/${name}-dlq" \
