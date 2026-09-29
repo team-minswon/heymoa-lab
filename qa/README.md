@@ -9,6 +9,7 @@
 ```bash
 ./lab up 1 server=<40자 SHA> ai=<SHA> web=<SHA> --origin public   # 박스는 server·ai 를 fetch 못 해 SHA 로
 qa/run.sh 1 all                  # 조합 이름. 스펙 경로를 직접 줘도 됩니다: qa/run.sh 1 tests/flow.spec.ts -g 녹음
+./lab qa run 1 all               # 같은 것을 systemd unit(qa-<ID>)으로 떼어 — SSM 시간 제한에 안 끊깁니다. 결과는 ./lab qa why <ID>
                                  # 매번 seed(QA 계정 A(ADMIN)·B(MEMBER)·워크스페이스·토큰) 뒤 사전 점검 — qa/AGENTS.md
 ```
 

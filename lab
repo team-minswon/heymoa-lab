@@ -1442,9 +1442,17 @@ case "${1:-help}" in
   qa)      shift
     case "${1:-}" in
       preflight) [ -n "${2:-}" ] || die "usage: ./lab qa preflight N"; labdb preflight "$2" ;;
+      # SSM 세션은 시간 제한에 끊기고 그 자식(run.sh)도 같이 죽습니다 — systemd unit 으로 떼어 돌립니다. 결과는 ./lab qa why <ID>.
+      run) shift; [ -n "${1:-}" ] || die "usage: ./lab qa run N <조합|스펙...> [playwright 인자...]"
+        case " $* " in *" --list "*) exec "$HERE/qa/run.sh" "$@" ;; esac
+        id="$(date -u +%Y%m%dT%H%M%SZ)"; envs=(--setenv=QA_ID="$id" --setenv=PATH="$PATH" --setenv=HOME="$HOME" --setenv=LAB_ACTOR="${LAB_ACTOR:-$USER}")
+        while IFS= read -r v; do envs+=(--setenv="$v"); done < <(env | grep -E '^QA_' || true)
+        sudo systemd-run --quiet --collect --unit "qa-$id" --uid "$(id -u)" --gid "$(id -g)" --working-directory "$HERE" "${envs[@]}" "$HERE/qa/run.sh" "$@" \
+          || die "systemd-run 실패"
+        say "qa-$id 로 떼어 돌립니다 — 결과: ./lab qa why $id · 진행: journalctl -u qa-$id -f" ;;
       # 실패를 식별자 하나로(읽기만). 요약을 만드는 쪽과 읽는 쪽이 report.py 하나입니다.
       why|reclassify) exec python3 "$HERE/qa/report.py" "$@" ;;
-      *) die "usage: ./lab qa why <RUN>[#<ref>] [--log [N]] [--full] | why last [N] | reclassify [<RUN>|all] | preflight N" ;;
+      *) die "usage: ./lab qa run N <조합> [...] | why <RUN>[#<ref>] [--log [N]] [--full] | why last [N] | reclassify [<RUN>|all] | preflight N" ;;
     esac ;;
   # 컨테이너가 아니라 **소스**에 묻습니다 -- 띄우지 않고도 답합니다.
   config)  shift; exec python3 "$HERE/config.py" "$@" ;;

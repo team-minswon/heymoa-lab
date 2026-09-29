@@ -58,7 +58,7 @@ exec 9>"runs/.lock-$ENV"
 flock -n 9 || { echo "✗ $ENV 에서 run.sh 가 이미 돌고 있습니다"; exit 1; }
 ORIGIN="$(grep -m1 '^LAB_ORIGIN=' "../envs/$ENV/.env" | cut -d= -f2-)"
 [ -n "$ORIGIN" ] || { echo "✗ $ENV 에 공개 주소가 없습니다 (./lab up $N --origin public)"; exit 1; }
-ID="$(date -u +%Y%m%dT%H%M%SZ)"; RUN="runs/$ID"
+ID="${QA_ID:-$(date -u +%Y%m%dT%H%M%SZ)}"; RUN="runs/$ID"   # QA_ID: ./lab qa run 이 unit 이름과 맞춤
 # 테스트가 쓸 state. 서명을 망가뜨린 사본을 넘기면 토큰 실패를 돈 들이지 않고 재현합니다(pf:token 이 막음).
 QA_STATE_A="${QA_STATE_A:-state/$ENV-a.json}"; QA_STATE_B="${QA_STATE_B:-state/$ENV-b.json}"
 export QA_STATE_A QA_STATE_B
