@@ -171,7 +171,7 @@ PF="$(labdb preflight "$N" "$RUN" --seed-exit "$SEED")" || { BLOCKED=1; printf '
 # Playwright 출력은 stdout.log 로만 — 화면(SSM 은 앞 24,000자만)에는 RUN= 과 끝의 요약만 남깁니다.
 "${PW[@]}" \
   -e QA_BASE_URL="$ORIGIN" -e QA_ENV="$ENV" -e QA_PATH="${QA_PATH:-/}" -e QA_NOTE_URL="${QA_NOTE_URL:-}" -e QA_RUN_DIR="$RUN" \
-  -e QA_STATE_A -e QA_STATE_B -e QA_MAIL --network "heymoa-${ENV}_default" \
+  -e QA_STATE_A -e QA_STATE_B -e QA_MAIL -e QA_N -e QA_REC_SEC -e QA_END --network "heymoa-${ENV}_default" \
   "$IMG" npx playwright test "$@" > "$RUN/stdout.log" 2>&1
 CODE=$?
 exit "$CODE"
