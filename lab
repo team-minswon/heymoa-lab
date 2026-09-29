@@ -143,6 +143,13 @@ dc() {   # $1 = slot, 나머지 = compose 인자
   #    `up` 이 `.env` 에 적어 두고 여기서 매번 같이 넘깁니다.
   local prof=() one
   for one in $(knob_value "$n" LAB_PROFILES); do prof+=(--profile "$one"); done
+  # LLM_DELAY_SEC 가 0 이 아니면 지연 프록시를 켜고 ai 게이트웨이를 그리로 돌립니다. 프록시는 원래 게이트웨이로 넘깁니다.
+  local delay; delay="$(knob_value "$n" LLM_DELAY_SEC)"
+  if [ -n "$delay" ] && [ "$delay" != 0 ]; then
+    prof+=(--profile llm-delay)
+    LLM_UPSTREAM="$(knob_value "$n" GATEWAY_BASE_URL)"; export LLM_UPSTREAM="${LLM_UPSTREAM:-https://openrouter.ai/api/v1}"
+    export GATEWAY_BASE_URL=http://llm-delay:8080
+  fi
   docker compose -p "$(slot_proj "$n")" ${pre[@]+"${pre[@]}"} --env-file "$(slot_dir "$n")/.env" \
     -f "$COMPOSE" ${dbg[@]+"${dbg[@]}"} ${prof[@]+"${prof[@]}"} "$@"
 }
@@ -858,7 +865,11 @@ cmd_kill() {
     # ai 의 「회의 분석 실행 시작:」 줄(meeting_execution)을 본 즉시 쏩니다. 30분 안에 안 오면 안 쏘고 끝냅니다.
     local seen
     say "ai 로그에서 「회의 분석 실행 시작」을 기다립니다"
-    seen="$(grep -m1 '회의 분석 실행 시작:' < <(timeout 1800 docker logs -f --tail 0 "$(slot_proj "$n")-ai-1" 2>&1))" || die "30분 안에 분석 시작이 없어 안 쐈습니다"
+    # json-file 로그가 돌면(max-size) docker logs -f 가 조용히 끝납니다 — 같은 시각부터 다시 따라갑니다.
+    local since end left=1800; since="$(date -u +%FT%T.%NZ)"; end=$(( $(date +%s) + 1800 ))
+    until seen="$(grep -m1 '회의 분석 실행 시작:' < <(timeout "$left" docker logs -f --since "$since" "$(slot_proj "$n")-ai-1" 2>&1))"; do
+      left=$(( end - $(date +%s) )); [ "$left" -gt 0 ] || die "30분 안에 분석 시작이 없어 안 쐈습니다"
+    done
     say "봄: ${seen:0:160}"
   fi
   say "$how $svc $(date -u +%T.%3N)Z"
@@ -1370,6 +1381,7 @@ heymoa-lab — heymoa 한 벌을 띄웠다 내립니다. 여러 벌이 동시에
   ./lab show N            이 환경의 .env (적어 둔 것 — 도는 것은 doctor·knobs)
   ./lab knobs N           적어 둔 노브가 컨테이너 안까지 닿았나
   ./lab restart N [서비스] 안 내리고 다시 (안 대면 설정이 바뀐 것만, 대면 그것만 강제로)
+  ./lab set N LLM_DELAY_SEC=120 && ./lab restart N llm-delay ai   ai 의 LLM 호출을 120초 늦춤(끄기: LLM_DELAY_SEC=0 뒤 restart N ai)
   ./lab kill N 서비스 [term|kill] [초]  강제 종료 시험. term = SIGTERM 뒤 120초(ECS stopTimeout) 기다려 SIGKILL, kill = 곧바로 SIGKILL.
                           초를 주면 그만큼 뒤 같은 컨테이너를 다시 켭니다. --when analysis-started 는 ai 의 「회의 분석 실행 시작」 줄을 본 즉시 쏩니다
   ./lab reset N           데이터만 비웁니다 — 안 내리고 시나리오를 다시 돌릴 때

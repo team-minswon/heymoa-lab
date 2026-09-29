@@ -386,6 +386,18 @@ services:
         condition: service_healthy
     mem_limit: 256m
 
+  # LLM 지연 프록시(llm-delay.py). ./lab set N LLM_DELAY_SEC=120 일 때만 뜨고 ai 의 게이트웨이가 여기를 봅니다(lab dc).
+  llm-delay:
+    logging: *log
+    profiles: ["llm-delay"]
+    image: "${AI_IMAGE:-heymoa-ai:local}"
+    entrypoint: ["python3", "/llm-delay.py"]
+    volumes:
+      - ./llm-delay.py:/llm-delay.py:ro
+    environment:
+      DELAY_SEC: "${LLM_DELAY_SEC:-0}"
+      UPSTREAM: "${LLM_UPSTREAM:-https://openrouter.ai/api/v1}"
+
   ai:
     logging: *log
     restart: "${LAB_RESTART:-no}"
