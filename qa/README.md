@@ -57,6 +57,10 @@ aws s3 sync s3://heymoa-lab/qa/runs/<RUN ID>/ ~/Desktop/heymoa/lab-evidence/qa-r
 - A·B 교대 — A 녹음 중 B 시작 불가 → A 중지 → B 재개 → B 중지 → A 종료. 상대 화면이 새로고침 없이 따라오는가
 - 판정은 DB(`check.sh` 의 `CHECK db-*`)와 화면 둘입니다. S1 은 B 가 녹음 중에 못 끝내는지, 종료 뒤 A 에 「네트워크가 불안정」 알림이 없고 오디오 프레임이 멈췄는지, S4.2 는 B 가 A 녹음 중에 시작하지 못하는지
 
+**노트 삭제** `tests/note-delete.spec.ts` — 조합 `delete`(lab-verify 회의 하나와 같이). APP-711·759.
+- D1 녹음·중지만 한(분석 요청 없는) 노트를 `DELETE /v1/notes/{id}` → 204. 흔적 0 은 화면이 못 보므로 `db-deleted:D1` 이 봅니다
+- D2 같은 실행의 L1 노트에 검토본이 생기면(`GET …/meeting-review` 200 — 삭제를 막는 조건과 같음) 지워서 409 `NOTE_ANALYZED`, 노트·검토본 조회가 그대로 200. F1 노트는 F2.5 가 승인해 `NOTE_APPROVED` 가 먼저 나가서 쓰지 않습니다
+
 **초대** `tests/invite.spec.ts` — 조합 `invite`. 업체를 안 부릅니다(비용 0).
 - I1.1 A 가 「워크스페이스 전환 → 새 워크스페이스」로 `QA 초대 <시각>` 을 만듭니다(매번 새것 — seed 가 지우지 않아도 됩니다)
 - I1.2 설정 → 멤버에서 기존 사용자 B(`qa-b@lab.invalid`)를 초대, I1.4 B 가 알림 벨에서 그 워크스페이스의 초대를 수락, I1.5 A 의 멤버 목록에 이서연
@@ -69,7 +73,7 @@ aws s3 sync s3://heymoa-lab/qa/runs/<RUN ID>/ ~/Desktop/heymoa/lab-evidence/qa-r
 
 ## 판정 원칙
 
-- **화면이 아니라 DB 로 판정합니다** (`qa/check.sh N 노트ID 테스트ID` → 끝의 `CHECK <이름>:<테스트> pass|fail|skip`, 여섯 가지는 qa/AGENTS.md). 화면에서는 상대 동작이 실시간으로 보이는지만.
+- **화면이 아니라 DB 로 판정합니다** (`qa/check.sh N 노트ID 테스트ID` → 끝의 `CHECK <이름>:<테스트> pass|fail|skip`, 뜻은 qa/AGENTS.md 「흐름 밖의 판정」). 실행마다 `db-drain`(끝낸 회의 = 분석 종결 · 회의 분석 큐·DLQ 0 · 밀린 아웃박스 0) 한 줄이 더 붙습니다. 화면에서는 상대 동작이 실시간으로 보이는지만.
 - 대기값은 `tests/kit.ts` 의 `WAIT` 한 곳에 출처와 함께 둡니다. 실측은 events 의 `wait` 줄, 다시 잴 때는 `./lab db show <단계>` 의 초 칸.
 - **업체 판단(화자 수·요약 품질·담당이 화자 라벨로 남음·마지막 어절 전사)은 `expect.soft` 에 `[업체]` 머리** — 테스트를 멈추지 않고 보고서에 ❌ 로 남깁니다. 입력 확인은 `[입력]`.
 - 로그 수준은 줄 머리 토큰만 셉니다. `error_type=none` 을 오류로 세지 않습니다.

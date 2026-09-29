@@ -829,10 +829,19 @@ def db_checks(text: str, test: str) -> list:
     def check(name, ok, summ):
         out.append((f"{name}:{test}", "pass" if ok else "fail", summ))
 
+    if test == "D1":
+        # APP-711: 분석 전 노트를 지우면 server(note_id 표 + notes) · ai(묘비 deleted_notes 빼고) · S3 notes/{id}/ 가 0. s3=-1 은 못 읽음.
+        m = re.search(r"^DELETED server=(\d+) ai=(\d+) s3=(-?\d+)$", text, re.M)
+        check("db-deleted", bool(m) and m.groups() == ("0", "0", "0"),
+              f"server {m[1]} · ai {m[2]} · S3 {m[3]}" if m else "DELETED 줄 없음")
+        return out
     open_ = [r[0] for r in ses if len(r) < 8 or not r[7]]
     need = [r[0] for r in ses if len(r) > 5 and float(r[5] or 0) > 0]
-    check("db-closed", note[0] == "ENDED" and not open_ and all(i in audio for i in need),
-          f"{note[0] or '노트 없음'} · 열린 세션 {len(open_)} · 오디오 {sum(i in audio for i in need)}/{len(need)}")
+    if test == "L1" and os.environ.get("QA_END") == "none":
+        out.append(("db-closed:L1", "skip", "QA_END=none — 회의를 일부러 안 닫음"))
+    else:
+        check("db-closed", note[0] == "ENDED" and not open_ and all(i in audio for i in need),
+              f"{note[0] or '노트 없음'} · 열린 세션 {len(open_)} · 오디오 {sum(i in audio for i in need)}/{len(need)}")
     if test == "F1":
         seg = int(((t.get("전사 구간") or [["0"]])[0][0]) or 0)
         check("db-segments", seg > 0, f"전사 조각 {seg}")
@@ -864,6 +873,17 @@ def db_checks(text: str, test: str) -> list:
         who = "→".join("A" if o == A_USER else "B" if o == B_USER else "?" for o in owners)
         check("db-s4-turns", turn and gap and grow, f"소유 {who} · 겹침 {'없음' if gap else '있음'} · 오프셋 {'→'.join(map(str, offs))}")
     return out
+
+
+def drain_check(text: str) -> tuple:
+    """APP-752·756: 이 실행에서 끝낸 회의가 모두 분석 종결(callback 저장)까지 갔고, 회의 분석 큐·DLQ 와 밀린 아웃박스가 비었나.
+    check.sh --drain 의 `DRAIN ended= done= queue=보임/안보임 dlq=보임/안보임 outbox=` 한 줄. 못 읽은 값(?)은 실패."""
+    m = re.search(r"^DRAIN ended=(\d+) done=(\d+) queue=(\S+)/(\S+) dlq=(\S+)/(\S+) outbox=(\S+)$", text, re.M)
+    if not m:
+        return "fail", "DRAIN 줄 없음"
+    ended, done, *rest = m.groups()
+    ok = ended == done and all(v == "0" for v in rest)
+    return ("pass" if ok else "fail"), f"종료 {ended} · 종결 {done} · 큐 {rest[0]}/{rest[1]} · DLQ {rest[2]}/{rest[3]} · 아웃박스 PENDING {rest[4]}"
 
 
 def observations(R: Run) -> list:
@@ -1277,6 +1297,9 @@ def main(argv) -> int:
     if argv and argv[0] == "checks":   # check.sh 가 부릅니다: psql 출력 → CHECK 줄
         for name, verdict, summ in db_checks(sys.stdin.read(), argv[1]):
             print(f"CHECK {name} {verdict} {summ}")
+        return 0
+    if argv and argv[0] == "drain":    # check.sh --drain 이 부릅니다. 기다리는 쪽이 pass 를 보고 멈추므로 exit 는 늘 0
+        print("CHECK db-drain %s %s" % drain_check(sys.stdin.read()))
         return 0
     if not argv:
         print(__doc__)

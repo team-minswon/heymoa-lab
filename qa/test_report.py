@@ -343,6 +343,36 @@ assert checks(S4DB.replace("15:57:53.609525", "15:57:40.000000"), "S4")["db-s4-t
 assert checks(S4DB.replace("          26171 |", "              0 |"), "S4")["db-s4-turns:S4"] == "fail"    # 오프셋이 안 늘어남
 assert checks(S4DB.replace("2026-09-25 15:58:16.726298+09", ""), "S4")["db-closed:S4"] == "fail"             # 열린 세션
 
+# APP-760 — QA_END=none 인 L1 은 회의를 일부러 안 닫습니다. db-closed 는 건너뜁니다(다른 테스트·QA_END=all 은 그대로 판정).
+PAUSED = S1DB.replace("ENDED          |", "PAUSED         |")
+def checks_env(text, test, **env):
+    p = subprocess.run([sys.executable, str(report), "checks", test], input=text, capture_output=True, text=True, env={**os.environ, **env})
+    assert p.returncode == 0, p.stderr
+    return {ln.split()[1]: ln.split()[2] for ln in p.stdout.splitlines() if ln.startswith("CHECK ")}
+assert checks_env(PAUSED, "L1", QA_END="none") == {"db-closed:L1": "skip"}, checks_env(PAUSED, "L1", QA_END="none")
+assert checks_env(PAUSED, "L1", QA_END="all")["db-closed:L1"] == "fail"
+assert checks_env(PAUSED, "F1", QA_END="none")["db-closed:F1"] == "fail"                                   # L1 만 건너뜁니다
+
+# APP-760 D1 — 분석 전 노트 삭제 뒤 server(note_id 표 + notes) · ai(묘비 deleted_notes 빼고) · S3 notes/{id}/ 가 0. S3 를 못 읽으면(-1) 실패.
+assert checks("== 삭제 뒤\nDELETED server=0 ai=0 s3=0\n", "D1") == {"db-deleted:D1": "pass"}, checks("== 삭제 뒤\nDELETED server=0 ai=0 s3=0\n", "D1")
+for bad in ("server=3 ai=0 s3=0", "server=0 ai=2 s3=0", "server=0 ai=0 s3=10", "server=0 ai=0 s3=-1"):
+    assert checks(f"DELETED {bad}\n", "D1") == {"db-deleted:D1": "fail"}, bad
+assert checks("", "D1") == {"db-deleted:D1": "fail"}                                                         # 줄이 없으면 통과가 아님
+
+# APP-760 db-drain — 이 실행에서 끝낸 회의 수 = 분석 종결(callback 저장) 수, 회의 분석 큐·DLQ 0, 밀린 아웃박스 PENDING 0.
+def drain(text):
+    p = subprocess.run([sys.executable, str(report), "drain"], input=text, capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+    return [ln.split()[1:3] for ln in p.stdout.splitlines() if ln.startswith("CHECK ")]
+OK = "DRAIN ended=5 done=5 queue=0/0 dlq=0/0 outbox=0\n"
+assert drain(OK) == [["db-drain", "pass"]], drain(OK)
+assert drain("DRAIN ended=0 done=0 queue=0/0 dlq=0/0 outbox=0\n") == [["db-drain", "pass"]]                  # 끝낸 회의 없음(QA_END=none)
+for bad in ("ended=5 done=3", "queue=1/0", "queue=0/2", "dlq=1/0", "outbox=1", "queue=?/?"):
+    k = bad.split("=")[0]
+    t = re.sub(rf"{k}=\S+", bad, OK) if k != "ended" else OK.replace("ended=5 done=5", bad)
+    assert drain(t) == [["db-drain", "fail"]], (bad, t, drain(t))
+assert drain("") == [["db-drain", "fail"]]
+
 # 3단계 넘김 — 판정 불가 · token exp · 「다음」이 제자리 · reclassify 가 딱지도 새 규칙으로
 t = why("20260101T000007Z#F3")
 assert "판정 불가" in t and "긴 답 아님" in t, t

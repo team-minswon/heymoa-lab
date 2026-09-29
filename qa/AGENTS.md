@@ -48,6 +48,7 @@ aws s3 sync s3://heymoa-lab/qa/runs/<ID>/ ~/Desktop/heymoa/lab-evidence/qa-runs/
 | `smoke` | 기본 흐름 — 대표 동선 1·2 (`flow.spec.ts`) |
 | `two-accounts` | 두 계정 충돌 — 녹음 중엔 아무도 못 끝냄 → 중지 뒤 상대가 종료 · 번갈아 녹음 (`special.spec.ts`) |
 | `all` | 전체 — 위 둘 |
+| `delete` | 노트 삭제 — L1(회의 하나 녹음·종료) → D1 분석 전 노트(녹음·중지만) 삭제 204 → D2 L1 노트의 검토본이 생기면 삭제 409 `NOTE_ANALYZED`·노트 그대로 (`lab-verify` + `note-delete.spec.ts`). server 가 APP-759(dev 12027ce6) 이상이어야 D2 가 통과 |
 | `invite` | 초대 — A 가 새 워크스페이스에 B 를 초대 → B 가 알림에서 수락 (`invite.spec.ts`, 업체 비용 0). `all` 에는 안 넣습니다 |
 | `explore` | `QA_PATH` 를 열어 접근성 트리만 (라벨 찾기) |
 
@@ -88,6 +89,9 @@ ref 는 테스트 `F1` · 단계 `F1.8` · 판정 `chk:transcript` · 관찰 `ob
 | `db-s1-end:S1` | 〃 | A 세션이 모두 `COMPLETED`·`end_reason` 없음(중지로 닫힘), 노트 `recording_seal=COMPLETE` |
 | `db-s4-turns:S4` | 〃 | 세션 소유가 A→B 로 교대, 시간이 겹치지 않음, `note_offset_ms` 가 늘어남 |
 | 초대 메일 `mail:I1` | `run.sh` — 발송이 켜진 실행에서 I1.2 가 초대를 만들었을 때(메일을 못 받아 I1.3 이 시간 초과여도 냅니다) | server 로그의 「초대 이메일 발송 완료」 수 ≤ ministack 이 이 실행 동안 받은 수. 많으면 어딘가 딴 데로 나간 것 |
+| `db-closed:L1` 건너뜀 | `QA_END=none` 인 lab-verify — 회의를 일부러 중지된 채 둡니다 | `skip`. 다른 테스트의 노트와 `QA_END=all` 은 그대로 판정 |
+| `db-deleted:D1` | `check.sh N 노트 D1` — 지운 노트의 흔적. 정리가 아웃박스 → ai 큐로 몇 초 걸려 60초까지 다시 봅니다 | server `note_id` 열이 있는 표 전부 + `notes` · ai 같은 표(묘비 `deleted_notes` 는 설계대로 남아 뺌) · S3 `s3://$AUDIO_S3_BUCKET/notes/{id}/` 가 모두 0. S3 를 못 읽으면(-1) 실패 |
+| `db-drain` | 실행마다 한 줄 — `check.sh N --drain <이 실행의 노트…>`. 도는 중이면 `QA_DRAIN_SEC`(기본 300)까지 10초마다 다시 봅니다 | 이 실행에서 `ENDED` 인 노트 수 = 결과(`callback_body`)가 저장된 노트 수(거절·상한 초과는 종결로 안 셈) · ministack 회의 분석 큐와 DLQ 가 보임/안보임 0/0 · `outbox_events` 의 밀린 PENDING(`next_attempt_at <= now()`) 0. 삭제가 20분 뒤로 예약한 두 번째 오디오 정리는 밀린 것이 아니라 안 셉니다. 큐·아웃박스는 환경 전체라 앞 실행이 남긴 것도 빨강입니다 |
 | `check-sh:<T>` | `run.sh` — check.sh 가 비0 으로 끝났거나 `CHECK` 줄을 하나도 못 냈을 때(psql 오류·`report.py checks` 예외·컨테이너 이름) | 이 줄이 있으면 늘 fail. DB 판정이 조용히 빠진 채 초록이 되지 않게 합니다. 분류는 `unknown` |
 
 모두 `report.md` 와 `./lab db show <RUN ID>` 의 `checks` 에 한 줄씩 들어갑니다. `CHECK … fail` 이 하나라도 있으면 실행 실패입니다(`run.sh`).

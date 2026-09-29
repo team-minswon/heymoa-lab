@@ -11,6 +11,7 @@ cd "$(dirname "$0")"
 COMBOS='smoke||tests/flow.spec.ts|기본 흐름|녹음 → 분석 → 요약·할 일 → 채팅 (계정 1)
 two-accounts||tests/special.spec.ts|두 계정 충돌|녹음 중엔 아무도 못 끝냄 → 중지 뒤 상대가 종료 · 번갈아 녹음 (계정 2)
 all||tests/flow.spec.ts tests/special.spec.ts|전체|둘 다
+delete||tests/lab-verify.spec.ts tests/note-delete.spec.ts|노트 삭제|분석 전 노트 삭제 204·흔적 0 · 분석 끝난 노트 삭제 409 (계정 1, 회의 둘)
 invite||tests/invite.spec.ts|초대|A 가 새 워크스페이스에 B 를 초대 → B 가 알림에서 수락 (계정 2)
 explore||tests/explore.spec.ts|탐색|QA_PATH 를 열어 접근성 트리만 뜹니다 (라벨 찾기)'
 
@@ -112,6 +113,10 @@ PY
       # 판정 줄이 안 나왔으면(psql 오류·report.py checks 예외·컨테이너 이름) 조용한 통과가 아니라 fail 한 줄입니다.
       [ "$rc" = 0 ] && [ "$c1" -gt "$c0" ] || echo "CHECK check-sh:$t fail check.sh exit $rc · CHECK 줄 $((c1 - c0))" >> "$RUN/db.txt"
     done <<< "$PAIRS"
+    # APP-760: 이 실행에서 끝낸 회의가 모두 분석 종결까지 갔고 회의 분석 큐·DLQ·밀린 아웃박스가 비었나 — 실행마다 한 줄(db-drain).
+    echo "######## drain" >> "$RUN/db.txt"
+    ./check.sh "$N" --drain $NOTE >> "$RUN/db.txt" 2>&1; rc=$?
+    grep -q '^CHECK db-drain ' "$RUN/db.txt" || echo "CHECK db-drain fail check.sh --drain exit $rc · 판정 줄 없음" >> "$RUN/db.txt"
     # DB 판정(CHECK) 이 하나라도 fail 이면 실행 실패입니다.
     # 초대 메일: server 가 「발송 완료」라 한 수가 ministack 이 받은 수보다 많으면 어딘가 딴 데로 나간 것입니다(L-158).
     # 메일 note 가 아니라 「발송 켜짐 + 초대를 만듦」으로 겁니다 — 딴 데로 샌 경우엔 ministack 이 0 이라 I1.3 이 note 전에 시간 초과로 끝납니다.
