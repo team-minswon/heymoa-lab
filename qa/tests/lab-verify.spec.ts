@@ -11,8 +11,9 @@ const END = process.env.QA_END ?? "all";
 test("L1 회의 여러 개를 녹음하고 한꺼번에 끝낸다", async ({ a }) => {
   test.setTimeout((N * (SEC + 120) + 180) * 1000);
   const ids: string[] = [];
-  for (let i = 0; i < N; i++) {
-    await step(`L1.${i + 1} 회의 ${i + 1} 을 만들어 ${SEC}초 녹음하고 중지`, async () => {
+  // 단계 id 는 N 과 무관하게 L1.1·L1.2 — 파서·관제·report 가 정적 id 로 맞춥니다.
+  await step(`L1.1 회의 ${N}개를 차례로 만들어 ${SEC}초씩 녹음하고 중지`, async () => {
+    for (let i = 0; i < N; i++) {
       const path = await newMeeting(a, `검증 ${i + 1}`);
       await a.goto(`${path}?view=full&tab=transcript`);
       await status(a, "시작 전");
@@ -23,9 +24,9 @@ test("L1 회의 여러 개를 녹음하고 한꺼번에 끝낸다", async ({ a }
       await dock(a).getByRole("button", { name: "중지" }).click();
       await status(a, "중지됨");
       ids.push(path.split("/").pop()!);
-    });
-  }
-  const ended = await step(`L1.${N + 1} 종료 POST 를 한꺼번에 (${END})`, async () => {
+    }
+  });
+  const ended = await step(`L1.2 종료 POST 를 한꺼번에 (${END})`, async () => {
     if (END !== "all") return [];
     return Promise.all(ids.map(async (id) => {
       const at = new Date().toISOString();
