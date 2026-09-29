@@ -119,6 +119,8 @@ services:
       #    격리를 한 겹씩 세다 보니 이 겹이 빠져 있었습니다(L-95).
       SQS_QUEUE_OUTBOUND: "${SQS_QUEUE_OUTBOUND:-lab-outbound-${LAB_ENV}}"
       SQS_QUEUE_MEDIA: "${SQS_QUEUE_MEDIA:-lab-media-${LAB_ENV}}"
+      SQS_QUEUE_AI: "${SQS_QUEUE_AI:-lab-ai-${LAB_ENV}}"
+      SQS_QUEUE_ANALYSIS: "${SQS_QUEUE_ANALYSIS:-lab-meeting-analysis-${LAB_ENV}}"
     entrypoint: ["/bin/sh", "/init/aws-init.sh"]
     volumes:
       - ./aws-init.sh:/init/aws-init.sh:ro
@@ -263,6 +265,8 @@ services:
       #    가져가 버리고, env-001 에서는 **아무 일도 안 일어납니다.** 오류도 없습니다.
       SQS_QUEUE_OUTBOUND: "${SQS_QUEUE_OUTBOUND:-lab-outbound-${LAB_ENV}}"
       SQS_QUEUE_MEDIA: "${SQS_QUEUE_MEDIA:-lab-media-${LAB_ENV}}"
+      SQS_QUEUE_AI: "${SQS_QUEUE_AI:-lab-ai-${LAB_ENV}}"
+      SQS_QUEUE_ANALYSIS: "${SQS_QUEUE_ANALYSIS:-lab-meeting-analysis-${LAB_ENV}}"
 
       # --- S3 ---
       # 🔴 비면 조각 적재를 안 하고, 적재를 안 하면 합칠 것이 없어 **화자 분리가 통째로 안 돕니다.**
@@ -411,6 +415,15 @@ services:
       GATEWAY_BASE_URL: "${GATEWAY_BASE_URL:-https://openrouter.ai/api/v1}"
       LLM_API_KEY: "${LLM_API_KEY:-dev-test}"
       LIVE_CONTEXT_ENABLED: "${LIVE_CONTEXT_ENABLED:-true}"
+      # APP-711·751: ai 가 SQS 두 큐를 소비합니다. 엔드포인트가 ministack 이고 자격이 가짜라 운영 큐에 못 닿습니다.
+      AWS_ENDPOINT_URL_SQS: "${LAB_SQS_ENDPOINT:-http://ministack:4566}"
+      AWS_ACCESS_KEY_ID: "lab"
+      AWS_SECRET_ACCESS_KEY: "lab"
+      AWS_REGION: "${AWS_REGION:-ap-northeast-2}"
+      SQS_CONSUMER_ENABLED: "${AI_SQS_CONSUMER_ENABLED:-true}"
+      SQS_QUEUE_NAME: "${SQS_QUEUE_AI:-lab-ai-${LAB_ENV}}"
+      ANALYSIS_CONSUMER_ENABLED: "${AI_ANALYSIS_CONSUMER_ENABLED:-true}"
+      ANALYSIS_QUEUE_NAME: "${SQS_QUEUE_ANALYSIS:-lab-meeting-analysis-${LAB_ENV}}"
       # 🔴 **여기 `EXTERNAL_WRITES_ENABLED` 가 있었습니다. 지웠습니다 — ai 에 그 설정이
       #    없습니다.** `settings.py` 에 그런 alias 가 없어 pydantic 이 통째로 버립니다
       #    (`patches/05` 가 그걸 만드는 패치인데 랩 범위 밖입니다).

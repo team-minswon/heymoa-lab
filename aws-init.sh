@@ -21,3 +21,14 @@ for name in "$SQS_QUEUE_OUTBOUND" "$SQS_QUEUE_MEDIA"; do
     "{\"RedrivePolicy\":\"{\\\"deadLetterTargetArn\\\":\\\"$arn\\\",\\\"maxReceiveCount\\\":\\\"3\\\"}\",\"VisibilityTimeout\":\"30\"}" >/dev/null
   echo "큐 준비됨: $name (+dlq)"
 done
+
+# ai 가 소비하는 두 큐(APP-711 NOTE_DELETED · APP-752 회의 분석). 소비자 visibility 가 120초라 큐도 120초,
+# maxReceiveCount 5 — 운영 heymoa-meeting-analysis 와 같은 값입니다.
+for name in "$SQS_QUEUE_AI" "$SQS_QUEUE_ANALYSIS"; do
+  q create-queue --queue-name "${name}-dlq" >/dev/null
+  arn=$(q get-queue-attributes --queue-url "$EP/000000000000/${name}-dlq" \
+        --attribute-names QueueArn --query 'Attributes.QueueArn' --output text)
+  q create-queue --queue-name "$name" --attributes \
+    "{\"RedrivePolicy\":\"{\\\"deadLetterTargetArn\\\":\\\"$arn\\\",\\\"maxReceiveCount\\\":\\\"5\\\"}\",\"VisibilityTimeout\":\"120\"}" >/dev/null
+  echo "큐 준비됨: $name (+dlq)"
+done
