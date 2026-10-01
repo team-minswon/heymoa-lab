@@ -12,10 +12,10 @@ R="${AWS_REGION:-ap-northeast-2}"
 # 아니면 원래 페이저를 안 띄우므로 이 플래그가 없어도 같은 동작입니다.
 q() { aws --endpoint-url "$EP" --region "$R" sqs "$@"; }
 
-# 큐 다섯 — server 가 소비하는 outbound·media, ai 가 소비하는 ai(APP-711 NOTE_DELETED)·회의 분석(APP-752)·프로젝트 분석(PRO-53). 값은 운영 heymoa-* 와 같습니다
-# (2026-09-29 get-queue-attributes): 넷 다 visibility 120초, maxReceiveCount 회의 분석 20(APP-756) · 나머지 3.
+# 큐 넷 — server 가 소비하는 outbound, ai 가 소비하는 ai(APP-711 NOTE_DELETED)·회의 분석(APP-752)·프로젝트 분석(PRO-53). 값은 운영 heymoa-* 와 같습니다
+# (2026-09-29 get-queue-attributes): 넷 다 visibility 120초, maxReceiveCount 회의·프로젝트 분석 20(APP-756) · 나머지 3. heymoa-media 는 소비자가 없어 뺐습니다.
 # 속성은 set-queue-attributes 로 겁니다. create-queue 는 있는 큐의 속성을 안 바꿔서, 이미 뜬 env 는 restart 로 맞춰집니다.
-for pair in "$SQS_QUEUE_OUTBOUND:3" "$SQS_QUEUE_MEDIA:3" "$SQS_QUEUE_AI:3" "$SQS_QUEUE_ANALYSIS:20" "$SQS_QUEUE_PROJECT_ANALYSIS:20"; do
+for pair in "$SQS_QUEUE_OUTBOUND:3" "$SQS_QUEUE_AI:3" "$SQS_QUEUE_ANALYSIS:20" "$SQS_QUEUE_PROJECT_ANALYSIS:20"; do
   name="${pair%:*}"; max="${pair##*:}"
   q create-queue --queue-name "${name}-dlq" >/dev/null
   arn=$(q get-queue-attributes --queue-url "$EP/000000000000/${name}-dlq" \

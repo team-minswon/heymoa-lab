@@ -118,7 +118,6 @@ services:
       #    **가져가 버리고**, env-001 에서는 아무 일도 안 일어납니다. 오류도 없습니다.
       #    격리를 한 겹씩 세다 보니 이 겹이 빠져 있었습니다(L-95).
       SQS_QUEUE_OUTBOUND: "${SQS_QUEUE_OUTBOUND:-lab-outbound-${LAB_ENV}}"
-      SQS_QUEUE_MEDIA: "${SQS_QUEUE_MEDIA:-lab-media-${LAB_ENV}}"
       SQS_QUEUE_AI: "${SQS_QUEUE_AI:-lab-ai-${LAB_ENV}}"
       SQS_QUEUE_ANALYSIS: "${SQS_QUEUE_ANALYSIS:-lab-meeting-analysis-${LAB_ENV}}"
       SQS_QUEUE_PROJECT_ANALYSIS: "${SQS_QUEUE_PROJECT_ANALYSIS:-lab-project-analysis-${LAB_ENV}}"
@@ -265,7 +264,6 @@ services:
       #    SQS 는 한 메시지를 **한 소비자만** 주므로 env-002 가 env-001 의 회의 종료를
       #    가져가 버리고, env-001 에서는 **아무 일도 안 일어납니다.** 오류도 없습니다.
       SQS_QUEUE_OUTBOUND: "${SQS_QUEUE_OUTBOUND:-lab-outbound-${LAB_ENV}}"
-      SQS_QUEUE_MEDIA: "${SQS_QUEUE_MEDIA:-lab-media-${LAB_ENV}}"
       SQS_QUEUE_AI: "${SQS_QUEUE_AI:-lab-ai-${LAB_ENV}}"
       SQS_QUEUE_ANALYSIS: "${SQS_QUEUE_ANALYSIS:-lab-meeting-analysis-${LAB_ENV}}"
       SQS_QUEUE_PROJECT_ANALYSIS: "${SQS_QUEUE_PROJECT_ANALYSIS:-lab-project-analysis-${LAB_ENV}}"
