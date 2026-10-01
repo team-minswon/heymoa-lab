@@ -121,6 +121,7 @@ services:
       SQS_QUEUE_MEDIA: "${SQS_QUEUE_MEDIA:-lab-media-${LAB_ENV}}"
       SQS_QUEUE_AI: "${SQS_QUEUE_AI:-lab-ai-${LAB_ENV}}"
       SQS_QUEUE_ANALYSIS: "${SQS_QUEUE_ANALYSIS:-lab-meeting-analysis-${LAB_ENV}}"
+      SQS_QUEUE_PROJECT_ANALYSIS: "${SQS_QUEUE_PROJECT_ANALYSIS:-lab-project-analysis-${LAB_ENV}}"
     entrypoint: ["/bin/sh", "/init/aws-init.sh"]
     volumes:
       - ./aws-init.sh:/init/aws-init.sh:ro
@@ -267,6 +268,7 @@ services:
       SQS_QUEUE_MEDIA: "${SQS_QUEUE_MEDIA:-lab-media-${LAB_ENV}}"
       SQS_QUEUE_AI: "${SQS_QUEUE_AI:-lab-ai-${LAB_ENV}}"
       SQS_QUEUE_ANALYSIS: "${SQS_QUEUE_ANALYSIS:-lab-meeting-analysis-${LAB_ENV}}"
+      SQS_QUEUE_PROJECT_ANALYSIS: "${SQS_QUEUE_PROJECT_ANALYSIS:-lab-project-analysis-${LAB_ENV}}"
 
       # --- S3 ---
       # 🔴 비면 조각 적재를 안 하고, 적재를 안 하면 합칠 것이 없어 **화자 분리가 통째로 안 돕니다.**
@@ -436,6 +438,8 @@ services:
       SQS_QUEUE_NAME: "${SQS_QUEUE_AI:-lab-ai-${LAB_ENV}}"
       ANALYSIS_CONSUMER_ENABLED: "${AI_ANALYSIS_CONSUMER_ENABLED:-true}"
       ANALYSIS_QUEUE_NAME: "${SQS_QUEUE_ANALYSIS:-lab-meeting-analysis-${LAB_ENV}}"
+      PROJECT_CONSUMER_ENABLED: "${AI_PROJECT_CONSUMER_ENABLED:-true}"
+      PROJECT_QUEUE_NAME: "${SQS_QUEUE_PROJECT_ANALYSIS:-lab-project-analysis-${LAB_ENV}}"
       # 🔴 **여기 `EXTERNAL_WRITES_ENABLED` 가 있었습니다. 지웠습니다 — ai 에 그 설정이
       #    없습니다.** `settings.py` 에 그런 alias 가 없어 pydantic 이 통째로 버립니다
       #    (`patches/05` 가 그걸 만드는 패치인데 랩 범위 밖입니다).
