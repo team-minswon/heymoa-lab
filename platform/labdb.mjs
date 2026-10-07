@@ -624,7 +624,7 @@ export function comboRuns(db, combo, { slot = null, limit = 12 } = {}) {
 }
 /** 확정 인프라 실행 — 끊김, 사전 점검에서 막힘, exp 로 증명된 토큰(report.py 의 digest.infra). 조합 카드·이력·예상 시간에서 빼고 따로 셉니다.
  *  추정(stale·추정 token)은 여기 들지 않고 실패에 남습니다(명세 3절 「실행 수준」). */
-export const INFRA = `(r.status = 'cut' OR coalesce(r.cause, '') IN ('infra/cut','infra/preflight')
+export const INFRA = `(r.status = 'cut' OR coalesce(r.cause, '') IN ('infra/cut','infra/preflight','infra/vendor-credit')
   OR coalesce(CASE WHEN json_valid(r.digest) THEN json_extract(r.digest, '$.infra') END, 0) = 1)`;
 export function comboInfra(db, combo, { slot = null } = {}) {
   return db.prepare(`SELECT count(*) AS n FROM qa_runs r LEFT JOIN deployments d ON d.id = r.deployment_id

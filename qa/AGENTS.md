@@ -58,7 +58,7 @@ aws s3 sync s3://heymoa-lab/qa/runs/<ID>/ ~/Desktop/heymoa/lab-evidence/qa-runs/
 `./lab qa why <RUN>[#<ref>]` 는 읽기만 합니다 — DB(`qa_runs.digest`) → 로컬 `digest.md` → S3 순서라 prune·S3 만료 뒤에도 요약은 열립니다.
 ref 는 테스트 `F1` · 단계 `F1.8` · 판정 `chk:transcript` · 관찰 `obs:dup-task` · 사전 점검 `pf:token` · 업체 사용량 `usage`. 모르는 ref 면 exit 2 와 그 실행의 ref 목록.
 `--log [N]`(단계 창 ±5초의 경고 이상, 3KB 이하) · `--full`(Error details 전체·소스 ±5줄·실패 URL)은 원자료(로컬 20건·S3 7일)가 있을 때만. `why last [N]` 은 마지막 실패.
-분류 규칙은 `qa/report.py` 의 `RULES` 한 표(위에서부터 처음 맞는 것, 픽스처가 있는 것만). 틀렸으면 그 실행 조각을 `qa/fixtures/` 에 넣고 `qa/test_report.py` 에서 빨간 것을 먼저 본 뒤 고치고 `./lab qa reclassify all`.
+분류 규칙은 `qa/report.py` 의 `RULES` 한 표(위에서부터 처음 맞는 것, 픽스처가 있는 것만). LLM 업체 크레딧 소진은 `infra/vendor-credit` 확정 — ai 로그의 `APIStatusError` 에 402·credit 글자가 있거나, `run.sh` 가 실행마다 남기는 `vendor.json`(OpenRouter 사용/충전, 숫자만)이 바닥일 때. APIStatusError 만으로는 아닙니다. 틀렸으면 그 실행 조각을 `qa/fixtures/` 에 넣고 `qa/test_report.py` 에서 빨간 것을 먼저 본 뒤 고치고 `./lab qa reclassify all`.
 
 ## 결과를 읽는 순서
 
@@ -92,6 +92,7 @@ ref 는 테스트 `F1` · 단계 `F1.8` · 판정 `chk:transcript` · 관찰 `ob
 ## 실시간 정리 · 분석 시간 · 개념 요약 · 업체 사용량
 
 - `live-time` — F1.4 녹음 시작 → 첫 실시간 정리 후보가 원장(`GET /v1/notes/{id}/proposals`)에 설 때까지의 `ms`(녹음 대기 안에 안 오면 null). F1.10 은 종료 뒤 원장에 후보가 있고, 같은 유형·같은 내용의 열린 후보가 둘이 아니며(`liveProblems`), 「타임라인」 탭의 「전체 N」이 원장(안건 뺌)과 같은지 봅니다.
+- F2.10 은 `GET /v1/notes/{id}/meeting-review/summary` 의 요약(lead)이 `SUCCEEDED`·문장 있음·회의 낱말(출시·결제·알림)을 담는지(`summaryTextProblems` — 성공인데 문장이 비면 실패), F2.11 은 검토 완료 뒤 「타임라인」 「전체 N」이 원장(안건 뺌)과 같고 불러오는 중·오류가 없는지 봅니다. 타임라인은 녹음 중 원장 그대로라 검토본 수와는 견주지 않습니다.
 - `analysis-time` — F2 가 시작하면서 `GET /v1/notes/{id}/analyses/flow` 를 3초마다 봐서 회의 종료(F1.7 의 `note.ready`) → 흐름 `REVIEWABLE`·`CONFIRMED`·`ANALYSIS_FAILED` 까지의 `ms`.
 - `project-summary-time` — F2.5 검토 완료 직후부터 3초마다 개념 요약을 봐서, 확정이 올린 승인 판 이상의 결과가 생길 때까지의 `ms`(F5.1 이 이어 받습니다).
 - 둘 다 `upperBound: true` 면 첫 조회에 이미 끝나 있었던 것 — 실제는 그 값보다 짧습니다. events 줄이라 report.md 타임라인에 `LIVE-TIME`·`ANALYSIS-TIME`·`PROJECT-SUMMARY-TIME` 으로 보입니다.

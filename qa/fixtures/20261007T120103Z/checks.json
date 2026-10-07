@@ -1,0 +1,55 @@
+[
+ {
+  "name": "db-analysis-once:F1",
+  "verdict": "pass",
+  "summary": {
+   "line": "requests=1 callbacks=1"
+  }
+ },
+ {
+  "name": "db-closed:F1",
+  "verdict": "pass",
+  "summary": {
+   "line": "ENDED · 열린 세션 0 · 오디오 2/2"
+  }
+ },
+ {
+  "name": "db-drain",
+  "verdict": "pass",
+  "summary": {
+   "line": "종료 1 · 종결 1 · 회의 분석 큐 0/0 · DLQ 0/0 · 프로젝트 분석 큐 0/0 · 프로젝트 분석 DLQ 0/0 · ai 큐 0/0 · ai DLQ 0/0 · 발신 큐 0/0 · 발신 DLQ 0/0 · 아웃박스 PENDING 0"
+  }
+ },
+ {
+  "name": "db-segments:F1",
+  "verdict": "pass",
+  "summary": {
+   "line": "전사 조각 38"
+  }
+ },
+ {
+  "name": "db-tasks:F1",
+  "verdict": "skip",
+  "summary": {
+   "line": "F2.6 기록 없음"
+  }
+ },
+ {
+  "name": "transcript",
+  "verdict": "pass",
+  "summary": {
+   "note": "0RVFNMN089MZJ",
+   "heard": 14,
+   "total": 14,
+   "mean": 0.955,
+   "labeled": 14,
+   "misassigned": 0,
+   "voice_label": {
+    "Rocko": "B",
+    "Yuna": "A",
+    "Reed": "C"
+   },
+   "reasons": []
+  }
+ }
+]

@@ -45,6 +45,7 @@ RULES = [
     (1, "infra/cut",        "확정", "qa/run.sh {slot} {combo}"),                               # 124813Z
     (2, "infra/preflight",  "확정", "./lab qa preflight {slot}"),                              # 2단계 (a)·(f)
     (3, "infra/token",      None,   "./lab qa preflight {slot} && qa/run.sh {slot} {combo}"),  # 025221Z (확정은 401 시각 > 기록된 exp)
+    (3.5, "infra/vendor-credit", "확정", "업체 크레딧 충전 뒤 qa/run.sh {slot} {combo}"),          # 20261007T120103Z (OpenRouter 100.04/100)
     (4, "test/dependency",  "확정", "./lab qa why {dep}"),                                     # 025221Z F2
     (5, "vendor/quality",   "확정", "./lab qa why {ref} --log"),                               # 합성 [업체]
     (6, "infra/stale",      "추정", "./lab up {slot} {svc}={dev} && qa/run.sh {slot} {combo}"), # 043522Z
@@ -60,7 +61,7 @@ RULES = [
     (15, "product/assert",  "추정", "./lab qa why {run}#F2.8 --full"),                         # chk:chat-assignee
 ]
 CHK_FROM = 11
-INFRA_SURE = ("infra/cut", "infra/preflight")
+INFRA_SURE = ("infra/cut", "infra/preflight", "infra/vendor-credit")
 OLD_DEP = "이번 실행에서 동선 1 이 노트를 만들지 못했습니다"
 # 테스트가 통과해도 판정을 못 한 단계가 있다는 annotation(flow.spec F3.2). 통과로 읽지 않게 보고서·digest 에 「판정 불가」로 올립니다.
 UNDECIDED = ("긴 답 아님",)
@@ -437,6 +438,29 @@ def fixed_later(R: Run, ref: str):
     return None
 
 
+CREDIT = re.compile(r"\b402\b|credit|insufficient|quota", re.I)
+
+
+def credit_evidence(R: "Run") -> list | None:
+    """크레딧 소진의 증거 줄(없으면 None). APIStatusError 만으로는 아닙니다 — 키·모델·일시 오류일 수 있습니다."""
+    if hasattr(R, "_credit"):
+        return R._credit
+    R._credit = None
+    f = R.dir / "logs" / "ai.log"
+    lines = f.read_text(errors="replace").splitlines() if f.exists() else []
+    api = [(n, ln) for n, ln in enumerate(lines, 1) if "APIStatusError" in ln]
+    if api:
+        hit = next(((n, ln) for n, ln in api if CREDIT.search(ln)), None)
+        v = json.loads((R.dir / "vendor.json").read_text()).get("openrouter") if (R.dir / "vendor.json").exists() else None
+        left = v and v.get("total_credits") is not None and v.get("total_usage") is not None and v["total_usage"] >= v["total_credits"]
+        if hit or left:
+            ev = [evline(f"logs/ai.log:{(hit or api[0])[0]}", (hit or api[0])[1][:200])]
+            if left:
+                ev.append(evline("vendor.json", f"openrouter 사용 {v['total_usage']:.2f} / 충전 {v['total_credits']:.2f}"))
+            R._credit = ev + [evline("logs/ai.log", f"APIStatusError {len(api)}줄")]
+    return R._credit
+
+
 def classify(u: dict, R: Run, ctx: dict) -> dict:
     """처음 맞는 규칙 → {rule, sure, ev[], key, line}"""
     msg, one = u.get("msg") or "", first_line(u.get("msg"))
@@ -472,6 +496,11 @@ def classify(u: dict, R: Run, ctx: dict) -> dict:
             why = f"exp 모름 · 실행 시작 {kst(start)} KST (seed 토큰 수명 12시간)"
         return {"rule": "infra/token", "sure": sure, "ev": ev, "key": f"token {who}",
                 "line": f"{who} 계정 세션이 거부됨(401) — {why}"}
+    # 3.5 LLM 업체 크레딧 소진 — ai 로그의 APIStatusError + (그 줄의 402·credit 글자 또는 run.sh 가 남긴 vendor.json 잔액 ≤ 0)
+    cr = credit_evidence(R)
+    if cr and u["kind"] in ("step", "test"):
+        return {"rule": "infra/vendor-credit", "sure": "확정", "ev": cr + err1, "key": "vendor-credit",
+                "line": f"LLM 업체 크레딧 소진 — 분석·채팅 호출이 APIStatusError · {one}"}
     # 4 dependency
     if u["kind"] == "skip" or OLD_DEP in msg:
         dep = ctx.get("f1") or f"{R.id}#F1"

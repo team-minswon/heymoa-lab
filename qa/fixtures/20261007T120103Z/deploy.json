@@ -1,0 +1,99 @@
+{
+  "run": "20261007T120103Z",
+  "slot": "env-001",
+  "deployment": {
+    "id": "dep_01M4B25S22QJQJAC6WKN53FBRC",
+    "slot": 1,
+    "action": "up",
+    "status": "ok",
+    "actor": "ec2-user",
+    "req_server": "c0c98a8acb156ec90ce988be1ed125b84fa5304b",
+    "req_ai": "9559bdfe65ca1e49e2139c2ce2f9c787fa969dc6",
+    "req_web": "9eece1c54f90ca0ddb9ebb3287ecccc865e7feda",
+    "act_server": "c0c98a8acb156ec90ce988be1ed125b84fa5304b",
+    "act_ai": "9559bdfe65ca1e49e2139c2ce2f9c787fa969dc6",
+    "act_web": "9eece1c54f90ca0ddb9ebb3287ecccc865e7feda",
+    "images": {
+      "server": {
+        "state": "running",
+        "startedAt": "2026-10-07T11:33:01.257636467Z",
+        "tag": "110080810555.dkr.ecr.ap-northeast-2.amazonaws.com/heymoa-server:c0c98a8acb156ec90ce988be1ed125b84fa5304b",
+        "image": "sha256:8b8170e7f13115dfbfc8cc00bcc5705c5ffb311ab9572eef88af23da3760b091",
+        "digests": [
+          "110080810555.dkr.ecr.ap-northeast-2.amazonaws.com/heymoa-server@sha256:0c0984a390fd276abcb3f69b393aa1584bfca8bf4c2e23b2048ef13d092bde35"
+        ]
+      },
+      "ai": {
+        "state": "running",
+        "startedAt": "2026-10-07T11:33:58.602779247Z",
+        "tag": "110080810555.dkr.ecr.ap-northeast-2.amazonaws.com/heymoa-ai:9559bdfe65ca1e49e2139c2ce2f9c787fa969dc6",
+        "image": "sha256:2e9bfdc67010be6b411bea69a155ded98e5b8910258e66582c5c22e922ddaf1e",
+        "digests": [
+          "110080810555.dkr.ecr.ap-northeast-2.amazonaws.com/heymoa-ai@sha256:a77ff6aea54d09df6025c20df7304c5e3f680ce805154a4f83230a3ef269b14d"
+        ]
+      },
+      "web": {
+        "state": "running",
+        "startedAt": "2026-10-07T11:33:58.961161976Z",
+        "src": "/home/ec2-user/heymoa-web/.worktrees/lab-env-001",
+        "head": "9eece1c54f90ca0ddb9ebb3287ecccc865e7feda",
+        "dirty": false,
+        "stale": false
+      }
+    },
+    "config": {
+      "env": {
+        "LAB_ENV": "env-001",
+        "PORT_SERVER": "12101",
+        "PORT_ACTUATOR": "12102",
+        "PORT_AI": "12103",
+        "PORT_POSTGRES": "12104",
+        "PORT_VALKEY": "12105",
+        "PORT_WEB": "12107",
+        "PORT_AWS": "12108",
+        "LAB_ORIGIN": "https://env-001.realillust.com",
+        "LAB_COOKIE_DOMAIN": "",
+        "AUTH_ACCESS_TOKEN_COOKIE_NAME": "access_token",
+        "AUTH_REFRESH_TOKEN_COOKIE_NAME": "refresh_token",
+        "SERVER_IMAGE": "110080810555.dkr.ecr.ap-northeast-2.amazonaws.com/heymoa-server:c0c98a8acb156ec90ce988be1ed125b84fa5304b",
+        "LAB_REF_SERVER": "c0c98a8acb156ec90ce988be1ed125b84fa5304b",
+        "AI_IMAGE": "110080810555.dkr.ecr.ap-northeast-2.amazonaws.com/heymoa-ai:9559bdfe65ca1e49e2139c2ce2f9c787fa969dc6",
+        "LAB_REF_AI": "9559bdfe65ca1e49e2139c2ce2f9c787fa969dc6",
+        "WEB_SOURCE": "/home/ec2-user/heymoa-lab/../heymoa-web/.worktrees/lab-env-001",
+        "LAB_REF_WEB": "9eece1c54f90ca0ddb9ebb3287ecccc865e7feda",
+        "LAB_PROFILES": "web"
+      },
+      "svcEnv": {},
+      "compose": "4b22fc44ccf7",
+      "profiles": "web",
+      "secrets": {
+        "SONIOX_API_KEY": "sha256:90617750c7ea",
+        "OAUTH2_GOOGLE_CLIENT_ID": "sha256:3ae243a9d560",
+        "OAUTH2_GOOGLE_CLIENT_SECRET": "sha256:ebb28367cc23",
+        "PYANNOTE_API_KEY": "sha256:35da9f0cd4a3",
+        "PYANNOTE_WEBHOOK_SECRET": "sha256:f4a602fae986",
+        "LLM_API_KEY": "sha256:573b3989e4df",
+        "GATEWAY_BASE_URL": "sha256:76ef4ad6f0c8",
+        "AUDIO_S3_BUCKET": "sha256:8e15bce4d066"
+      }
+    },
+    "config_hash": "ef468c641212",
+    "data_gen_id": "data_01M4B28NP21CZF7X8796TGP2GZ",
+    "lab_sha": "6d3764b455e8f8b85ed30abb0458b0182f55b7dd+dirty",
+    "exit_code": 0,
+    "note": null,
+    "started_at": "2026-10-07T11:32:27.853Z",
+    "finished_at": "2026-10-07T11:34:02.703Z",
+    "ended_at": null,
+    "period": "dep_01M4B25S22QJQJAC6WKN53FBRC"
+  },
+  "data_generation": {
+    "id": "data_01M4B28NP21CZF7X8796TGP2GZ",
+    "slot": 1,
+    "volume": "heymoa-env-001_postgres_data",
+    "volume_created_at": "2026-10-07T11:32:29Z",
+    "reason": "volume",
+    "started_at": "2026-10-07T11:34:02.691Z",
+    "ended_at": null
+  }
+}

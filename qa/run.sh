@@ -110,6 +110,11 @@ PY
 )"
   NOTE="$(printf '%s\n' "$PAIRS" | awk 'NF {printf "%s ", $1}')"
   : > "$RUN/db.txt"
+  # LLM 업체(OpenRouter) 잔액 — report.py 의 infra/vendor-credit 근거. 키는 컨테이너 밖으로 안 나오고 숫자만 남습니다.
+  docker exec "heymoa-$ENV-ai-1" python3 -c 'import json,os,time,urllib.request as u
+r=u.Request(os.environ["GATEWAY_BASE_URL"].rstrip("/")+"/credits",headers={"Authorization":"Bearer "+os.environ["LLM_API_KEY"]})
+d=json.load(u.urlopen(r,timeout=10))["data"];print(json.dumps({"openrouter":{"total_credits":d["total_credits"],"total_usage":d["total_usage"],"at":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime())}}))' \
+    > "$RUN/vendor.json" 2>/dev/null || rm -f "$RUN/vendor.json"
   cp audio/lines-v2.txt "$RUN/lines.txt" 2>/dev/null
   if [ "$CODE" -lt 128 ] && [ "${BLOCKED:-0}" = 0 ]; then
     while read -r n t k; do

@@ -175,6 +175,14 @@ dj = json.loads((tmpfix / "deploy.json").read_text())
 dj["deployment"]["req_web"] = dj["deployment"]["act_web"]
 (tmpfix / "deploy.json").write_text(json.dumps(dj))
 load("20260924T043523Z", tmpfix)
+# LLM 업체 크레딧 소진 — 근거가 있을 때만 infra/vendor-credit. APIStatusError 만으로는 아님(키·모델·일시 오류일 수 있음).
+API = "2026-01-01 00:00:01,000 [-,-] WARNING heymoa.infrastructure.agent.analysis.meeting  회의 영역 생성 실패: run_id=R error_type=APIStatusError where=x\n"
+synth("20260101T000008Z", [(F2, "failed", [("F2.9 검토본", "Error: [업체] 검토본\n\n" + EXPECT[9:])], None, [])])
+(RUNS / "20260101T000008Z" / "logs").mkdir()
+(RUNS / "20260101T000008Z" / "logs" / "ai.log").write_text(API)                                     # 근거 없음 → vendor/quality 그대로
+synth("20260101T000009Z", [(F2, "failed", [("F2.9 검토본", "Error: [업체] 검토본\n\n" + EXPECT[9:])], None, [])])
+(RUNS / "20260101T000009Z" / "logs").mkdir()
+(RUNS / "20260101T000009Z" / "logs" / "ai.log").write_text(API.replace("where=x", "where=x status_code=402 Insufficient credits"))   # 로그의 402
 con.commit()
 
 out = subprocess.run([sys.executable, report, "reclassify", "all"], env=ENV, capture_output=True, text=True)
@@ -228,6 +236,14 @@ for r, ev in (("20260925T083534Z", "pf:token B 401"), ("20260925T082749Z", "pf:d
     assert "infra/preflight 확정" in t.splitlines()[0] and ev in t, t
     assert DIG(r)["infra"] is True
 
+# 20261007T120103Z: OpenRouter 크레딧 100.04/100 — 회의 분석·프로젝트 분석·채팅이 APIStatusError(로그에 402 글자는 없음, vendor.json 의 잔액이 근거)
+for ref in ("20261007T120103Z#F2.9", "20261007T120103Z#F5.1", "20261007T120103Z#F2.6"):
+    t = why(ref)
+    assert "infra/vendor-credit 확정" in t.splitlines()[0], t
+    assert "vendor.json" in t and "100.04" in t and "APIStatusError" in t, t
+assert CAUSE("20261007T120103Z") == "infra/vendor-credit" and DIG("20261007T120103Z")["infra"] is True
+assert "vendor/quality 확정" in head("20260101T000008Z#F2.9"), why("20260101T000008Z#F2.9")
+assert "infra/vendor-credit 확정" in head("20260101T000009Z#F2.9"), why("20260101T000009Z#F2.9")
 assert "vendor/quality 확정" in head("20260101T000001Z#F1.1")
 assert "test/input 추정" in head("20260101T000002Z#F1.1")
 assert "unknown" in head("20260101T000003Z#F1.1") and "report.md" in why("20260101T000003Z#F1.1")
