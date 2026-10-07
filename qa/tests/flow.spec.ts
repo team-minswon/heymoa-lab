@@ -637,8 +637,8 @@ async function liveClock(page: Page, t0: number) {
       first = ((await (await page.request.get(`/v1/notes/${noteId}/proposals`)).json())?.data?.proposals ?? [])[0];
       polls++;
     }
-  } catch { return; }   // 페이지가 닫힘
-  note("live-time", { ms: first ? Date.now() - t0 : null, kind: first?.kind ?? null, polls });
+  } catch (e) { return note("live-time", { ms: null, polls, error: String(e).split("\n")[0].slice(0, 200) }); }
+  note("live-time", { ms: first ? Date.now() - t0 : null, firstKind: first?.kind ?? null, polls });   // kind 는 events 줄의 칸이라 못 씀
 }
 
 /** 녹음 30초쯤 같은 노트를 두 번째 탭으로 열고, 처음 그린 줄 수보다 줄이 늘어나는지 봅니다. 녹음 대기와 나란히 돕니다. */
