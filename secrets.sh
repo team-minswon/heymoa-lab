@@ -68,9 +68,13 @@ fi
       --secret-id "$id" --query SecretString --output text \
     | python3 -c 'import json,sys
 for k, v in json.load(sys.stdin).items():
+    if k == "AUDIO_S3_BUCKET": continue   # 랩의 것 — 아래에서 씁니다
     # 값에 개행이나 = 가 있으면 여기서 깨집니다. 지금 쓰는 키는 전부 단순 문자열입니다.
     print(f"{k}={v}")'
   done
+  # 버킷 이름은 시크릿이 아니라 랩의 것입니다(L-152 `heymoa-lab`). dev 시크릿에는 옛 `heymoa-lab-audio`(지워져 404)가
+  # 남아 있어, 띄울 때마다 다시 받게 된 뒤(269a078) 녹음 적재가 NoSuchBucket 으로 실패했습니다(20261007T112325Z F1.5).
+  echo "AUDIO_S3_BUCKET=${LAB_AUDIO_BUCKET:-heymoa-lab}"
 } > "$OUT"
 
 chmod 600 "$OUT"
