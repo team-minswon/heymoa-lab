@@ -374,6 +374,14 @@ assert drain(R + "DRAIN ended=5 done=5 queue=0/0 dlq=0/0 outbox=0\n") == [["db-d
 p = subprocess.run([sys.executable, str(report), "drain"], input=R + "DRAIN ended=5 done=4 queue=1/0 dlq=0/0 outbox=0\n", capture_output=True, text=True)
 assert p.stdout.startswith("CHECK db-drain skip 판정 불가 · 앞 판 잔여 7"), p.stdout
 assert drain("DRAIN0 queue=?/? dlq=0/0 outbox=0\n" + OK) == [["db-drain", "pass"]]                  # 시작 값을 못 읽어도 끝이 깨끗하면 통과
+# 큐 넷(회의 분석 queue·프로젝트 분석 pqueue·ai aiqueue·발신 outqueue)과 각 DLQ — 이름이 dlq 로 끝나면 DLQ, 나머지 a/b 는 큐
+ALL = "DRAIN ended=1 done=1 queue=0/0 dlq=0/0 pqueue=0/0 pdlq=0/0 aiqueue=0/0 aidlq=0/0 outqueue=0/0 outdlq=0/0 outbox=0\n"
+assert drain(ALL) == [["db-drain", "pass"]], drain(ALL)
+for bad in ("pqueue=1/0", "pdlq=0/1", "aiqueue=0/1", "outdlq=1/0", "pdlq=?/?"):
+    assert drain(re.sub(rf"{bad.split('=')[0]}=\S+", bad, ALL)) == [["db-drain", "fail"]], bad
+assert drain("DRAIN0 queue=0/0 dlq=0/0 pdlq=1/0 outbox=0\n" + ALL.replace("pdlq=0/0", "pdlq=1/0")) == [["db-drain", "pass"]]   # 앞 판 프로젝트 DLQ
+p = subprocess.run([sys.executable, str(report), "drain"], input=ALL.replace("pdlq=0/0", "pdlq=2/0"), capture_output=True, text=True)
+assert "프로젝트 분석 DLQ 2/0" in p.stdout, p.stdout
 
 # 3단계 넘김 — 판정 불가 · token exp · 「다음」이 제자리 · reclassify 가 딱지도 새 규칙으로
 t = why("20260101T000007Z#F3")

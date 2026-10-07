@@ -700,11 +700,73 @@ export interface QaBaseline {
   steps: QaStep[];
 }
 
+export type VendorUsageSoniox = {
+  /** @nullable */
+  sec: number | null;
+  sessions: number;
+  /** @nullable */
+  usd: number | null;
+  why?: string;
+};
+
+export type VendorUsagePyannote = {
+  /** @nullable */
+  sec: number | null;
+  jobs: number;
+  model: string;
+  /** @nullable */
+  eur: number | null;
+  why?: string;
+};
+
+export type VendorUsageLlmModelsItem = {
+  model: string;
+  calls: number;
+  input: number;
+  cache_read: number;
+  cache_write: number;
+  output: number;
+  unreadable: number;
+  /** @nullable */
+  usd: number | null;
+};
+
+export type VendorUsageLlm = {
+  /** @nullable */
+  usd: number | null;
+  unpriced: string[];
+  why?: string;
+  models: VendorUsageLlmModelsItem[];
+};
+
+/**
+ * 단가는 qa/prices.json(출처·확인 날짜). 값이 null 이면 측정 안 됨(why) 또는 단가 미정
+ */
+export interface VendorUsage {
+  /**
+     * Soniox + 단가 있는 LLM 의 달러 합. pyannote 는 유로라 뺌
+     * @nullable
+     */
+  usd: number | null;
+  /**
+     * prices.json 확인 날짜
+     * @nullable
+     */
+  checked?: string | null;
+  soniox: VendorUsageSoniox;
+  pyannote: VendorUsagePyannote;
+  llm: VendorUsageLlm;
+}
+
 /**
  * qa_runs.digest(report.py 의 digest.json). 원인 카드의 자료 — 폴더·S3 가 없어도 있습니다
  * @nullable
  */
-export type QaRunDetailDigest = { [key: string]: unknown } | null;
+export type QaRunDetailDigest = {
+  /** report.py usage() — 이 실행 로그의 업체 사용량·요금. 로그가 없던 실행은 null·없음 */
+  usage?: VendorUsage | null;
+  [key: string]: unknown;
+ } | null;
 
 export type QaRunDetail = QaRun & ({
   /**

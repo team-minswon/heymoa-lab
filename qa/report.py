@@ -779,13 +779,13 @@ def digest(R: Run, obs: list) -> dict:
          "notrun": sorted(i for i in SPEC.values() if "." in i and i.split(".")[0] in tests and i not in steps),
          "checks": [{"name": c["name"], "verdict": c["verdict"]} for c in R.checks],
          "pf": [{k: i.get(k) for k in ("id", "block", "tag", "ev", "value")} for i in (R.pf or {}).get("items", [])],
-         "obs": obs, "base": base}
+         "obs": obs, "base": base, "usage": usage(R)}
     d["md"] = run_md(R, d, us, cls, ctx)
     return d
 
 
 def run_md(R: Run, d: dict, us, cls, ctx) -> str:
-    tail = ["--", footer(R, d["ref"] or "", d["cause"], ctx.get("base"))]
+    tail = [x for x in [usage_line(d.get("usage"))] if x] + ["--", footer(R, d["ref"] or "", d["cause"], ctx.get("base"))]
     und = [f"{k}({v['undecided'][0].split(' — ')[0]})" for k, v in d["tests"].items() if v.get("undecided")]
     extra = (f" · 판정 불가 {' '.join(und)}" if und else "") + (" · " + " · ".join(d["tags"]) if d["tags"] else "")
     if d["status"] == "pass":
@@ -881,25 +881,139 @@ def db_checks(text: str, test: str) -> list:
     return out
 
 
+QUEUES = {"queue": "회의 분석 큐", "dlq": "DLQ", "pqueue": "프로젝트 분석 큐", "pdlq": "프로젝트 분석 DLQ",
+          "aiqueue": "ai 큐", "aidlq": "ai DLQ", "outqueue": "발신 큐", "outdlq": "발신 DLQ"}
+
+
 def drain_check(text: str) -> tuple:
-    """APP-752·756: 이 실행에서 끝낸 회의가 모두 분석 종결(callback 저장)까지 갔고, 회의 분석 큐·DLQ 와 밀린 아웃박스가 비었나.
-    check.sh --drain 의 `DRAIN ended= done= queue=보임/안보임 dlq=보임/안보임 outbox=` 한 줄. 못 읽은 값(?)은 실패."""
-    m = re.search(r"^DRAIN ended=(\d+) done=(\d+) queue=(\S+)/(\S+) dlq=(\S+)/(\S+) outbox=(\S+)$", text, re.M)
-    if not m:
+    """APP-752·756: 이 실행에서 끝낸 회의가 모두 분석 종결(callback 저장)까지 갔고, 큐·DLQ 와 밀린 아웃박스가 비었나.
+    check.sh --drain 의 `DRAIN ended= done= queue=보임/안보임 dlq=… [pqueue=… pdlq=… aiqueue=… …] outbox=` 한 줄.
+    이름이 dlq 로 끝나면 DLQ(이번 판에 는 만큼만), 나머지는 큐. 못 읽은 값(?)은 실패."""
+    m = re.search(r"^DRAIN ended=(\d+) done=(\d+) (.*?) ?outbox=(\S+)$", text, re.M)
+    if not m or "queue=" not in m.group(3):
         return "fail", "DRAIN 줄 없음"
-    ended, done, *rest = m.groups()
+    ended, done, mid, outbox = m.groups()
+    pairs = lambda s: {k: (x, y) for k, x, y in re.findall(r"(\w+)=([^\s/]+)/(\S+)", s)}
+    now = pairs(mid)
     # 판 시작 때의 DRAIN0: DLQ 는 쌓이기만 하니 이번 판에 는 것만, 큐·아웃박스 잔여는 빠지기 전엔 판정 불가.
-    b = re.search(r"^DRAIN0 queue=(\S+)/(\S+) dlq=(\S+)/(\S+) outbox=(\S+)$", text, re.M)
-    base = [int(v) if v.isdigit() else 0 for v in b.groups()] if b else [0] * 5
-    now = list(rest)
-    if all(v.isdigit() for v in now[2:4]):
-        now[2:4] = [str(max(0, int(now[2]) + int(now[3]) - base[2] - base[3])), "0"]
-    ok = ended == done and all(v == "0" for v in now)
-    left = base[0] + base[1] + base[4]
-    summary = f"종료 {ended} · 종결 {done} · 큐 {rest[0]}/{rest[1]} · DLQ {rest[2]}/{rest[3]}" + (f"(시작 {base[2]}/{base[3]})" if b else "") + f" · 아웃박스 PENDING {rest[4]}"
+    b = re.search(r"^DRAIN0 (.*?) ?outbox=(\S+)$", text, re.M)
+    num = lambda v: int(v) if v.isdigit() else 0
+    base = {k: num(x) + num(y) for k, (x, y) in pairs(b.group(1)).items()} if b else {}
+    ok = ended == done and outbox == "0"
+    for k, (x, y) in now.items():
+        if not (x.isdigit() and y.isdigit()):
+            ok = False
+        elif k.endswith("dlq"):
+            ok &= int(x) + int(y) - base.get(k, 0) <= 0
+        else:
+            ok &= int(x) + int(y) == 0
+    left = sum(v for k, v in base.items() if not k.endswith("dlq")) + (num(b.group(2)) if b else 0)
+    qs = " · ".join(f"{QUEUES.get(k, k)} {x}/{y}" + (f"(시작 {base[k]})" if k.endswith("dlq") and base.get(k) else "") for k, (x, y) in now.items())
+    summary = f"종료 {ended} · 종결 {done} · {qs} · 아웃박스 PENDING {outbox}"
     if not ok and left:
         return "skip", f"판정 불가 · 앞 판 잔여 {left} · {summary}"
     return ("pass" if ok else "fail"), summary
+
+
+# ── 업체 사용량 · 요금 ───────────────────────────────────────────────────────
+# 이 실행의 로그(run.sh 가 시작 시각부터 뜬 logs/*.log)에서만 셉니다. 단가는 qa/prices.json 한 곳(출처·확인 날짜).
+# 줄이 없으면 0 이 아니라 None 과 이유 — 측정 안 됨을 「안 씀」으로 읽지 않게.
+def _kv(line: str, k: str) -> int:
+    m = re.search(rf"\b{k}=(\d+)", line)
+    return int(m.group(1)) if m else 0
+
+
+def vendor_usage(server_log: str, ai_log: str, prices: dict, pyannote_model: str) -> dict:
+    sl, al = server_log.splitlines(), ai_log.splitlines()
+    # Soniox: 「전사 세션 완료 … audioBytes=」 — 서버가 받아 흘린 소리. 16kHz·16bit 모노 = 32,000 B/초.
+    son = [_kv(l, "audioBytes") for l in sl if "전사 세션 완료:" in l]
+    sec = round(sum(son) / 32000, 1) if son else None
+    rate = (prices.get("soniox") or {}).get("usd_per_hour")
+    soniox = {"sec": sec, "sessions": len(son), "usd": sec / 3600 * rate if sec is not None and rate else None,
+              **({} if son else {"why": "server 로그에 「전사 세션 완료」 줄 없음"})}
+    # pyannote: 「합본 준비 완료 … samples=」 — 업체에 보낸 합본(16kHz). 단가는 유로라 달러로 바꾸지 않습니다.
+    jobs = [_kv(l, "samples") for l in sl if "합본 준비 완료:" in l]
+    psec = round(sum(jobs) / 16000, 1) if jobs else None
+    prate = ((prices.get("pyannote") or {}).get("eur_per_hour") or {}).get(pyannote_model)
+    pyannote = {"sec": psec, "jobs": len(jobs), "model": pyannote_model, "eur": psec / 3600 * prate if psec is not None and prate else None,
+                **({} if jobs else {"why": "server 로그에 「합본 준비 완료」 줄 없음"})}
+    # LLM: 실시간 classifier(model_version 의 앞 두 칸) · 실행 지표(모델이 안 찍혀 정책 기본) · 임베딩(model=).
+    models: dict = {}
+    def add(model, inp, cr, cw, out, bad=0):
+        x = models.setdefault(model, {"model": model, "calls": 0, "input": 0, "cache_read": 0, "cache_write": 0, "output": 0, "unreadable": 0})
+        x["calls"] += 1; x["input"] += inp; x["cache_read"] += cr; x["cache_write"] += cw; x["output"] += out; x["unreadable"] += bad
+    policy = (prices.get("policy_model") or {}).get("model", "?")
+    for l in al:
+        if "실시간 classifier 호출:" in l:
+            mv = re.search(r"model_version=(\S+)", l)
+            add("/".join((mv.group(1) if mv else "?").split("/")[:2]), _kv(l, "input_tokens"), _kv(l, "cache_read_tokens"),
+                _kv(l, "cache_write_tokens"), _kv(l, "output_tokens"), int("usage_unreadable=True" in l))
+        elif "실행 지표:" in l:
+            add(policy, _kv(l, "prefill_tokens"), _kv(l, "cache_read_tokens"), _kv(l, "cache_write_tokens"), _kv(l, "output_tokens"),
+                _kv(l, "unreadable_usage_calls"))
+        elif "임베딩 호출:" in l:
+            mm = re.search(r"model=(\S+)", l)
+            add(mm.group(1) if mm else "?", _kv(l, "tokens"), 0, 0, 0)
+    table = (prices.get("llm") or {}).get("models") or {}
+    for x in models.values():
+        pr = table.get(x["model"])
+        # 입력 = 캐시 안 탄 것 + 캐시 읽기 + 캐시 쓰기. reasoning 은 output 에 들어 있습니다(OpenAI usage 규약) — 따로 안 더합니다.
+        x["usd"] = None if not pr else (max(0, x["input"] - x["cache_read"] - x["cache_write"]) * pr.get("prompt", 0)
+                                         + x["cache_read"] * pr.get("cache_read", pr.get("prompt", 0))
+                                         + x["cache_write"] * pr.get("cache_write", pr.get("prompt", 0))
+                                         + x["output"] * pr.get("completion", 0))
+    ms = sorted(models.values(), key=lambda x: -x["calls"])
+    llm = {"models": ms, "usd": sum(x["usd"] for x in ms if x["usd"] is not None) if ms else None,
+           "unpriced": [x["model"] for x in ms if x["usd"] is None], **({} if ms else {"why": "ai 로그에 토큰 줄 없음"})}
+    known = [v for v in (soniox["usd"], llm["usd"]) if v is not None]
+    return {"soniox": soniox, "pyannote": pyannote, "llm": llm, "usd": sum(known) if known else None}
+
+
+def usage(R: "Run") -> dict | None:
+    """실행 폴더의 logs 로 vendor_usage. 로그가 없으면(prune·옛 실행) None."""
+    lg = R.dir / "logs"
+    if not (lg / "server.log").exists():
+        return None
+    rd = lambda f: (lg / f).read_text(errors="replace") if (lg / f).exists() else ""
+    prices = json.loads((ROOT / "qa" / "prices.json").read_text())
+    model = ((R.deploy.get("config") or {}).get("PYANNOTE_MODEL") or prices["pyannote"]["default_model"])
+    return {**vendor_usage(rd("server.log"), rd("ai.log"), prices, model), "checked": prices.get("checked")}
+
+
+def usage_line(u: dict | None) -> str | None:
+    """why 머리 아래 한 줄. 자세히는 `./lab qa why <RUN>#usage`."""
+    if not u:
+        return None
+    s, p, l = u["soniox"], u["pyannote"], u["llm"]
+    part = lambda name, sec, money: f"{name} " + (f"{sec / 60:.1f}분{' ' + money if money else ''}" if sec is not None else "측정 안 됨")
+    tok = sum(x["input"] + x["output"] for x in l["models"])
+    return ("업체  " + part("Soniox", s["sec"], f"${s['usd']:.3f}" if s["usd"] is not None else "")
+            + " · " + part("pyannote", p["sec"], f"€{p['eur']:.3f}" if p["eur"] is not None else "")
+            + " · " + (f"LLM {tok:,}토큰 ${l['usd']:.3f}" + (" + 단가 미정" if l["unpriced"] else "") if l["models"] else "LLM 측정 안 됨")
+            + " · #usage")
+
+
+def usage_md(u: dict | None) -> list:
+    if not u:
+        return ["측정 안 됨 — 이 실행의 로그가 없습니다"]
+    hr = lambda s: f"{s / 3600:.3f}시간({s:.0f}초)"
+    s, p, l = u["soniox"], u["pyannote"], u["llm"]
+    out = ["| 업체 | 사용량 | 요금 |", "|---|---|---|",
+           f"| Soniox 실시간 | " + (f"{hr(s['sec'])} · 세션 {s['sessions']}" if s["sec"] is not None else f"측정 안 됨 — {s['why']}") + " | "
+           + (f"${s['usd']:.4f}" if s["usd"] is not None else "단가 미정" if s["sec"] is not None else "—") + " |",
+           f"| pyannote {p['model']} | " + (f"{hr(p['sec'])} · 작업 {p['jobs']}" if p["sec"] is not None else f"측정 안 됨 — {p['why']}") + " | "
+           + (f"€{p['eur']:.4f}" if p["eur"] is not None else "단가 미정" if p["sec"] is not None else "—") + " |"]
+    if not l["models"]:
+        out.append(f"| LLM | 측정 안 됨 — {l['why']} | — |")
+    for x in l["models"]:
+        tok = f"호출 {x['calls']} · 입력 {x['input']:,}(캐시 읽기 {x['cache_read']:,}·쓰기 {x['cache_write']:,}) · 출력 {x['output']:,}"
+        if x["unreadable"]:
+            tok += f" · 사용량 못 읽음 {x['unreadable']}"
+        out.append(f"| LLM {x['model']} | {tok} | " + (f"${x['usd']:.4f}" if x["usd"] is not None else "단가 미정") + " |")
+    out.append("")
+    out.append(f"달러 합 ${u['usd']:.4f} (Soniox + 단가 있는 LLM. pyannote 는 유로라 따로)" if u["usd"] is not None else "달러 합 — 측정 안 됨")
+    out.append(f"단가 qa/prices.json · 확인 {u.get('checked') or '?'}")
+    return out
 
 
 def observations(R: Run) -> list:
@@ -975,6 +1089,8 @@ def report_md(R: Run, note_ids: list, obs: list, dg: dict | None) -> str:
     db = run / "db.txt"
     if db.exists():
         w(f"## DB 판정 — 노트 `{note_id}`\n\n```\n{db.read_text()[:6000]}\n```\n")
+    w("## 업체 사용량\n")
+    w("\n".join(usage_md((dg or {}).get("usage") if dg else usage(R))) + "\n")
 
     post, get = run / "end-post.json", run / "end-get.json"
     if post.exists() and get.exists():
@@ -1140,6 +1256,8 @@ def render(dg: dict, ref: str | None) -> tuple:
     u = dg["units"].get(ref)
     if u:
         return u["md"], 0
+    if ref == "usage":
+        return "\n".join(usage_md(dg.get("usage"))) + "\n", 0
     if ref in dg["tests"]:
         t = dg["tests"][ref]
         first = next((k for k in dg["units"] if dg["steps"].get(k, {}).get("test") == ref), None)

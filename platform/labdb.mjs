@@ -481,6 +481,19 @@ export function parseSpec(src, spec) {
 /** 두 실행의 단계를 맞춥니다. step_id 가 있으면 id, 옛 행(id 없음)은 id 머리를 뗀 테스트·단계 제목으로 id 를 찾습니다 —
  *  두 실행 어느 쪽이나 `known`(지금 스펙의 parseSpec 단계)에 같은 제목이 있으면 그 id.
  *  test+idx 로는 맞추지 않습니다 — 단계를 끼우거나 조건부 단계가 빠지면 어긋납니다. 행마다 `key` 를 붙여 돌려줍니다. */
+/** 「Soniox 화자」 줄: transcript_segments.tokens 의 startMs·endMs 는 Soniox 스트림(세션) 기준이라 세션 순번(1부터)의 offsetMs 를 더해 회의 축으로 옮깁니다.
+ *  회의 축이면 그 세션 토큰은 세션 시작(offsetMs) 뒤에만 있습니다 — 앞선 토큰이 있을 때만 옮겨서 이미 회의 축인 값은 그대로 둡니다(20261006T103517Z F1 세션 2 칸이 비던 자리).
+ *  ponytail: 세션 안에서 Soniox 스트림이 다시 열리면(인계) 그 뒤 토큰은 어긋납니다 — 그땐 조각(segment) 시작으로 맞춥니다. */
+export function wordsOnNoteAxis(words, sessions) {
+  if (!words?.length) return words;
+  const shift = new Map();
+  for (const [k, s] of sessions.entries()) {
+    const own = words.filter((w) => w[3] === k + 1);
+    if (s.offsetMs > 0 && own.some((w) => w[0] < s.offsetMs - 500)) shift.set(k + 1, s.offsetMs);
+  }
+  return words.map((w) => (shift.has(w[3]) ? [w[0] + shift.get(w[3]), w[1] + shift.get(w[3]), w[2], w[3]] : w));
+}
+
 export function alignSteps(steps, base = [], known = []) {
   const text = (s) => s.idx < 0 ? bare(s.test) : `${bare(s.test)} › ${bare(s.title)}`;
   const idOf = new Map();

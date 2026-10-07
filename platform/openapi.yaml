@@ -632,13 +632,63 @@ components:
         - type: object
           required: [files, checks, deployment, s3, steps, baseline, digest]
           properties:
-            digest: { type: [object, "null"], additionalProperties: true, description: "qa_runs.digest(report.py 의 digest.json). 원인 카드의 자료 — 폴더·S3 가 없어도 있습니다" }
+            digest:
+              type: [object, "null"]
+              additionalProperties: true
+              description: "qa_runs.digest(report.py 의 digest.json). 원인 카드의 자료 — 폴더·S3 가 없어도 있습니다"
+              properties:
+                usage: { anyOf: [{ $ref: "#/components/schemas/VendorUsage" }, { type: "null" }], description: "report.py usage() — 이 실행 로그의 업체 사용량·요금. 로그가 없던 실행은 null·없음" }
             files: { type: array, items: { $ref: "#/components/schemas/QaFile" } }
             checks: { type: array, items: { $ref: "#/components/schemas/QaCheck" } }
             deployment: { anyOf: [{ $ref: "#/components/schemas/Deployment" }, { type: "null" }] }
             s3: { type: string, pattern: "^s3://" }
             steps: { type: array, items: { $ref: "#/components/schemas/QaStep" } }
             baseline: { anyOf: [{ $ref: "#/components/schemas/QaBaseline" }, { type: "null" }], description: 같은 조합에서 이 실행 전의 마지막 통과 }
+    VendorUsage:
+      type: object
+      description: "단가는 qa/prices.json(출처·확인 날짜). 값이 null 이면 측정 안 됨(why) 또는 단가 미정"
+      required: [soniox, pyannote, llm, usd]
+      properties:
+        usd: { type: [number, "null"], description: Soniox + 단가 있는 LLM 의 달러 합. pyannote 는 유로라 뺌 }
+        checked: { type: [string, "null"], description: prices.json 확인 날짜 }
+        soniox:
+          type: object
+          required: [sec, sessions, usd]
+          properties:
+            sec: { type: [number, "null"] }
+            sessions: { type: integer }
+            usd: { type: [number, "null"] }
+            why: { type: string }
+        pyannote:
+          type: object
+          required: [sec, jobs, model, eur]
+          properties:
+            sec: { type: [number, "null"] }
+            jobs: { type: integer }
+            model: { type: string }
+            eur: { type: [number, "null"] }
+            why: { type: string }
+        llm:
+          type: object
+          required: [models, usd, unpriced]
+          properties:
+            usd: { type: [number, "null"] }
+            unpriced: { type: array, items: { type: string } }
+            why: { type: string }
+            models:
+              type: array
+              items:
+                type: object
+                required: [model, calls, input, cache_read, cache_write, output, unreadable, usd]
+                properties:
+                  model: { type: string }
+                  calls: { type: integer }
+                  input: { type: integer }
+                  cache_read: { type: integer }
+                  cache_write: { type: integer }
+                  output: { type: integer }
+                  unreadable: { type: integer }
+                  usd: { type: [number, "null"] }
     QaRunning:
       type: object
       required: [id, jobId, actor, slot, combo, at, runId, state, source, deploymentId]

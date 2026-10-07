@@ -28,7 +28,7 @@ import { dirname, extname, join, resolve, sep, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { request as httpRequest } from "node:http";
-import { INFRA, KEEP, PERIOD_OF_SLOT, QA_S3, alignSteps, baselineRun, behind, comboCounts, comboInfra, comboRuns, ecrImages, kst, openDb, parseSpec, ulid, prunePlan, qaAbandon, qaCancelQueued, qaDispatch, qaEnqueue, qaNote, qaReap } from "./labdb.mjs";
+import { INFRA, KEEP, PERIOD_OF_SLOT, QA_S3, alignSteps, baselineRun, behind, comboCounts, comboInfra, comboRuns, ecrImages, kst, openDb, parseSpec, ulid, prunePlan, qaAbandon, qaCancelQueued, qaDispatch, qaEnqueue, qaNote, qaReap, wordsOnNoteAxis } from "./labdb.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
@@ -931,7 +931,9 @@ async function runSound(id, slot) {
   const log = await readFile(join(RUNS, id, "logs", "server.log"), "utf8").catch(() => "");
   for (const m of log.matchAll(/sessionId=(\w+), seal=\w+, audioSamples=\d+, captureSpanSamples=\d+, elapsedMs=(\d+), headMs=(\d+), tailMs=(\d+)/g))
     seal.set(m[1], { elapsedMs: +m[2], headMs: +m[3], tailMs: +m[4] });
-  return { notes: notes.map((n) => ({ ...n, sessions: n.sessions.map(({ objs, ch, ...x }) => ({ ...x, cap0: objs?.[0]?.[1] ?? 0, ...seal.get(x.id) })) })), ...(gone && { gone }), ...(sec && { script: { sec } }) };
+  // words 는 굳힌 sound.json 에도 Soniox 스트림 기준으로 남아 있어 여기서 회의 축으로 옮깁니다(DB 를 다시 안 봐도 옛 실행이 고쳐짐).
+  return { notes: notes.map((n) => ({ ...n, words: wordsOnNoteAxis(n.words, n.sessions),
+    sessions: n.sessions.map(({ objs, ch, ...x }) => ({ ...x, cap0: objs?.[0]?.[1] ?? 0, ...seal.get(x.id) })) })), ...(gone && { gone }), ...(sec && { script: { sec } }) };
 }
 /** QA 가 브라우저 마이크(파일 재생)로 흘리는 원고 wav. qa/playwright.config.ts 의 QA_AUDIO 기본값을 읽습니다(run.sh 는 QA_AUDIO 를 바꾸지 않음). */
 async function scriptWav() {

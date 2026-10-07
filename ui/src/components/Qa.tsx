@@ -12,7 +12,7 @@ import {
   useGetQaRunSound, useGetQaRunSuspense, useGetQaSuspense,
 } from "@/api/gen";
 import {
-  encPath, qaFile, type ComboEntry, type Deployment, type Qa, type QaFile, type QaHistory, type QaQuery, type QaRun, type QaRunDetail, type QaStep,
+  encPath, qaFile, type ComboEntry, type Deployment, type Qa, type QaFile, type QaHistory, type QaQuery, type QaRun, type QaRunDetail, type QaStep, type VendorUsage,
 } from "@/lib/api";
 import { identColor, speakerColor } from "@/lib/palette";
 import type { Env } from "@/lib/lab";
@@ -386,7 +386,22 @@ type Digest = {
   units?: Record<string, { rule: string; sure: string; kind: string; line: string; hist?: string; md: string }>;
   checks?: { name: string; verdict: string }[];
   obs?: { id: string; text: string; streak: number }[];
+  usage?: VendorUsage | null;
 };
+
+/** 업체 사용량 한 칸. 자세히는 hover(`./lab qa why <RUN>#usage` 와 같은 내용). 값이 없으면 측정 안 됨·단가 미정을 그대로 말합니다. */
+function UsageChip({ u }: { u?: VendorUsage | null }) {
+  if (!u) return null;
+  const min = (s: number | null) => (s == null ? "측정 안 됨" : `${(s / 60).toFixed(1)}분`);
+  const tip = [
+    `Soniox ${min(u.soniox.sec)}${u.soniox.why ? ` — ${u.soniox.why}` : ` · 세션 ${u.soniox.sessions}`}${u.soniox.usd != null ? ` · $${u.soniox.usd.toFixed(4)}` : ""}`,
+    `pyannote ${u.pyannote.model} ${min(u.pyannote.sec)}${u.pyannote.why ? ` — ${u.pyannote.why}` : ` · 작업 ${u.pyannote.jobs}`}${u.pyannote.eur != null ? ` · €${u.pyannote.eur.toFixed(4)}` : u.pyannote.sec != null ? " · 단가 미정" : ""}`,
+    ...(u.llm.models.length ? u.llm.models.map((m) => `${m.model} 호출 ${m.calls} · 입력 ${m.input.toLocaleString()} · 출력 ${m.output.toLocaleString()}${m.usd != null ? ` · $${m.usd.toFixed(4)}` : " · 단가 미정"}`) : [`LLM 측정 안 됨 — ${u.llm.why ?? ""}`]),
+    `단가 qa/prices.json · ${u.checked ?? "?"}`,
+  ].join("\n");
+  const head = [u.usd != null && `$${u.usd.toFixed(3)}`, u.pyannote.eur != null && `€${u.pyannote.eur.toFixed(3)}`].filter(Boolean).join(" · ");
+  return <span className="cursor-help" data-tip={tip}>업체 {head || "측정 안 됨"}</span>;
+}
 /** digest md 의 한 칸(`증거  …` 과 그 밑 6칸 들여쓴 줄들). */
 function mdField(md: string, name: string): string[] {
   const out: string[] = [];
@@ -734,6 +749,8 @@ function SoundLanes({ run, test, start, T, total, playing, onSeek, events, silen
     const x0 = Math.max(0, a), x1 = Math.min(total, b);
     return x1 <= x0 ? "0%" : `${Math.max(0.2, ((x1 - x0) / (total || 1)) * 100)}%`;
   };
+  // 줄이 비면 망가진 것처럼 안 보이게 까닭을 적습니다(측정 안 됨 ≠ 그리기 실패).
+  const empty = (why: string) => <span className="absolute inset-0 pl-1 text-[11px] leading-[14px] text-white/40">{why}</span>;
   const row = (label: React.ReactNode, children: React.ReactNode, hint: string) => (
     <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
       <span className="cursor-help text-[11px] text-white/60" data-tip={hint}>{label}</span>
@@ -752,6 +769,7 @@ function SoundLanes({ run, test, start, T, total, playing, onSeek, events, silen
           data-tip={guess(x.id) ? `원고(추정) · ${why} — 원고 wav 를 ${notes.length ? "세션" : `${x.id}`} 시작에 놓음` : `세션 ${x.id} · ${x.dur.toFixed(1)}초`}
           className={cn("absolute top-0 h-full cursor-pointer rounded-[2px]", guess(x.id) ? "border border-dashed border-white/50" : "bg-white/35")}
           style={{ left: pct(x.at), width: w(x.at, x.end) }} />)}
+        {sess.every((x) => x.dur <= 0) && empty("없음 — 서버에 쌓인 소리 0초(오디오 적재 실패)")}
       </>, "서버가 실제로 받은 녹음 구간 — 막대 하나가 녹음 세션 하나, 빈칸은 중지. 이름을 누르면 소리 끔/켬")}
       {notes.length > 0 && row("전사", <>
         {notes.flatMap((n) => n.segments.map(([a, b, spk, text], i) => {
@@ -761,12 +779,13 @@ function SoundLanes({ run, test, start, T, total, playing, onSeek, events, silen
             className={cn("absolute top-0 h-full cursor-pointer rounded-[2px] border-white", b - a > 60000 ? "border-2" : "border-r")}
             style={{ left: pct(x), width: w(x, y), background: spk ? speakerColor(spk) : "rgba(255,255,255,.3)" }} />;
         }))}
+        {notes.every((n) => !n.segments.length) && empty("없음 — 전사 조각 0")}
       </>, "STT(Soniox) 전사 조각 — 막대 하나가 문장 하나, 색은 최종 배정된 화자. 60초 넘는 조각은 굵은 테두리")}
       {notes.length > 0 && row("화자", <>
         {notes.flatMap((n) => n.turns.flatMap(([a, b, spk], i) => spans(n, a, b).map(([x, y], j) =>
           <button key={`${n.id}${i}-${j}`} type="button" onClick={() => onSeek(x)} data-tip={`${spk} · ${((b - a) / 1000).toFixed(1)}초`}
             className="absolute top-0 h-full cursor-pointer rounded-[2px]" style={{ left: pct(x), width: w(x, y), background: speakerColor(spk) }} />)))}
-        {notes.every((n) => !n.turns.length) && <span className="absolute inset-0 pl-1 text-[11px] leading-[14px] text-white/40">결과 없음</span>}
+        {notes.every((n) => !n.turns.length) && empty("없음 — 화자 분리 결과 없음(실패·회의 미종료·삭제)")}
       </>, "pyannote 화자 분리 구간 — 색은 pyannote 가 본 화자. 위 전사 줄과 색이 다르면 매핑이 어긋난 자리")}
     </div>
   );
@@ -1154,6 +1173,7 @@ export function QaRunView({ id, tab: tabParam, base, onBase, at, shot, sync, t, 
           <Id id={run.dataGenId} className="text-dim" onOpen={run.dataGenId ? () => onIdent(run.dataGenId!) : undefined} />
           {run.tags.map((x) => <span key={x}>{x}</span>)}
           <When iso={run.at} /><span>{dur(run.wallMs ?? run.ms)}</span>
+          <UsageChip u={dg?.usage} />
           {run.note && <span className="text-faint">{kstText(run.note)}</span>}
         </span>
         <span className="flex-1" />

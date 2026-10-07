@@ -3,7 +3,7 @@ import { getGetQaFileUrl, type GetQaParams, type RefsBranchesItem, type RefsPast
 
 export type {
   Catalog, ComboEntry, DataGen, Deployment, FlowStep, FlowTest, Ident, PostCheck, Qa, QaBaseline, QaCheck, QaFile,
-  QaHistory, QaQueued, QaRun, QaRunDetail, QaRunning, QaStep, Refs, Sha3,
+  QaHistory, QaQueued, QaRun, QaRunDetail, QaRunning, QaStep, Refs, Sha3, VendorUsage,
 } from "@/api/gen";
 export type Branch = RefsBranchesItem;
 export type Past = RefsPastItem;

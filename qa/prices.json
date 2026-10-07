@@ -1,0 +1,23 @@
+{
+  "checked": "2026-10-07",
+  "soniox": {
+    "usd_per_hour": 0.12,
+    "source": "Soniox 실시간 전사 단가 — 사용자 확인(2026-10)"
+  },
+  "pyannote": {
+    "eur_per_hour": { "precision-3": 0.112, "community-1": 0.035 },
+    "default_model": "precision-3",
+    "source": "https://www.pyannote.ai/pricing 종량(배치) 단가, 유로. 기본 모델은 heymoa-server application.yml diarization.pyannote.model ${PYANNOTE_MODEL:precision-3}"
+  },
+  "llm": {
+    "source": "https://openrouter.ai/api/v1/models 의 pricing(토큰당 USD). 272k 넘는 프롬프트 단가는 안 씁니다(호출이 수천 토큰)",
+    "models": {
+      "openai/gpt-6-luna": { "prompt": 1e-7, "completion": 5e-7, "cache_read": 1e-8, "cache_write": 1.25e-7 },
+      "openai/text-embedding-3-small": { "prompt": 2e-8 }
+    }
+  },
+  "policy_model": {
+    "model": "openai/gpt-6-luna",
+    "source": "ai 「실행 지표」 줄에는 모델이 안 찍힘 — heymoa-ai 9559bdf 정책(meeting-analysis.yml·project-analysis.yml·profiles.yml)의 모델"
+  }
+}
