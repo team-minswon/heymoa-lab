@@ -109,7 +109,7 @@ def main() -> int:
         # 대표 동선(F1)이 만든 노트. test 가 없는 옛 줄은 title 없는 note 가 F1 것입니다.
         notes = [re.sub(r"\?.*", "", e["url"]).rstrip("/").rsplit("/", 1)[-1] for e in events
                  if e.get("kind") == "note" and "title" not in e and e.get("test", "F1") == "F1"]
-    src = run / "lines.txt" if (run / "lines.txt").exists() else Path(__file__).parent / "audio/lines.txt"
+    src = run / "lines.txt" if (run / "lines.txt").exists() else Path(__file__).parent / "audio/lines-v2.txt"
     script = read_script(src.read_text())
     if not notes:
         f1 = [e for e in events if e.get("test") == "F1"]

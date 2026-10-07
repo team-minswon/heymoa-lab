@@ -1,20 +1,17 @@
 #!/usr/bin/env bash
-# lines.txt → meeting-3p-v1.wav. macOS 동봉 `say` 로 만듭니다(리눅스 박스에는 없음 — 맥에서 만들어 올립니다).
-# 줄 형식: 목소리|문장[|겹침초]. 겹침초가 있으면 앞 줄이 끝나기 그만큼 전에 시작해 끼어듭니다(소리를 더함). 없으면 0.7초 쉼.
-# 48kHz mono PCM16. flow.spec F1.4 가 원고 전체를 한 번 흘리는 시간 안에 끝나야 합니다.
 set -euo pipefail
 cd "$(dirname "$0")"
-RATE="${RATE:-225}" OUT="${1:-meeting-3p-v1.wav}"
+RATE="${RATE:-190}" OUT="${1:-meeting-3p-v2.wav}"
 T=$(mktemp -d); i=0
 while IFS='|' read -r v t o; do
   i=$((i+1)); case $v in Reed|Rocko) v="$v (한국어(한국))";; esac
   say -v "$v" -r "$RATE" -o "$T/$(printf %02d $i).wav" --data-format=LEI16@48000 "$t"
   echo "${o:-}" > "$T/$(printf %02d $i).overlap"
-done < lines.txt
+done < lines-v2.txt
 python3 - "$T" "$OUT" <<'PY'
 import array, glob, sys, wave
 src, out = sys.argv[1:]
-R, gap = 48000, int(48000 * 0.7)
+R, gap = 48000, int(48000 * 0.9)
 mix, end, marks = array.array("i"), 0, []
 for f in sorted(glob.glob(f"{src}/*.wav")):
     w = wave.open(f); pcm = array.array("h", w.readframes(w.getnframes()))

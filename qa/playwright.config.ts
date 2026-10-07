@@ -24,7 +24,7 @@ export default defineConfig({
       args: [
         "--use-fake-device-for-media-stream",
         "--use-fake-ui-for-media-stream",
-        `--use-file-for-fake-audio-capture=${process.env.QA_AUDIO ?? "/qa/audio/meeting-3p-v1.wav"}`,
+        `--use-file-for-fake-audio-capture=${process.env.QA_AUDIO ?? "/qa/audio/meeting-3p-v2.wav"}`,
         "--autoplay-policy=no-user-gesture-required",
       ],
     },

@@ -110,7 +110,7 @@ PY
 )"
   NOTE="$(printf '%s\n' "$PAIRS" | awk 'NF {printf "%s ", $1}')"
   : > "$RUN/db.txt"
-  cp audio/lines.txt "$RUN/" 2>/dev/null
+  cp audio/lines-v2.txt "$RUN/lines.txt" 2>/dev/null
   if [ "$CODE" -lt 128 ] && [ "${BLOCKED:-0}" = 0 ]; then
     while read -r n t k; do
       [ -n "$n" ] || continue; echo "######## $n" >> "$RUN/db.txt"
