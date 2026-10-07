@@ -101,6 +101,8 @@ td code { overflow-wrap: anywhere }
     <tr><td class="n">실패 시각의 로그</td><td>펼친 단계의 「로그 창」: 단계 시각 ±5초의 server·ai·web·브라우저를 합쳐 경고 이상·노트·세션 줄. 「전체」로 창 안 전부. 옛 실행은 창이 「추정」</td><td><code>/qa/run/ID?tab=logs&amp;at=F1.8</code></td></tr>
     <tr><td class="n">캡처·영상 크게</td><td>누르면 같은 페이지에서 크게. ←/→ · 스와이프 · Esc · 뒤로가기</td><td><code>/qa/run/ID?shot=steps/F1.8-….png</code></td></tr>
     <tr><td class="n">두 계정 동시 보기</td><td>영상 탭의 「S1 동시 보기」: A·B 를 한 막대로. 막대 눈금 = 단계(빨강 = 실패). 시작은 <code>events.jsonl</code> 의 <code>video-start</code>, 없는 옛 실행은 파일 시각으로 어림(「추정」)</td><td><code>/qa/run/ID?sync=S1&amp;t=53</code></td></tr>
+    <tr><td class="n">영상 아래 줄</td><td>소리 · Soniox 전사 · Soniox 화자 · pyannote. 회의 축(세션을 이어 붙인 시각)을 세션마다 벽시계에 놓음. 비면 「없음 — 까닭」(소리 0초 · 전사 0 · 기능 전 실행 · 화자 분리 결과 없음)</td><td><code>/qa/run/ID?tab=video&amp;shot=…</code></td></tr>
+    <tr><td class="n">업체 사용량</td><td>실행 상세 머리 「업체 $… · €…」 — hover 에 Soniox 시간 · pyannote 시간 · LLM 모델별 토큰·요금. 이 실행 로그만 셈, 줄이 없으면 「측정 안 됨」, 단가는 <code>qa/prices.json</code></td><td><code>./lab qa why ID#usage</code></td></tr>
     <tr><td class="n">지난 기간 기록</td><td>QA → 기록의 「지금 기간」을 「지난 기간 포함」으로. 줄마다 「지난」 표시</td><td><code>/qa?env=N&amp;period=all</code></td></tr>
     <tr><td class="n">두 버전 비교</td><td>두 배포에서 같은 조합을 돌린 뒤, 한쪽 실행 상세 → 요약의 「기준」에서 다른 쪽 실행. SHA 차이 · 단계별 소요 · 새 실패</td><td><code>/qa/run/ID?base=ID</code></td></tr>
     <tr><td class="n">누가 무엇을</td><td>활동 — 관제에서 누른 것과 터미널 <code>lab</code> 이 한 줄씩</td><td><code>/activity</code></td></tr>
@@ -260,7 +262,7 @@ td code { overflow-wrap: anywhere }
     <tr><td class="n">화면 표기</td><td>접두 + 짧은 꼬리. hover 전체 · 클릭 복사 — <code>ui/src/components/Id.tsx</code></td></tr>
     <tr><td class="n">시각</td><td>lab 의 시각 표시는 한국 시간. 저장·식별자(ISO · RUN ID · ULID · S3 경로)는 UTC. <code>./lab db show</code> 는 저장된 행 그대로라 UTC(Z). <code>20260925T025638Z</code> 까지의 <code>report.md</code> 타임라인은 UTC — 첫 줄에 <code>MM-DD</code> 가 없는 것</td></tr>
     <tr><td class="n">정본</td><td>관제 DB <code>platform/data/lab.db</code>. 쓰는 길은 <code>platform/labdb.mjs</code> 하나</td></tr>
-    <tr><td class="n">조회</td><td><code>./lab deploys N</code> · <code>./lab db show &lt;id&gt;</code> · <code>./lab db show F1.8</code> (단계·테스트의 업체 모드별 최근 20회)</td></tr>
+    <tr><td class="n">조회</td><td><code>./lab deploys N</code> · <code>./lab db show &lt;id&gt;</code> · <code>./lab db show F1.8</code> (단계·테스트의 최근 20회)</td></tr>
     <tr><td class="n">요청 ≠ 실제</td><td>배포 <code>failed</code>, 비0 종료. 그 위에서 QA 안 돔</td></tr>
   </table></div>
 </section>
@@ -273,7 +275,8 @@ td code { overflow-wrap: anywhere }
     <div class="flow-row"><b>web</b><span><code>pnpm build &amp;&amp; pnpm start</code> · 기본으로 뜸</span></div>
     <div class="flow-row"><b>postgres</b><span>pgvector/pg18 · database 둘(heymoa · heymoa_ai)</span></div>
     <div class="flow-row"><b>valkey</b><span>캐시</span></div>
-    <div class="flow-row"><b>ministack</b><span>SQS 대역</span></div>
+    <div class="flow-row"><b>ministack</b><span>SQS 대역(큐 넷 · 각 DLQ) · SES 받는 곳</span></div>
+    <div class="flow-row"><b>llm-delay</b><span>LLM 지연 프록시 — <code>./lab set N LLM_DELAY_SEC=…</code> 일 때 ai 가 거침</span></div>
   </div>
   <p class="dim">메모리 상한 <code>compose.yml</code> · 지금 값 <code>./lab doctor N</code></p>
 </section>

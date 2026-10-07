@@ -37,7 +37,7 @@ qa/run.sh 1 smoke            # 조합: qa/run.sh --list. seed(QA 계정·토큰)
 | 기간 | 그 기간 첫 배포의 `dep_<ULID>` (`deployments.period`) | `lab up` 부터 `lab down` 까지. `restart`·다시 `up` 은 같은 기간, 내렸다 올리면 새 기간. 관제 화면의 기록은 지금 기간만 보입니다 |
 
 - **정본**: 관제 DB `platform/data/lab.db`(SQLite, git 밖). 쓰는 길은 `platform/labdb.mjs` 하나 — `lab`·`qa/run.sh` 가 부릅니다. 관제는 읽기만.
-- **보기**: `./lab deploys [N]` · `./lab db runs` · `./lab db show <dep_…|data_…|RUN ID>` · `./lab db show F1.8`(그 단계의 업체 모드별 최근 20회) · `node platform/labdb.mjs help`
+- **보기**: `./lab deploys [N]` · `./lab db runs` · `./lab db show <dep_…|data_…|RUN ID>` · `./lab db show F1.8`(그 단계의 최근 20회) · `node platform/labdb.mjs help`
 - 🔴 **요청≠실제면 실패입니다.** `up`·`restart` 가 끝에 컨테이너를 읽어 요청 SHA 와 견주고, 다르면 배포를 `failed` 로 남기고 **비0 으로 끝납니다.** `lab` 이 도중에 죽어도(`die`) 그 배포는 `failed` 로 남습니다.
 - 🔴 **실패 배포 위에서는 QA 가 안 돕니다** — `run.sh` 의 사전 점검 `pf:deploy` 가 막고, 그 실행은 RUN id·`infra/preflight`·`pf:deploy <dep_ID>` 로 목록에 남습니다(`QA_ALLOW_FAILED_DEPLOY=1` 로 넘김). 관제 「실행」도 같습니다.
 - web 은 소스 HEAD 가 **컨테이너 기동 뒤에** 바뀌었으면 옛 빌드로 봅니다(실제 SHA 없음). `up`·`restart` 는 그때 web 만 다시 만듭니다.
@@ -71,7 +71,8 @@ qa/run.sh 1 smoke            # 조합: qa/run.sh --list. seed(QA 계정·토큰)
 | `proxy sync` 에 `LAB_DOMAIN` 이 필요 | `LAB_DOMAIN=realillust.com ./lab proxy sync` |
 | IMDS hop limit 이 2 | 2026-09-23 확인. 바꾸는 법은 RUNBOOK B-1 (EC2 변경 — 승인 필요) |
 | `up 1 … web=<SHA>` 가 ✗ 를 찍고도 옛 web 이 계속 돌았고 그 위의 QA 결과가 옛 web 것이었음 | 고침 — 배포가 `failed` 로 남고 QA 가 거기서 안 돕니다. 워크트리를 제자리에서 옮기면 web 을 다시 만듭니다(2026-09-23) |
-| `python3 check-docs.py` 가 ✗ 4곳 | `결정사항.md` 의 옛 `lab smoke` 언급. 이력이라 안 고쳤습니다 |
+| `python3 check-docs.py` 가 ✗ | `결정사항.md` 의 옛 언급 등. 이력이라 안 고쳤습니다 |
+| `lab up` 이 시크릿을 매번 다시 받으며(269a078) dev 시크릿의 옛 버킷 이름 `heymoa-lab-audio`(지워짐)로 녹음 적재가 `NoSuchBucketException` → 중지가 안 끝남(20261007T112325Z) | 고침 — `secrets.sh` 가 `AUDIO_S3_BUCKET` 은 받지 않고 랩 것(`heymoa-lab`, L-152, `LAB_AUDIO_BUCKET`)을 씁니다 |
 
 ## 부작용 없이 확인하는 것
 

@@ -41,19 +41,11 @@ aws s3 sync s3://heymoa-lab/qa/runs/<ID>/ ~/Desktop/heymoa/lab-evidence/qa-runs/
 
 ## 조합
 
-정본은 `run.sh` 맨 위 `COMBOS` — `qa/run.sh --list`. 고를 테스트만 보기: `qa/run.sh 1 <조합> --list`.
+정본은 `run.sh` 맨 위 `COMBOS` — `qa/run.sh --list`(그 순서가 관제 카드 순서). 고를 테스트만 보기: `qa/run.sh 1 <조합> --list`. 뜻은 [README.md](README.md) 표.
 
-| 조합 | 무엇 |
-|---|---|
-| `smoke` | 기본 흐름 — 대표 동선 1·2 · 회의 분석(F2.3·F2.9) · 프로젝트 분석(F5) · 채팅(F3·F4) (`flow.spec.ts`) |
-| `two-accounts` | 두 계정 충돌 — 녹음 중엔 아무도 못 끝냄 → 중지 뒤 상대가 종료 · 번갈아 녹음 (`special.spec.ts`) |
-| `all` | 전체 — 위 둘 |
-| `delete` | 노트 삭제 — L1(회의 하나 녹음·종료) → D1 분석 전 노트(녹음·중지만) 삭제 204 → D2 L1 노트의 검토본이 생기면 삭제 409 `NOTE_ANALYZED`·노트 그대로 (`lab-verify` + `note-delete.spec.ts`). server 가 APP-759(dev 12027ce6) 이상이어야 D2 가 통과 |
-| `invite` | 초대 — A 가 새 워크스페이스에 B 를 초대 → B 가 알림에서 수락 (`invite.spec.ts`, 업체 비용 0). `all` 에는 안 넣습니다 |
-| `explore` | `QA_PATH` 를 열어 접근성 트리만 (라벨 찾기) |
-
-세트가 필요한 조합은 환경을 바꾸지 않고, 환경 `.env` 에 세트의 줄이 없으면 `./lab up N --from <세트>` 로 띄우라며 멈춥니다.
-지금 세트가 필요한 조합은 없습니다.
+- **「전체」(`all`) = 정기 회귀 전부.** 도구(`TOOLS`, 지금 `explore`)를 뺀 모든 조합의 스펙 합집합을 `run.sh` 가 만들어 맨 앞에 둡니다 — 손으로 적지 않아 조합을 더하고 빼도 안 어긋납니다.
+- 새 흐름은 단위·IT 가 못 보는 것(진짜 업체·진짜 큐·서비스 사이 시간·화면)일 때만 더합니다(루트 CLAUDE.md 「검증」).
+- 세트가 필요한 조합은 환경 `.env` 에 세트의 줄이 없으면 `./lab up N --from <세트>` 로 띄우라며 멈춥니다. 지금 세트가 필요한 조합은 없습니다.
 
 ## 실패를 물으면
 
@@ -64,7 +56,7 @@ aws s3 sync s3://heymoa-lab/qa/runs/<ID>/ ~/Desktop/heymoa/lab-evidence/qa-runs/
 5. 답은 네 줄로 한다: 규칙 id · 한 줄 · 증거(파일:줄 그대로) · 다음 행동. 분류가 틀렸으면 qa/report.py RULES 의 몇 번째인지 적어 보고한다. 이슈는 만들지 않는다.
 
 `./lab qa why <RUN>[#<ref>]` 는 읽기만 합니다 — DB(`qa_runs.digest`) → 로컬 `digest.md` → S3 순서라 prune·S3 만료 뒤에도 요약은 열립니다.
-ref 는 테스트 `F1` · 단계 `F1.8` · 판정 `chk:transcript` · 관찰 `obs:dup-task` · 사전 점검 `pf:token`. 모르는 ref 면 exit 2 와 그 실행의 ref 목록.
+ref 는 테스트 `F1` · 단계 `F1.8` · 판정 `chk:transcript` · 관찰 `obs:dup-task` · 사전 점검 `pf:token` · 업체 사용량 `usage`. 모르는 ref 면 exit 2 와 그 실행의 ref 목록.
 `--log [N]`(단계 창 ±5초의 경고 이상, 3KB 이하) · `--full`(Error details 전체·소스 ±5줄·실패 URL)은 원자료(로컬 20건·S3 7일)가 있을 때만. `why last [N]` 은 마지막 실패.
 분류 규칙은 `qa/report.py` 의 `RULES` 한 표(위에서부터 처음 맞는 것, 픽스처가 있는 것만). 틀렸으면 그 실행 조각을 `qa/fixtures/` 에 넣고 `qa/test_report.py` 에서 빨간 것을 먼저 본 뒤 고치고 `./lab qa reclassify all`.
 
@@ -80,7 +72,7 @@ ref 는 테스트 `F1` · 단계 `F1.8` · 판정 `chk:transcript` · 관찰 `ob
 
 | 이름 | 어디서 | 통과 |
 |---|---|---|
-| 전사 대조 `transcript` | `run.sh` 뒤 `transcript_check.py` — 원고(`audio/lines.txt`)와 실시간 전사 | 기준(파일 맨 위 상수) 미달이면 **실행 실패** |
+| 전사 대조 `transcript` | `run.sh` 뒤 `transcript_check.py` — 원고(`run.sh` 가 실행 폴더에 복사한 `lines.txt`)와 실시간 전사 | 기준(파일 맨 위 상수) 미달이면 **실행 실패** |
 | 채팅 담당자 `chat-assignee` | F2.8 — 현재 회의 범위 채팅에 「누가 무슨 할 일을 맡았어? 담당자 이름으로 알려줘」 | 답에 「박지훈」이나 「이서연」이 있고 「확인되지 않」·「발화자」가 없음. `expect.soft` 라 멈추지 않고 실패로 셉니다 |
 | DB `db-closed:<T>` (F1·S1·S4) | `check.sh N 노트 <T>` 끝의 `CHECK` 줄(판정 본체는 `report.py checks`) | 회의 ENDED · 열린 세션 0 · 오디오가 있는 세션마다 COMMITTED bytes>0 |
 | `db-segments:F1` | 〃 | 전사 조각 > 0 |
@@ -90,19 +82,21 @@ ref 는 테스트 `F1` · 단계 `F1.8` · 판정 `chk:transcript` · 관찰 `ob
 | `db-s4-turns:S4` | 〃 | 세션 소유가 A→B 로 교대, 시간이 겹치지 않음, `note_offset_ms` 가 늘어남 |
 | 초대 메일 `mail:I1` | `run.sh` — 발송이 켜진 실행에서 I1.2 가 초대를 만들었을 때(메일을 못 받아 I1.3 이 시간 초과여도 냅니다) | server 로그의 「초대 이메일 발송 완료」 수 ≤ ministack 이 이 실행 동안 받은 수. 많으면 어딘가 딴 데로 나간 것 |
 | `db-deleted:D1` | `check.sh N 노트 D1` — 지운 노트의 흔적. 정리가 아웃박스 → ai 큐로 몇 초 걸려 60초까지 다시 봅니다 | server `note_id` 열이 있는 표 전부 + `notes` · ai 같은 표(묘비 `deleted_notes` 는 설계대로 남아 뺌) · S3 `s3://$AUDIO_S3_BUCKET/notes/{id}/` 가 모두 0. S3 를 못 읽으면(-1) 실패 |
-| `db-drain` | 실행마다 한 줄 — `check.sh N --drain <이 실행의 노트…>`. 도는 중이면 `QA_DRAIN_SEC`(기본 300)까지 10초마다 다시 봅니다 | 이 실행에서 `ENDED` 인 노트 수 = 결과(`callback_body`)가 저장된 노트 수(거절·상한 초과는 종결로 안 셈) · ministack 회의 분석 큐와 DLQ 가 보임/안보임 0/0 · `outbox_events` 의 밀린 PENDING(`next_attempt_at <= now()`) 0. 삭제가 20분 뒤로 예약한 두 번째 오디오 정리는 밀린 것이 아니라 안 셉니다. 큐·아웃박스는 환경 전체라 판 시작 때 `--drain0` 으로 잔여를 찍습니다(`drain0.txt`) — DLQ 는 이번 판에 는 만큼만 보고, 큐·아웃박스 잔여가 끝까지 안 빠지면 `skip 판정 불가 · 앞 판 잔여 N` |
+| `db-drain` | 실행마다 한 줄 — `check.sh N --drain <이 실행의 노트…>`. 도는 중이면 `QA_DRAIN_SEC`(기본 300)까지 10초마다 다시 봅니다 | 이 실행에서 `ENDED` 인 노트 수 = 결과(`callback_body`)가 저장된 노트 수(거절·상한 초과는 종결로 안 셈) · ministack 큐 넷(회의 분석 `queue`·프로젝트 분석 `pqueue`·ai `aiqueue`·발신 `outqueue`)이 보임/안보임 0/0 이고 각 DLQ 에 이번 판에 는 것이 없음 · `outbox_events` 의 밀린 PENDING(`next_attempt_at <= now()`) 0. 삭제가 20분 뒤로 예약한 두 번째 오디오 정리는 밀린 것이 아니라 안 셉니다. 큐·아웃박스는 환경 전체라 판 시작 때 `--drain0` 으로 잔여를 찍습니다(`drain0.txt`) — DLQ 는 이번 판에 는 만큼만 보고, 큐·아웃박스 잔여가 끝까지 안 빠지면 `skip 판정 불가 · 앞 판 잔여 N` |
 | `check-sh:<T>` | `run.sh` — check.sh 가 비0 으로 끝났거나 `CHECK` 줄을 하나도 못 냈을 때(psql 오류·`report.py checks` 예외·컨테이너 이름) | 이 줄이 있으면 늘 fail. DB 판정이 조용히 빠진 채 초록이 되지 않게 합니다. 분류는 `unknown` |
 
 모두 `report.md` 와 `./lab db show <RUN ID>` 의 `checks` 에 한 줄씩 들어갑니다. `CHECK … fail` 이 하나라도 있으면 실행 실패입니다(`run.sh`).
 테스트가 통과해도 판정을 못 한 단계(F3.2·F3.4 `긴 답 아님` — 닫기 전에, 또는 다시 열기 전에 답이 끝남)는 report.md 의 ⚠️ 와 `why` 의 「판정 불가」로 보입니다 — 통과로 읽지 않습니다.
 대기값은 `qa/tests/kit.ts` 의 `WAIT` 한 곳(줄마다 출처)이고, 실측은 events 의 `wait` 줄입니다. 다시 잴 때는 `./lab db show <단계>` 의 초 칸을 봅니다.
 
-## 분석 시간과 개념 요약
+## 실시간 정리 · 분석 시간 · 개념 요약 · 업체 사용량
 
+- `live-time` — F1.4 녹음 시작 → 첫 실시간 정리 후보가 원장(`GET /v1/notes/{id}/proposals`)에 설 때까지의 `ms`(녹음 대기 안에 안 오면 null). F1.10 은 종료 뒤 원장에 후보가 있고, 같은 유형·같은 내용의 열린 후보가 둘이 아니며(`liveProblems`), 「타임라인」 탭의 「전체 N」이 원장(안건 뺌)과 같은지 봅니다.
 - `analysis-time` — F2 가 시작하면서 `GET /v1/notes/{id}/analyses/flow` 를 3초마다 봐서 회의 종료(F1.7 의 `note.ready`) → 흐름 `REVIEWABLE`·`CONFIRMED`·`ANALYSIS_FAILED` 까지의 `ms`.
 - `project-summary-time` — F2.5 검토 완료 직후부터 3초마다 개념 요약을 봐서, 확정이 올린 승인 판 이상의 결과가 생길 때까지의 `ms`(F5.1 이 이어 받습니다).
-- 둘 다 `upperBound: true` 면 첫 조회에 이미 끝나 있었던 것 — 실제는 그 값보다 짧습니다. events 줄이라 report.md 타임라인에 `ANALYSIS-TIME`·`PROJECT-SUMMARY-TIME` 으로 보입니다.
-- 개념 요약은 web 에 화면이 없습니다(web dev 9eece1c 기준). F5 는 env 네트워크에서 server internal API(`http://server:8080/internal/v1/projects/{id}/knowledge/concept-summary`, compose 기본 토큰 `lab-internal-<env>`)를 직접 봅니다. `LAB_INTERNAL_TOKEN` 을 바꾼 env 에선 F5 가 401 로 실패합니다.
+- 둘 다 `upperBound: true` 면 첫 조회에 이미 끝나 있었던 것 — 실제는 그 값보다 짧습니다. events 줄이라 report.md 타임라인에 `LIVE-TIME`·`ANALYSIS-TIME`·`PROJECT-SUMMARY-TIME` 으로 보입니다.
+- 개념 요약은 web 에 화면이 없습니다(web dev 9eece1c 기준). F5 는 env 네트워크에서 server internal API(`http://server:8080/internal/v1/projects/{id}/knowledge/concept-summary`, compose 기본 토큰 `lab-internal-<env>`)를 직접 봅니다. `LAB_INTERNAL_TOKEN` 을 바꾼 env 에선 F5 가 401 로 실패합니다. 프로젝트 분석 큐·DLQ 는 `db-drain` 이 봅니다.
+- **업체 사용량** — `report.py usage()` 가 이 실행의 로그만 셉니다: Soniox 는 server 「전사 세션 완료 … audioBytes」(÷32,000 = 초), pyannote 는 「합본 준비 완료 … samples」(÷16,000), LLM 은 ai 「실시간 classifier 호출」·「실행 지표」(모델이 안 찍혀 정책 기본)·「임베딩 호출」의 토큰. 단가는 `qa/prices.json` 한 곳(출처·확인 날짜, pyannote 는 유로). 줄이 없으면 「측정 안 됨 — 까닭」, 단가가 없으면 「단가 미정」. report.md 「업체 사용량」 · `why` 머리 아래 한 줄 · `why <RUN>#usage` · 관제 실행 상세 머리 「업체 $…」(hover 자세히). 확인: `python3 qa/test_usage.py`.
 
 ## 함정
 

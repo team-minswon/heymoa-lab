@@ -185,8 +185,8 @@ Vercel preview 를 우리 도메인 아래로 끌어오는 건 **아직 안 했�
 **업체(pyannote·Soniox·LLM)는 언제나 진짜라 키가 있어야 돕니다**(L-161).
 
 ```bash
-./secrets.sh          # Secrets Manager → secrets.env  (기본 heymoa/*/dev)
-./lab restart 1       # env_file 은 재기동해야 반영됩니다
+./secrets.sh          # Secrets Manager → secrets.env  (기본 heymoa/*/dev). `lab up` 은 띄울 때마다 이것을 다시 부릅니다
+./lab restart 1       # 이미 떠 있는 환경 — env_file 은 재기동해야 반영됩니다
 ./lab safety 1        # ⑩ 「secrets.env 의 값이 안까지 닿았다」가 ✓ 인지
 ./secrets.sh clean    # 다 봤으면 지웁니다
 ```
@@ -260,6 +260,7 @@ $EDITOR safety.sh
 | 증상 | 십중팔구 | 확인 |
 |---|---|---|
 | 화자 분리가 영영 안 끝남 | `AUDIO_S3_BUCKET` 이 비어 있음 | `./lab doctor 1` |
+| 녹음 「중지」가 안 끝남 · server 에 `오디오 오브젝트 적재 실패 … NoSuchBucketException` | 버킷 이름이 없는 버킷(옛 `heymoa-lab-audio`) | `grep AUDIO_S3_BUCKET secrets.env` — `secrets.sh` 가 `heymoa-lab` 을 씁니다. 다시 받고 `./lab restart 1` |
 | 로그인이 안 됨 (오류도 없음) | `__Host-` 에 `Domain` 이 붙음 | `./lab safety 1` 의 쿠키 항목 |
 | 회의 요약이 안 나옴 | server↔ai 버전이 어긋남 | `qa/run.sh 1 smoke` 의 `report.md` |
 | 진짜 키를 넣었는데 더미 키로 돔 | `secrets.env` 가 안 닿음 | `./lab safety 1` 의 ⑩ |
@@ -287,7 +288,7 @@ $EDITOR safety.sh
 ```bash
 ./lab deploys 1                 # 배포 이력 — dep_ID · 도는 SHA(컨테이너에서 읽은 것) · 실패 사유 · ← 지금
 ./lab db show <RUN ID>          # 그 실행의 배포·데이터 세대·단계·전사 대조·채팅 담당자
-./lab db show F1.8              # 그 단계(F1 이면 테스트)의 업체 모드별 최근 20회 — 결과·초·규칙
+./lab db show F1.8              # 그 단계(F1 이면 테스트)의 최근 20회 — 결과·초·규칙
 cat qa/runs/<RUN ID>/deploy.json
 ```
 

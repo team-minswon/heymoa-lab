@@ -23,10 +23,10 @@ https://lab.realillust.com/ — 랩의 환경을 띄우고 내리고 로그를 �
 |---|---|
 | API 추가·변경 | `server.mjs` 의 라우터(`createServer` 안), QA 는 `qaRoute()` → 같이 `platform/openapi.yaml` → `cd ui && npm run gen`(생성 훅 `src/api/gen.ts` 도 올린다) → `npm run check` |
 | 화면의 데이터 | `@/api/gen` 의 훅만 쓴다(손으로 쓴 fetch 없음). 폴링은 `refetchInterval`, 화면마다 `Boundary.tsx` 의 `Screen`(Suspense·오류·뼈대) |
-| QA 조합 목록 | `qa/run.sh --list` 가 정본(`이름 설명  [스펙…]`). 없으면 `qa/tests/*.spec.ts` |
+| QA 조합 목록 | `qa/run.sh --list` 가 정본(`이름 설명  [스펙…]`), 그 순서가 카드 순서 — 「전체」(`all`, 도구 뺀 합집합)가 맨 앞. 없으면 `qa/tests/*.spec.ts` |
 | 조합 → 동선 → 단계 카탈로그 | `labdb.mjs` 의 `parseSpec()` — `test("F1 …")`·`step("F1.8 …")` 를 정적으로 읽는다. 제목 머리 id 가 없거나 겹치면 던진다. 단계 안(또는 단계가 부르는 스펙 안 도우미)에 `expect(`·`expect.poll(`·`throw` 가 있으면 ●, `expect.soft` 만 있으면 ◐, 둘 다 없으면 ○. `/api/qa/catalog` |
 | QA 기록·배포 API | `/api/qa`(SQL 로 거르기·쪽) · `/api/qa/run/<ID>` · `/api/deploys?slot=N`. 쓰는 곳은 없다 — 기록은 `labdb.mjs` 로만 |
-| QA 화면 | `ui/src/components/Qa.tsx`(목록·실행·상세), 흐름도·조합 카드 `Flow.tsx`, 보고서 렌더 `Markdown.tsx` |
+| QA 화면 | `ui/src/components/Qa.tsx`(목록·실행·상세 · 영상 아래 소리 줄 `SoundLanes` · 업체 사용량 `UsageChip` ← digest.usage), 흐름도·조합 카드 `Flow.tsx`, 보고서 렌더 `Markdown.tsx` |
 | 지금 배포(환경 화면 오른쪽 「배포」 탭, `?tab=deploy`) | `EnvView.tsx` 의 `CurrentDeploy`. 설정 표·직전 대비는 `Flow.tsx` 의 `ConfigTable`·`deployDiff`, 「기본과 다른 키」는 `server.mjs` 의 `customKeys()` |
 | 화면 흐름(무엇을 어디서) | `docs.html` 의 「화면 흐름」 |
 | 왼쪽 레일·바닥 띠 | `ui/src/components/Shell.tsx` |

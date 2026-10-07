@@ -78,25 +78,9 @@ web 은 **기본으로 뜨고**(`--no-web` 으로 끕니다) `pnpm build && pnpm
 
 ## 관제 화면
 
-```bash
-node platform/server.mjs        # → http://127.0.0.1:7070
-```
-
-의존이 **0개**입니다 — node 내장 모듈만 씁니다. 하는 일의 전부가 `./lab` 을 대신 불러 주고
-그 출력을 흘려보내는 것이라 프레임워크가 살 자리가 없습니다. 빌드 단계도 없습니다.
-
-**상태를 따로 안 들고 있습니다.** 무엇이 떠 있나는 도커가, 환경별 노브는 `envs/*/.env` 가
-정본입니다. DB 를 두면 그 둘과 어긋날 자리만 생깁니다. 남기는 것은 **누가 무엇을 했나**
-하나뿐이고 `audit.jsonl` 에 덧붙입니다.
-
-🔴 **기본은 루프백에만 붙습니다.** 이 화면은 환경을 띄우고 내리고 로그를 읽습니다.
-비밀번호를 만들지 않는 대신 **공개하지 않습니다** — SSM 포트 포워딩으로 봅니다.
-
-```bash
-aws ssm start-session --target <instance> --profile heymoa \
-  --document-name AWS-StartPortForwardingSession \
-  --parameters '{"portNumber":["7070"],"localPortNumber":["7070"]}'
-```
+`https://lab.realillust.com` (Cloudflare Access 뒤, 박스의 systemd `heymoa-lab-ui` 가 7070). 환경 띄우기·로그·배포,
+QA 실행·결과(원인 카드·영상과 소리 줄·업체 사용량). 띄우는 법·고칠 자리·규칙은 [platform/AGENTS.md](platform/AGENTS.md),
+화면별 위치는 `/docs` 「화면 흐름」.
 
 ## 앞단 — 환경 하나를 주소 하나로
 
