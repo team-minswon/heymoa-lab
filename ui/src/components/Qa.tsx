@@ -113,7 +113,7 @@ const EnvName = ({ slot, className }: { slot: number; className?: string }) =>
 
 // 실행 열은 RUN ID 16자가 안 잘리는 폭입니다. SHA 는 줄에 두지 않고 뒤처졌을 때 비고 하나로 말합니다.
 // 줄마다 따로 그리는 grid 라 auto 칸은 줄마다 폭이 달라집니다 — 머리와 맞추려면 전부 고정 폭이어야 합니다.
-const COLS = "grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[84px_150px_minmax(0,1fr)_120px_64px_56px]";
+const COLS = "grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[84px_150px_minmax(0,1fr)_120px_210px_56px]";
 
 /** 기록 한 줄. 줄 전체가 열기이고, 식별자는 따로 누르면 복사, 규칙 딱지는 그 원인으로 거르기입니다. */
 function RunRow({ r, onOpen, onCause }: { r: QaRun; onOpen: (id: string) => void; onCause?: (rule: string) => void }) {
@@ -160,9 +160,8 @@ function RunRow({ r, onOpen, onCause }: { r: QaRun; onOpen: (id: string) => void
         {r.tags.map((t) => <span key={t} className="max-w-full truncate whitespace-nowrap" data-tip={t}>{t}</span>)}
         {r.depStatus === "failed" && <span>실패 배포</span>}
       </span>
-      <span className="num hidden flex-col items-end text-[12px] text-dim md:flex"
-        data-tip={r.cost ? "Soniox·LLM 은 달러, pyannote 는 유로 — 실행 상세 머리에 업체별로" : "사용량 기록 전 실행"}>
-        {r.cost ? <>{r.cost.usd != null && <span>${r.cost.usd.toFixed(3)}</span>}{r.cost.eur != null && <span>€{r.cost.eur.toFixed(3)}</span>}{r.cost.usd == null && r.cost.eur == null && "측정 안 됨"}</> : <span className="text-faint">—</span>}
+      <span className="num hidden flex-col text-[11.5px] text-dim md:flex" data-tip={r.cost ? usageTip(r.cost) : "사용량 기록 전 실행"}>
+        {r.cost ? costLines(r.cost).map(([k, v]) => <span key={k} className="whitespace-nowrap"><span className="text-faint">{k}:</span> {v}</span>) : <span className="text-faint">—</span>}
       </span>
       <span className="num hidden text-right text-[12px] text-faint md:block">{dur(r.wallMs ?? r.ms)}</span>
     </div>
@@ -393,18 +392,26 @@ type Digest = {
   usage?: VendorUsage | null;
 };
 
-/** 업체 사용량 한 칸. 자세히는 hover(`./lab qa why <RUN>#usage` 와 같은 내용). 값이 없으면 측정 안 됨·단가 미정을 그대로 말합니다. */
+/** 업체별 「요금 / 양」. 기록 표와 실행 상세가 같이 씁니다. 못 쟀으면 「측정 안 됨」, 안 썼으면 「안 씀」. */
+function costLines(u: VendorUsage): [string, string][] {
+  const min = (s: number) => `${(s / 60).toFixed(1)}분`;
+  const tok = u.llm.models.reduce((a, m) => a + m.input + m.cache_read + m.cache_write + m.output, 0);
+  return [
+    ["pyannote", u.pyannote.sec == null ? "측정 안 됨" : !u.pyannote.jobs ? "안 씀" : `${u.pyannote.eur != null ? `€${u.pyannote.eur.toFixed(4)}` : "단가 미정"} / ${min(u.pyannote.sec)}`],
+    ["soniox", u.soniox.sec == null ? "측정 안 됨" : !u.soniox.sessions ? "안 씀" : `${u.soniox.usd != null ? `$${u.soniox.usd.toFixed(4)}` : "단가 미정"} / ${min(u.soniox.sec)}`],
+    ["openrouter", u.llm.models.length ? `${u.llm.usd != null ? `$${u.llm.usd.toFixed(4)}` : "단가 미정"} / ${tok.toLocaleString()} 토큰` : u.llm.why ? "측정 안 됨" : "안 씀"],
+  ];
+}
+function usageTip(u: VendorUsage) {
+  return [
+    ...(u.soniox.why ? [`Soniox — ${u.soniox.why}`] : []), ...(u.pyannote.why ? [`pyannote — ${u.pyannote.why}`] : []), ...(u.llm.why ? [`LLM — ${u.llm.why}`] : []),
+    ...u.llm.models.map((m) => `${m.model} 호출 ${m.calls} · 입력 ${m.input.toLocaleString()} · 출력 ${m.output.toLocaleString()}${m.usd != null ? ` · $${m.usd.toFixed(4)}` : " · 단가 미정"}`),
+    `pyannote ${u.pyannote.model} · 단가 qa/prices.json · ${u.checked ?? "?"}`,
+  ].join("\n");
+}
 function UsageChip({ u }: { u?: VendorUsage | null }) {
   if (!u) return null;
-  const min = (s: number | null) => (s == null ? "측정 안 됨" : `${(s / 60).toFixed(1)}분`);
-  const tip = [
-    `Soniox ${min(u.soniox.sec)}${u.soniox.why ? ` — ${u.soniox.why}` : ` · 세션 ${u.soniox.sessions}`}${u.soniox.usd != null ? ` · $${u.soniox.usd.toFixed(4)}` : ""}`,
-    `pyannote ${u.pyannote.model} ${min(u.pyannote.sec)}${u.pyannote.why ? ` — ${u.pyannote.why}` : ` · 작업 ${u.pyannote.jobs}`}${u.pyannote.eur != null ? ` · €${u.pyannote.eur.toFixed(4)}` : u.pyannote.sec != null ? " · 단가 미정" : ""}`,
-    ...(u.llm.models.length ? u.llm.models.map((m) => `${m.model} 호출 ${m.calls} · 입력 ${m.input.toLocaleString()} · 출력 ${m.output.toLocaleString()}${m.usd != null ? ` · $${m.usd.toFixed(4)}` : " · 단가 미정"}`) : [`LLM 측정 안 됨 — ${u.llm.why ?? ""}`]),
-    `단가 qa/prices.json · ${u.checked ?? "?"}`,
-  ].join("\n");
-  const head = [u.usd != null && `$${u.usd.toFixed(3)}`, u.pyannote.eur != null && `€${u.pyannote.eur.toFixed(3)}`].filter(Boolean).join(" · ");
-  return <span className="cursor-help" data-tip={tip}>업체 {head || "측정 안 됨"}</span>;
+  return <span className="cursor-help" data-tip={usageTip(u)}>{costLines(u).map(([k, v]) => `${k}: ${v}`).join(" · ")}</span>;
 }
 /** digest md 의 한 칸(`증거  …` 과 그 밑 6칸 들여쓴 줄들). */
 function mdField(md: string, name: string): string[] {
