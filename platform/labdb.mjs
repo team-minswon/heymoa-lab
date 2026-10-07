@@ -852,9 +852,11 @@ export async function preflight(db, slot, { dir = null, seedExit = null, env = p
 export const QA_RUNS = join(ROOT, "qa", "runs");
 export const QA_S3 = process.env.LAB_QA_S3 ?? "s3://heymoa-lab/qa/runs";
 export const KEEP = Number(process.env.LAB_QA_KEEP ?? 20);
+/** 이 일수보다 오래된 실행은 건수와 상관없이 폴더째 내립니다(S3 에 있는 것만). S3 는 7일 뒤 만료라 그보다 짧게 둡니다. */
+export const KEEP_DAYS = Number(process.env.LAB_QA_KEEP_DAYS ?? 3);
 const RUN_DIR = /^\d{8}T\d{6}Z$/;
 const runTime = (id) => Date.parse(id.replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/, "$1-$2-$3T$4:$5:$6Z"));
-export const isBig = (path) => path.startsWith("html/") || path.endsWith("trace.zip") || path.endsWith(".webm");
+export const isBig = (path) => path.startsWith("html/") || path.startsWith("frames/") || path.endsWith("trace.zip") || path.endsWith(".webm");
 function walkFiles(root, rel = "", out = []) {
   let entries = [];
   try { entries = readdirSync(join(root, rel), { withFileTypes: true }); } catch { return out; }
@@ -895,7 +897,7 @@ export function prunePlan(db, { keep = KEEP } = {}) {
     const files = walkFiles(join(QA_RUNS, r.id));
     const drop = r.status === "pass"
       ? files.filter((f) => isBig(f.path) && !(f.path.endsWith(".webm") && latestPass.get(r.key) === r.id)) : [];
-    const evict = i >= keep ? files.filter((f) => !drop.includes(f)) : [];
+    const evict = i >= keep || Date.now() - runTime(r.id) > KEEP_DAYS * 86_400_000 ? files.filter((f) => !drop.includes(f)) : [];
     if (drop.length || evict.length)
       out.push({ id: r.id, status: r.status, key: r.key, drop, evict, bytes: [...drop, ...evict].reduce((a, f) => a + f.size, 0) });
   });
