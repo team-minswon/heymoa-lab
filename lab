@@ -428,6 +428,9 @@ apply_origin() {
 }
 
 cmd_up() {
+  # 시크릿은 띄울 때마다 Secrets Manager 에서 다시 받습니다 -- 09-17 에 받은 파일을 3주 쓰다가
+  # 10-07 에 바뀐 pyannote 키로 401(화자 분리 실패)을 냈습니다. 못 받으면 있던 파일로 띄우고 알립니다.
+  "$HERE/secrets.sh" pull >/dev/null 2>&1 || say "  ⚠ 시크릿을 다시 받지 못했습니다 -- 있던 secrets.env 로 띄웁니다"
   # web 기본이 0 이었습니다. 실제로는 끌 일이 거의 없어서 기본을 켭니다(L-129).
   local slot="" web=1 from="" build="--build" origin_mode=""
   local svc_envs=()
