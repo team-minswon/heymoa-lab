@@ -1,6 +1,7 @@
-import { test, expect, snap, note, step, waited, watch, WAIT, RUN, WS } from "./kit";
+import { test, expect, events, snap, note, step, waited, watch, WAIT, RUN, WS } from "./kit";
 import { resumeProblems, endedBeforeReopen, reopenState, historyProblems, type Resume } from "./resume";
-import { reviewProblems, summaryProblems, summaryState, type ConceptSummary, type ReviewItem } from "./analysis";
+import { liveProblems, reviewProblems, summaryProblems, summaryState, type ConceptSummary, type Proposal, type ReviewItem } from "./analysis";
+import { dock, endMeeting, stamp as now, topBar } from "./meeting";
 import type { Page } from "@playwright/test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
@@ -8,11 +9,14 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 // 뒤만 돌리기: QA_NOTE_URL=$(cat qa/runs/<ID>/note.url) qa/run.sh 1 smoke -g " F2 " (없으면 F2 는 「F1 을 따름」으로 건너뜀)
 // 노트 주소는 실행 폴더에 둡니다 — runs/ 에 하나를 두면 동선 1 이 실패한 실행이나 옆 실행의 노트로 동선 2 가 돕니다.
 const NOTE_FILE = `${RUN}/note.url`;
-const stamp = new Date().toLocaleString("sv-SE", { timeZone: "Asia/Seoul" }).slice(5, 19);
-const dock = (p: import("@playwright/test").Page) => p.getByLabel("녹음 제어");
-const topBar = (p: import("@playwright/test").Page) => p.locator('[data-slot="note-top-bar"]').first();
+const stamp = now();
 const PEOPLE = ["박지훈", "이서연", "김민수"];
-const events = (): Record<string, any>[] => existsSync(`${RUN}/events.jsonl`) ? readFileSync(`${RUN}/events.jsonl`, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+/** F2·F3·F4 가 쓸 F1 의 노트. F1 이 회의를 끝내지 못했으면(note.ready 없음) 실패가 아니라 「F1 을 따름」으로 건너뜁니다 — 원인 하나가 여럿으로 세어지지 않게. */
+function f1Note() {
+  const ready = events().some((e) => e.kind === "note.ready");
+  test.skip(!ready && !process.env.QA_NOTE_URL, "F1 을 따름 — F1 이 노트를 못 만듦");
+  return process.env.QA_NOTE_URL || readFileSync(NOTE_FILE, "utf8").trim();
+}
 // F2.5 가 검토 완료 직후 띄운 개념 요약 시계. F5 가 이어 받습니다 — F2 가 실패해 worker 가 다시 떴으면 비고, F5 가 새로 잽니다.
 let projectClock: ReturnType<typeof summaryClock> | null = null;
 
@@ -72,12 +76,14 @@ test("F1 대표 동선 1 — 프로젝트·노트·참여자·녹음", async ({ 
   // 그래서 원고 전체(111.6초)를 한 번에 흘린 뒤에 중지·재개를 봅니다. 재개 뒤 10초는 첫 줄이 다시 들어와도 판정에 무해합니다.
   // 녹음이 도는 사이 같은 노트를 두 번째 탭으로 늦게 열어, 거기에도 새 전사 줄이 오는지 봅니다(pub/sub 을 늦게 구독한 쪽). 판정은 F1.9.
   let late: Promise<{ n0: number; n1: number; ok: boolean } | { error: string }> = Promise.resolve({ error: "녹음이 시작되지 않음" });
+  let live: Promise<unknown> = Promise.resolve();
   await step("F1.4 녹음 시작 — 원고 전체를 한 번 흘린다", async () => {
     await dock(page).getByRole("button", { name: "회의 시작" }).click();
     await expect(topBar(page).getByText("기록 중", { exact: true })).toBeVisible({ timeout: WAIT.state });
     // web 21661ca 부터 시작을 누르면 스크립트 탭으로 옮깁니다. 옛 web 을 위해 눌러 둡니다.
     await page.getByRole("tab", { name: "스크립트" }).click().catch(() => {});
     late = lateSubscriber(page);
+    live = liveClock(page, Date.now());
     const panel = page.getByRole("tabpanel", { name: "스크립트" });
     // 원고 마지막 줄(「회의 마치겠습니다」)이 스크립트에 보일 때까지. 공백·문장부호를 빼고 봅니다.
     const heard = () => panel.innerText().then((t) => t.replace(/[\s\p{P}]/gu, "").includes("회의마치겠습니다"), () => false);
@@ -109,16 +115,8 @@ test("F1 대표 동선 1 — 프로젝트·노트·참여자·녹음", async ({ 
   await step("F1.7 다시 중지하고 회의를 종료한다 — 종료 응답과 직후 조회를 남김", async () => {
     // APP-694: 기록 중엔 종료가 잠깁니다(409 MEETING_RECORDING). 녹음자가 중지한 뒤에 끝냅니다.
     await dock(page).getByRole("button", { name: "중지" }).click();
-    await expect(topBar(page).getByText("중지됨", { exact: true })).toBeVisible({ timeout: WAIT.state });
-    const endResp = page.waitForResponse((r) => r.request().method() === "POST" && /\/meeting-end$/.test(r.url()), { timeout: WAIT.state });
-    await page.getByRole("group", { name: "회의 상태 및 제어" }).getByRole("button", { name: "회의 종료" }).click();
-    await page.getByRole("alertdialog").getByRole("button", { name: "회의 종료" }).click();
-    const r = await endResp;
-    writeFileSync(`${RUN}/end-post.json`, JSON.stringify({ url: r.url(), status: r.status(), body: await r.json().catch(() => null) }, null, 2));
+    await endMeeting(page, "end");
     await expect(topBar(page).getByText("종료됨", { exact: true })).toBeVisible({ timeout: 60_000 });
-    const noteId = new URL(page.url()).pathname.split("/").pop();
-    const g = await page.request.get(`/v1/notes/${noteId}`);
-    writeFileSync(`${RUN}/end-get.json`, JSON.stringify({ status: g.status(), body: await g.json().catch(() => null) }, null, 2));
     await snap(page, "종료됨");
     // 동선 2 가 기다리는 신호 — 노트가 있고 회의가 끝났다. 파일이 아니라 events 줄이라 worker 가 다시 떠도 읽힙니다.
     note("note.ready", { url: page.url() });
@@ -133,13 +131,29 @@ test("F1 대표 동선 1 — 프로젝트·노트·참여자·녹음", async ({ 
     expect.soft(live, "회의를 끝낸 화면에도 화자 분리 결과가 들어오지 않았습니다").toBe(true);
     await snap(page, "종료화면-화자");
   });
+
+  // 실시간 정리: 녹음 중 ai 가 끝난 발화를 읽어 후보(결정·할 일·질문)를 세우고 server 가 원장·WS 로 내보냅니다. 진짜 LLM·진짜 타이밍이라 랩에서만 봅니다.
+  // 판정은 원장(GET …/proposals)이고, 화면에서는 「타임라인」 탭의 「전체 N」이 원장과 같은지만 봅니다.
+  await step("F1.10 녹음 중 실시간 정리 후보가 서고, 같은 내용이 두 번 열리지 않았고, 타임라인 탭에 보인다", async () => {
+    await live;
+    const noteId = new URL(page.url()).pathname.split("/").pop();
+    const ps: Proposal[] = (await (await page.request.get(`/v1/notes/${noteId}/proposals`)).json())?.data?.proposals ?? [];
+    const problems = liveProblems(ps);
+    note("live", { count: ps.length, open: ps.filter((p) => p.status === "OPEN").length,
+      kinds: ps.reduce<Record<string, number>>((m, p) => ({ ...m, [p.kind]: (m[p.kind] ?? 0) + 1 }), {}), problems });
+    expect(ps.length, "녹음 중 실시간 정리 후보가 하나도 없습니다").toBeGreaterThan(0);
+    expect.soft(problems, "[업체] 실시간 정리").toEqual([]);
+    await page.getByRole("tab", { name: /^타임라인/ }).click();
+    // 「전체」는 안건(AGENDA)을 머리로만 쓰고 세지 않습니다(web lib/notes/proposals/timeline.ts selectTimeline).
+    const items = ps.filter((p) => p.kind !== "AGENDA").length;
+    await expect.soft(page.getByRole("button", { name: /^전체 \d+$/ }), "타임라인 「전체」 수 = 원장 후보 수(안건 뺌)").toHaveAccessibleName(`전체 ${items}`, { timeout: WAIT.state });
+    await snap(page, "타임라인");
+  });
 });
 
 test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
-  // F1 이 회의를 끝내지 못했으면 실패가 아니라 건너뜀입니다 — 원인 하나가 「둘 깨짐」으로 세어지지 않게. describe.serial 은 F1.8 soft 하나로 F2 를 버립니다.
-  const ready = existsSync(`${RUN}/events.jsonl`) && readFileSync(`${RUN}/events.jsonl`, "utf8").includes('"kind":"note.ready"');
-  test.skip(!ready && !process.env.QA_NOTE_URL, "F1 을 따름 — F1 이 노트를 못 만듦");
-  const path = process.env.QA_NOTE_URL || readFileSync(NOTE_FILE, "utf8").trim();
+  // describe.serial 은 F1.8 soft 하나로 F2 를 버려서 쓰지 않습니다.
+  const path = f1Note();
   const view = (tab: string) => page.goto(`${path}?view=full&tab=${tab}`);
   const noteId = path.split("/").pop()!;
   // 화면 대기(F2.3)와 따로 흐름 API 를 3초마다 봐서 회의 종료 → 분석 끝 시각을 잡습니다. F2.1·F2.2 를 도는 사이 끝나도 잡힙니다.
@@ -160,7 +174,7 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     }
     const labels = [...new Set(await speakers.allInnerTexts())];
     note("speakers", { labels });
-    // 목소리 둘(유나·리드)을 넣었으니 둘이어야 맞습니다. 업체 판단이라 멈추지 않고 기록만.
+    // 원고는 목소리 셋(유나·리드·로코)입니다. 여기선 갈렸는지(둘 이상)만 보고, 줄마다 맞았는지는 전사 대조가 봅니다. 업체 판단이라 기록만.
     expect.soft(labels.length, `[업체] 화자 ${labels.join(",")}`).toBeGreaterThanOrEqual(2);
     await snap(page, "화자분리");
   });
@@ -293,27 +307,11 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     await page.goto(back);
   });
 
-  // 🔴 fill() 을 쓰지 않습니다 — contenteditable 을 통째로 바꿔 미리 붙은 회의록 칩까지 지웁니다(첫 질문도 noteIds=[] 로 나갔습니다).
-  //    칩 뒤에 이어 치고, 서버로 실제로 간 범위(noteIds)를 요청 본문에서 잡아 남깁니다.
+  // 질문 하나를 보내고 답을 읽어 판정합니다. 입력은 파일 아래 ask() — 칩을 지우지 않고 캐럿을 끝에 둡니다(qa/AGENTS.md 「채팅 입력」).
   let lastScope: { noteIds: string[] | null; chips: number; message: string | null } = { noteIds: null, chips: 0, message: null };
-  const ask = async (q: string) => {
+  const askRead = async (q: string) => {
     const before = await page.getByTestId("assistant-message").count();
-    const box = page.getByLabel("메시지");
-    await expect.soft(box.locator('[data-scope-chip="note"]'), `[입력] 보내기 전 회의록 칩 — 「${q}」`).toHaveCount(1, { timeout: 10_000 });
-    const chips = await box.locator('[data-scope-chip="note"]').count();
-    // 🔴 click()+End 로는 캐럿이 칩(contenteditable=false) 쪽에 걸려 글자가 안 들어갔습니다 — 칩만 보내고 통과로 읽혔습니다(run 20260923T133810Z).
-    //    캐럿을 편집기 맨 끝에 직접 두고 치고, 편집기와 요청 본문 둘 다에 질문이 들어갔는지 봅니다.
-    await box.evaluate((el) => {
-      (el as HTMLElement).focus();
-      const r = document.createRange(); r.selectNodeContents(el); r.collapse(false);
-      const sel = getSelection()!; sel.removeAllRanges(); sel.addRange(r);
-    });
-    await page.keyboard.type(q);
-    await expect(box, "편집기에 질문이 들어갔나").toContainText(q);
-    const sent = page.waitForRequest((r) => r.method() === "POST" && (r.postData() ?? "").includes('"noteIds"'), { timeout: 30_000 });
-    await page.getByRole("button", { name: "보내기", exact: true }).click();
-    const body = await sent.then((r) => r.postDataJSON(), () => null);
-    expect(String(body?.message ?? ""), "요청 본문 message 에 질문이 있나").toContain(q);
+    const { body, chips } = await ask(page, q, "soft");
     await expect(page.getByTestId("assistant-message")).toHaveCount(before + 1, { timeout: WAIT.chat });
     await expect(page.getByRole("button", { name: "보내기", exact: true })).toBeVisible({ timeout: WAIT.chat });
     const a = await page.getByTestId("assistant-message").last().innerText();
@@ -328,14 +326,13 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
   await step("F2.7 에이전트에게 할 일을 묻고, 이어 묻고, 새 대화에서 또 묻는다", async () => {
     await agentTab(page);
     // 레일은 워크스페이스의 가장 최근 대화를 엽니다 — 앞 실행 F4 의 대화(답 2개)가 늦게 떠 답 수가 0→3 으로 뛰고 질문도 그 대화로 갔습니다(20260926T082827Z).
-    const fresh = page.getByRole("button", { name: "새 대화" });
-    if (await fresh.waitFor({ timeout: 5_000 }).then(() => true, () => false)) await fresh.click();
+    await newChat(page);
     await expect(page.getByTestId("assistant-message")).toHaveCount(0);
-    await ask("방금 끝난 QA 회의에서 정해진 할 일을 담당자와 함께 알려줘");
-    await ask("그중 가장 급한 건 뭐야?");
+    await askRead("방금 끝난 QA 회의에서 정해진 할 일을 담당자와 함께 알려줘");
+    await askRead("그중 가장 급한 건 뭐야?");
     await snap(page, "채팅-연속질의");
     await page.getByRole("button", { name: "새 대화" }).click();
-    await ask("출시 공지 초안은 누가 언제까지 쓰기로 했어?");
+    await askRead("출시 공지 초안은 누가 언제까지 쓰기로 했어?");
     await snap(page, "채팅-새대화");
   });
 
@@ -345,7 +342,7 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     await expect(page.getByText(/현재 회의 범위/).first()).toBeVisible();
     await page.getByRole("button", { name: "새 대화" }).click();
     const q = "누가 무슨 할 일을 맡았어? 담당자 이름으로 알려줘";
-    const a = await ask(q);
+    const a = await askRead(q);
     const names = ["박지훈", "이서연", "김민수"].filter((n) => a.includes(n));
     const bad = ["확인되지 않", "발화자"].filter((w) => a.includes(w));
     const verdict = names.length && !bad.length ? "pass" : "fail";
@@ -384,34 +381,16 @@ test("F5 프로젝트 분석 — 검토 완료 뒤 개념 요약이 이 회의�
 
 test("F3 채팅 이어받기 — 긴 답 도중 탭을 닫았다 다시 연다", async ({ a: page }) => {
   // F2 와 같이 F1 의 노트를 범위로 씁니다. 서버는 턴의 프레임을 Valkey Stream 에 쌓고, 다시 연 화면은 GET /messages 의 cursor 뒤부터 이어 받습니다.
-  const ready = existsSync(`${RUN}/events.jsonl`) && readFileSync(`${RUN}/events.jsonl`, "utf8").includes('"kind":"note.ready"');
-  test.skip(!ready && !process.env.QA_NOTE_URL, "F1 을 따름 — F1 이 노트를 못 만듦");
-  const path = process.env.QA_NOTE_URL || readFileSync(NOTE_FILE, "utf8").trim();
+  const path = f1Note();
   const reply = (p: Page) => p.getByTestId("assistant-message").last();
   const idle = (p: Page) => p.getByRole("button", { name: "보내기", exact: true });
 
   const { chatId, turnId } = await step("F3.1 새 대화에서 긴 답이 나올 질문을 보낸다", async () => {
     await page.goto(`${path}?view=full`);
     await agentTab(page);
-    // 대화가 하나도 없으면 「새 대화」 없이 빈 대화가 열려 있습니다.
-    const fresh = page.getByRole("button", { name: "새 대화" });
-    if (await fresh.waitFor({ timeout: 5_000 }).then(() => true, () => false)) await fresh.click();
-    const box = page.getByLabel("메시지");
-    await expect(box.locator('[data-scope-chip="note"]'), "[입력] 보내기 전 회의록 칩").toHaveCount(1, { timeout: 10_000 });
-    await box.evaluate((el) => {
-      (el as HTMLElement).focus();
-      const r = document.createRange(); r.selectNodeContents(el); r.collapse(false);
-      const sel = getSelection()!; sel.removeAllRanges(); sel.addRange(r);
-    });
+    await newChat(page);
     // 「항목마다 세 문장 이상」: 20260925T152222Z 는 답이 14.7초에 끝나 다시 연 화면이 굳은 답만 받았습니다(이어받기 판정 불가).
-    await page.keyboard.type("이 회의의 결정·할 일·열린 질문을 항목마다 근거 발화를 그대로 인용하고, 왜 그렇게 정했는지와 남은 위험, 다음에 확인할 것까지 항목마다 다섯 문장 이상으로 아주 자세히 정리해줘");
-    const posted = page.waitForResponse((r) => r.request().method() === "POST" && /\/v1\/agent-chats\/[^/]+\/messages$/.test(r.url()), { timeout: WAIT.state });
-    await page.getByRole("button", { name: "보내기", exact: true }).click();
-    const r = await posted;
-    const turnId: string = (await r.json().catch(() => null))?.data?.turnId;
-    const chatId = r.url().split("/").at(-2)!;
-    note("chat-turn", { chatId, turnId, status: r.status() });
-    expect(r.status(), "메시지 POST").toBe(202);
+    const { chatId, turnId } = await ask(page, "이 회의의 결정·할 일·열린 질문을 항목마다 근거 발화를 그대로 인용하고, 왜 그렇게 정했는지와 남은 위험, 다음에 확인할 것까지 항목마다 다섯 문장 이상으로 아주 자세히 정리해줘");
     return { chatId, turnId };
   });
 
@@ -492,9 +471,7 @@ test("F3 채팅 이어받기 — 긴 답 도중 탭을 닫았다 다시 연다",
 
 test("F4 채팅 대화 흐름 — 같은 탭 새로고침 · 끝난 답 조회 · 새 대화 · 기록에서 이어 쓰기", async ({ a: page }) => {
   // F3 은 탭을 닫았다 새 탭으로 엽니다. 여기선 한 탭에서 사람이 하듯 새로고침하고, 대화를 새로 열고, 기록에서 앞 대화를 골라 이어 씁니다.
-  const ready = existsSync(`${RUN}/events.jsonl`) && readFileSync(`${RUN}/events.jsonl`, "utf8").includes('"kind":"note.ready"');
-  test.skip(!ready && !process.env.QA_NOTE_URL, "F1 을 따름 — F1 이 노트를 못 만듦");
-  const path = process.env.QA_NOTE_URL || readFileSync(NOTE_FILE, "utf8").trim();
+  const path = f1Note();
   const replies = page.getByTestId("chat-thread-view").getByTestId("assistant-message");
   const reply = replies.last();
   const streaming = page.locator('[data-testid="assistant-message"][data-streaming="true"]');
@@ -508,8 +485,7 @@ test("F4 채팅 대화 흐름 — 같은 탭 새로고침 · 끝난 답 조회 �
   const long = await step("F4.1 새 대화에서 긴 답을 부른다", async () => {
     await page.goto(`${path}?view=full`);
     await open();
-    const fresh = page.getByRole("button", { name: "새 대화" });
-    if (await fresh.waitFor({ timeout: 5_000 }).then(() => true, () => false)) await fresh.click();
+    await newChat(page);
     return ask(page, "이 회의 대화를 처음부터 끝까지 발언 순서대로 빠짐없이 옮기되, 발언마다 누가 무슨 말을 왜 했는지 두세 문장으로 풀어 쓰고, 끝에 결정·할 일·열린 질문을 따로 자세히 정리해줘");
   });
 
@@ -585,7 +561,7 @@ test("F4 채팅 대화 흐름 — 같은 탭 새로고침 · 끝난 답 조회 �
     await snap(page, "기록");
     await row.click();
     await expect(reply, "고른 대화의 앞 답").toContainText(final.slice(0, 20), { timeout: WAIT.state });
-    followup = (await ask(page, "방금 정리한 할 일 중 첫 번째만 한 문장으로 다시 말해줘", false)).chatId;
+    followup = (await ask(page, "방금 정리한 할 일 중 첫 번째만 한 문장으로 다시 말해줘", "none")).chatId;
     await waited("chat", (ms) => idle.waitFor({ timeout: ms }));
   });
 
@@ -601,24 +577,32 @@ test("F4 채팅 대화 흐름 — 같은 탭 새로고침 · 끝난 답 조회 �
   });
 });
 
-/** 에이전트 탭에 질문 하나를 보내고 POST 202 의 chatId·turnId. `chip` 이면 보내기 전 회의록 칩을 확인하고, 커서를 끝에 둬 칩을 안 지웁니다. */
-async function ask(page: Page, text: string, chip = true) {
-  const box = page.getByLabel("메시지");
-  if (chip) await expect(box.locator('[data-scope-chip="note"]'), "[입력] 보내기 전 회의록 칩").toHaveCount(1, { timeout: 10_000 });
+/** 에이전트 탭에 질문 하나를 보내고 POST 202 의 chatId·turnId·요청 본문. `chip` 이면 보내기 전 회의록 칩 1개를 확인합니다(soft 는 기록만).
+ *  🔴 fill() 을 쓰지 않습니다 — contenteditable 을 통째로 바꿔 미리 붙은 회의록 칩까지 지웁니다(첫 질문도 noteIds=[] 로 나갔습니다).
+ *  🔴 click()+End 로는 캐럿이 칩(contenteditable=false) 쪽에 걸려 글자가 안 들어갔습니다 — 칩만 보내고 통과로 읽혔습니다(run 20260923T133810Z).
+ *     캐럿을 편집기 맨 끝에 직접 두고 치고, 편집기와 요청 본문 둘 다에 질문이 들어갔는지 봅니다. */
+async function ask(page: Page, text: string, chip: "hard" | "soft" | "none" = "hard") {
+  const box = page.getByLabel("메시지"), chipEl = box.locator('[data-scope-chip="note"]');
+  if (chip === "hard") await expect(chipEl, "[입력] 보내기 전 회의록 칩").toHaveCount(1, { timeout: 10_000 });
+  if (chip === "soft") await expect.soft(chipEl, `[입력] 보내기 전 회의록 칩 — 「${text}」`).toHaveCount(1, { timeout: 10_000 });
+  const chips = await chipEl.count();
   await box.evaluate((el) => {
     (el as HTMLElement).focus();
     const r = document.createRange(); r.selectNodeContents(el); r.collapse(false);
     const sel = getSelection()!; sel.removeAllRanges(); sel.addRange(r);
   });
   await page.keyboard.type(text);
+  await expect(box, "편집기에 질문이 들어갔나").toContainText(text);
   const posted = page.waitForResponse((r) => r.request().method() === "POST" && /\/v1\/agent-chats\/[^/]+\/messages$/.test(r.url()), { timeout: WAIT.state });
   await page.getByRole("button", { name: "보내기", exact: true }).click();
   const r = await posted;
+  const body = r.request().postDataJSON() as { message?: string; noteIds?: string[]; projectIds?: string[] } | null;
   const turnId: string = (await r.json().catch(() => null))?.data?.turnId;
   const chatId = r.url().split("/").at(-2)!;
   note("chat-turn", { chatId, turnId, status: r.status() });
   expect(r.status(), "메시지 POST").toBe(202);
-  return { chatId, turnId };
+  expect(String(body?.message ?? ""), "요청 본문 message 에 질문이 있나").toContain(text);
+  return { chatId, turnId, body, chips };
 }
 
 /** 다시 연 화면이 그 턴을 어떻게 받는지 — 새 POST 수, 첫 GET /messages 의 activeTurn·cursor, events 요청의 after. */
@@ -641,6 +625,20 @@ async function projectOf(page: Page, path: string) {
   if (!process.env.QA_NOTE_URL && existsSync(`${RUN}/note.project`)) return readFileSync(`${RUN}/note.project`, "utf8").trim();
   const r = await page.request.get(`/v1/notes/${path.split("/").pop()}`);
   return String((await r.json()).data.projectName);
+}
+
+/** 녹음 시작(t0) → 첫 실시간 정리 후보가 원장에 설 때까지 3초마다. `live-time` 한 줄(ms·첫 유형). 녹음 대기만큼 안 오면 ms=null. */
+async function liveClock(page: Page, t0: number) {
+  const noteId = new URL(page.url()).pathname.split("/").pop();
+  let first: Proposal | undefined, polls = 0;
+  try {
+    while (!first && Date.now() - t0 < WAIT.record) {
+      await new Promise((ok) => setTimeout(ok, 3_000));
+      first = ((await (await page.request.get(`/v1/notes/${noteId}/proposals`)).json())?.data?.proposals ?? [])[0];
+      polls++;
+    }
+  } catch { return; }   // 페이지가 닫힘
+  note("live-time", { ms: first ? Date.now() - t0 : null, kind: first?.kind ?? null, polls });
 }
 
 /** 녹음 30초쯤 같은 노트를 두 번째 탭으로 열고, 처음 그린 줄 수보다 줄이 늘어나는지 봅니다. 녹음 대기와 나란히 돕니다. */
@@ -703,6 +701,12 @@ async function summaryClock(projectId: string, t0: number) {
   const r = { projectId, version, state, ms: Date.now() - t0, polls, error, status: last?.status ?? null, errorCode: last?.generation?.errorCode ?? null };
   note("project-summary-time", { ...r, upperBound: polls === 1 && state !== "wait" });
   return r;
+}
+
+/** 「새 대화」가 있으면 누릅니다. 대화가 하나도 없으면 버튼 없이 빈 대화가 열려 있습니다. */
+async function newChat(p: Page) {
+  const fresh = p.getByRole("button", { name: "새 대화" });
+  if (await fresh.waitFor({ timeout: 5_000 }).then(() => true, () => false)) await fresh.click();
 }
 
 /** 노트 전체 화면의 「내 에이전트」. web d37e8a7(APP-863)부터 탭이 아니라 늘 서는 레일이고, 옛 web 은 탭입니다.

@@ -2,7 +2,7 @@ import { expect, note, WAIT, RUN, WS } from "./kit";
 import { writeFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 
-// 회의 하나를 만들고 끝내는 공용 동작 — special·lab-verify·note-delete 가 같이 씁니다.
+// 회의 하나를 만들고 끝내는 공용 동작 — flow·special·note-delete 가 같이 씁니다.
 export const stamp = () => new Date().toLocaleString("sv-SE", { timeZone: "Asia/Seoul" }).slice(5, 19);
 export const topBar = (p: Page) => p.locator('[data-slot="note-top-bar"]').first();
 export const dock = (p: Page) => p.getByLabel("녹음 제어");

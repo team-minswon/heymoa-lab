@@ -1,7 +1,7 @@
-// node --test qa/analysis.test.mjs — F2.9 검토본 판정과 F5 개념 요약 판정이 빠진 것·낡은 것에 빨간지.
+// node --test qa/analysis.test.mjs — F1.10 실시간 정리·F2.9 검토본·F5 개념 요약 판정이 빠진 것·낡은 것에 빨간지.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { reviewProblems, summaryState, summaryProblems } from "./tests/analysis.ts";
+import { liveProblems, reviewProblems, summaryState, summaryProblems } from "./tests/analysis.ts";
 
 const NAMES = ["박지훈", "이서연", "김민수"];
 const item = (kind, content, assignee = null, included = true) => ({ kind, content, assignee, included });
@@ -57,3 +57,13 @@ test("요약 불가 사유", () =>
   assert.match(summaryProblems(summary({ result: { ...summary().result, summary: { ...summary().result.summary, unavailableReason: "근거 부족" } } }), ["출시"]).join(), /요약 불가: 근거 부족/));
 test("회의 낱말이 하나도 없음", () => assert.match(summaryProblems(summary(), ["알림"]).join(), /회의 낱말\(알림\) 없음/));
 test("결과가 없음", () => assert.match(summaryProblems(summary({ result: null }), ["출시"]).join(), /결과 없음/));
+
+// F1.10 실시간 정리 — GET /v1/notes/{id}/proposals 의 proposals
+const prop = (kind, content, status = "OPEN") => ({ proposalId: "0RV" + Math.random(), kind, status, content });
+test("후보가 있고 겹치지 않으면 문제 0", () =>
+  assert.deepEqual(liveProblems([prop("DECISION", "간편 결제는 목요일에 판단한다"), prop("ACTION_ITEM", "알림 문구 검토 요청")]), []));
+test("후보 0개", () => assert.match(liveProblems([]).join(), /후보 0개/));
+test("같은 유형·같은 내용의 열린 후보 둘은 중복(공백·문장부호 무시)", () =>
+  assert.match(liveProblems([prop("ACTION_ITEM", "알림 문구 검토 요청"), prop("ACTION_ITEM", "알림 문구 검토 요청.")]).join(), /열린 후보 1쌍/));
+test("닫힌 후보·다른 유형은 중복이 아님", () =>
+  assert.deepEqual(liveProblems([prop("ACTION_ITEM", "알림 문구 검토"), prop("ACTION_ITEM", "알림 문구 검토", "CLOSED"), prop("ISSUE", "알림 문구 검토")]), []));

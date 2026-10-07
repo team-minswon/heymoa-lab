@@ -1,4 +1,19 @@
-// 회의 분석(F2.9)·프로젝트 분석(F5) 판정 — 순수 함수라 qa/analysis.test.mjs 가 봅니다.
+// 실시간 정리(F1.10)·회의 분석(F2.9)·프로젝트 분석(F5) 판정 — 순수 함수라 qa/analysis.test.mjs 가 봅니다.
+
+/** GET /v1/notes/{id}/proposals 의 data.proposals 중 판정에 쓰는 칸(web lib/notes/proposals/contract.ts proposalHeadSchema). */
+export type Proposal = { proposalId: string; kind: string; status: string; content: string };
+
+/** 녹음 중 실시간 정리: 후보가 하나는 섰고, 같은 유형·같은 내용(공백·문장부호 무시)의 열린 후보가 둘 이상 아닌가.
+ *  20260926T070421Z — 중지→재개 뒤 같은 할 일이 새 후보로 다시 나와 할 일 4쌍이 글자까지 같았습니다. */
+export function liveProblems(ps: Proposal[]): string[] {
+  const out: string[] = [];
+  if (!ps.length) out.push("실시간 정리 후보 0개");
+  const n = new Map<string, number>();
+  for (const p of ps) if (p.status === "OPEN") { const k = `${p.kind}:${p.content.replace(/[\s\p{P}]/gu, "")}`; n.set(k, (n.get(k) ?? 0) + 1); }
+  const dup = [...n.values()].filter((c) => c > 1).length;
+  if (dup) out.push(`같은 내용의 열린 후보 ${dup}쌍`);
+  return out;
+}
 
 /** GET /v1/notes/{id}/meeting-review 의 항목 중 판정에 쓰는 칸. */
 export type ReviewItem = {

@@ -1,5 +1,5 @@
 import { test as base, expect, type Page } from "@playwright/test";
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { relative } from "node:path";
 
 export const RUN = process.env.QA_RUN_DIR ?? "runs/local";
@@ -24,6 +24,10 @@ function caller() {
   }
   return undefined;
 }
+
+/** 이 실행의 events.jsonl. 테스트끼리 넘기는 신호(note.ready·approved)도 여기서 읽습니다 — worker 가 다시 떠도 남습니다. */
+export const events = (): Record<string, any>[] =>
+  existsSync(`${RUN}/events.jsonl`) ? readFileSync(`${RUN}/events.jsonl`, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
 
 /** test.step 에 id 를 붙입니다. 단계 시각 창은 여기 note 로 남깁니다 — JSON reporter 의 step 에는 시작 시각이 없습니다. */
 export async function step<T>(title: string, fn: () => Promise<T>): Promise<T> {

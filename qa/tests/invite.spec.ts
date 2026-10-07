@@ -1,11 +1,11 @@
 import { test, expect, snap, note, step, waited, mail, MAIL, WAIT, WS, RUN } from "./kit";
 import { writeFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
+import { stamp } from "./meeting";
 
 // 초대 — 두 번째 사람이 워크스페이스에 들어오는 길. A(ADMIN)가 매번 새 워크스페이스를 만들고(seed 가 행을 지우지 않아도 되게)
 // 기존 사용자 B 를 초대, B 가 알림 벨에서 인앱으로 수락합니다. 새 사용자는 Google OAuth 가 필요해 기존 사용자로 합니다.
 // 라벨은 web d313497 의 workspace-sidebar·create-workspace-dialog·settings-dialog·members-settings·notification-bell.
-const stamp = () => new Date().toLocaleString("sv-SE", { timeZone: "Asia/Seoul" }).slice(5, 19);
 const B_EMAIL = "qa-b@lab.invalid";
 
 // 수화 전에 누르면 메뉴가 안 열립니다(20260925T143307Z) — 항목이 보일 때까지 다시 누릅니다.

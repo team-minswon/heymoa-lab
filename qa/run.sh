@@ -6,14 +6,18 @@
 set -uo pipefail
 cd "$(dirname "$0")"
 
-# 이름|필요한 세트(sets/<이름>.env, 없으면 비움)|스펙|설명
-# 이름|세트|스펙|화면에 보이는 이름|뜻. 이름은 실행 인자·주소·DB 값이라 바꾸지 않습니다.
-COMBOS='smoke||tests/flow.spec.ts|기본 흐름|녹음 → 분석 → 요약·할 일 → 채팅 (계정 1)
+# 이름|세트(sets/<이름>.env, 없으면 비움)|스펙|화면에 보이는 이름|뜻. 이름은 실행 인자·주소·DB 값이라 바꾸지 않습니다.
+# 순서가 --list·관제 조합 카드의 순서입니다. all 의 스펙은 아래에서 채웁니다.
+COMBOS='all|||전체|정기 회귀 전부 · 도구(explore)를 뺀 모든 조합의 스펙
+smoke||tests/flow.spec.ts|기본 흐름|녹음·실시간 정리 → 회의 분석 → 요약·할 일 → 프로젝트 분석 → 채팅 (계정 1)
 two-accounts||tests/special.spec.ts|두 계정 충돌|녹음 중엔 아무도 못 끝냄 → 중지 뒤 상대가 종료 · 번갈아 녹음 (계정 2)
-all||tests/flow.spec.ts tests/special.spec.ts|전체|둘 다
-delete||tests/lab-verify.spec.ts tests/note-delete.spec.ts|노트 삭제|분석 전 노트 삭제 204·흔적 0 · 분석 끝난 노트 삭제 409 (계정 1, 회의 둘)
+delete||tests/note-delete.spec.ts|노트 삭제|분석 전 노트 삭제 204 → server·ai·S3 흔적 0 (계정 1)
 invite||tests/invite.spec.ts|초대|A 가 새 워크스페이스에 B 를 초대 → B 가 알림에서 수락 (계정 2)
 explore||tests/explore.spec.ts|탐색|QA_PATH 를 열어 접근성 트리만 뜹니다 (라벨 찾기)'
+# 「전체」 = 도구가 아닌 조합의 스펙 합집합. 손으로 적지 않아 조합을 더하고 빼도 어긋나지 않습니다.
+TOOLS=" explore "
+ALL="$(printf '%s\n' "$COMBOS" | awk -F'|' -v t="$TOOLS" '$1 != "all" && !index(t, " " $1 " ") {print $3}' | tr ' ' '\n' | sort -u | paste -sd' ' -)"
+COMBOS="$(printf '%s\n' "$COMBOS" | awk -F'|' -v OFS='|' -v s="$ALL" '$1 == "all" {$3 = s} 1')"
 
 # 한 줄에 조합 하나(`이름 보이는이름 — 뜻  [스펙]`) — 관제 화면(platform/server.mjs)이 이 모양으로 읽습니다.
 combos() { printf '%s\n' "$COMBOS" | awk -F'|' '{ printf "%-13s %s — %s  [%s]%s\n", $1, $4, $5, $3, ($2 ? " --from " $2 " 환경 필요" : "") }'; }
