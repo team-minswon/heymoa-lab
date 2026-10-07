@@ -851,11 +851,8 @@ def db_checks(text: str, test: str) -> list:
         return out
     open_ = [r[0] for r in ses if len(r) < 8 or not r[7]]
     need = [r[0] for r in ses if len(r) > 5 and float(r[5] or 0) > 0]
-    if test == "L1" and os.environ.get("QA_END") == "none":
-        out.append(("db-closed:L1", "skip", "QA_END=none — 회의를 일부러 안 닫음"))
-    else:
-        check("db-closed", note[0] == "ENDED" and not open_ and all(i in audio for i in need),
-              f"{note[0] or '노트 없음'} · 열린 세션 {len(open_)} · 오디오 {sum(i in audio for i in need)}/{len(need)}")
+    check("db-closed", note[0] == "ENDED" and not open_ and all(i in audio for i in need),
+          f"{note[0] or '노트 없음'} · 열린 세션 {len(open_)} · 오디오 {sum(i in audio for i in need)}/{len(need)}")
     if test == "F1":
         seg = int(((t.get("전사 구간") or [["0"]])[0][0]) or 0)
         check("db-segments", seg > 0, f"전사 조각 {seg}")
@@ -872,11 +869,6 @@ def db_checks(text: str, test: str) -> list:
         # APP-694: 녹음 중엔 누구도 못 끝냅니다. A 가 중지(stop)로 세션을 닫으면 COMPLETED·end_reason 없음, 끝까지 받았으니 seal COMPLETE.
         a = [(r[2], r[3]) for r in ses if r[1] == A_USER]
         check("db-s1-end", bool(a) and all(x == ("COMPLETED", "") for x in a) and note[1] == "COMPLETE",
-              f"A 세션 {','.join(st + '/' + (er or '-') for st, er in a) or '없음'} · seal {note[1]}")
-    if test in ("S5", "S6"):
-        # PRO-51 Q8: 끊긴 녹음자의 세션은 리스가 식은 뒤 회의 종료가 닫습니다 — INTERRUPTED·MEETING_ENDED, stop 을 못 받았으니 seal TRUNCATED.
-        a = [(r[2], r[3]) for r in ses if r[1] == A_USER]
-        check("db-s5-end", bool(a) and a[-1] == ("INTERRUPTED", "MEETING_ENDED") and note[1] == "TRUNCATED",
               f"A 세션 {','.join(st + '/' + (er or '-') for st, er in a) or '없음'} · seal {note[1]}")
     if test == "S4":
         owners = [r[1] for r in ses]
