@@ -113,7 +113,7 @@ const EnvName = ({ slot, className }: { slot: number; className?: string }) =>
 
 // 실행 열은 RUN ID 16자가 안 잘리는 폭입니다. SHA 는 줄에 두지 않고 뒤처졌을 때 비고 하나로 말합니다.
 // 줄마다 따로 그리는 grid 라 auto 칸은 줄마다 폭이 달라집니다 — 머리와 맞추려면 전부 고정 폭이어야 합니다.
-const COLS = "grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[84px_150px_minmax(0,1fr)_120px_56px]";
+const COLS = "grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[84px_150px_minmax(0,1fr)_120px_64px_56px]";
 
 /** 기록 한 줄. 줄 전체가 열기이고, 식별자는 따로 누르면 복사, 규칙 딱지는 그 원인으로 거르기입니다. */
 function RunRow({ r, onOpen, onCause }: { r: QaRun; onOpen: (id: string) => void; onCause?: (rule: string) => void }) {
@@ -160,6 +160,10 @@ function RunRow({ r, onOpen, onCause }: { r: QaRun; onOpen: (id: string) => void
         {r.tags.map((t) => <span key={t} className="max-w-full truncate whitespace-nowrap" data-tip={t}>{t}</span>)}
         {r.depStatus === "failed" && <span>실패 배포</span>}
       </span>
+      <span className="num hidden flex-col items-end text-[12px] text-dim md:flex"
+        data-tip={r.cost ? "Soniox·LLM 은 달러, pyannote 는 유로 — 실행 상세 머리에 업체별로" : "사용량 기록 전 실행"}>
+        {r.cost ? <>{r.cost.usd != null && <span>${r.cost.usd.toFixed(3)}</span>}{r.cost.eur != null && <span>€{r.cost.eur.toFixed(3)}</span>}{r.cost.usd == null && r.cost.eur == null && "측정 안 됨"}</> : <span className="text-faint">—</span>}
+      </span>
       <span className="num hidden text-right text-[12px] text-faint md:block">{dur(r.wallMs ?? r.ms)}</span>
     </div>
   );
@@ -170,7 +174,7 @@ function RunTable({ runs, onOpen, onCause, footer }: { runs: QaRun[]; onOpen: (i
     <div className="border-y border-line">
       <div className={cn("hidden gap-3 border-b border-line-soft px-3 py-1.5 md:grid", COLS)}>
         <span className="tag">시작</span><span className="tag">실행 · 조합</span>
-        <span className="tag">결과 · 원인</span><span className="tag text-right">비고</span><span className="tag text-right">걸린 시간</span>
+        <span className="tag">결과 · 원인</span><span className="tag text-right">비고</span><span className="tag text-right">업체 요금</span><span className="tag text-right">걸린 시간</span>
       </div>
       <div className="divide-y divide-line-soft">
         {runs.map((r) => <RunRow key={r.id} r={r} onOpen={onOpen} onCause={onCause} />)}

@@ -531,6 +531,12 @@ components:
         deploymentId, dataGenId, depStatus, sha, transcript, chat, note, prunedAt, failedStep, observations, period, currentPeriod,
         cause, sure, ref, line, tags, infra]
       properties:
+        cost:
+          type: [object, "null"]
+          description: 업체 요금 합(digest.usage). null 이면 아직 굳지 않았거나 사용량 기록 전 실행
+          properties:
+            usd: { type: [number, "null"], description: Soniox + 단가 있는 LLM }
+            eur: { type: [number, "null"], description: pyannote(유로라 따로) }
         id: { anyOf: [{ $ref: "#/components/schemas/RunId" }, { $ref: "#/components/schemas/QueueId" }] }
         at: { $ref: "#/components/schemas/Time" }
         endedAt: { $ref: "#/components/schemas/NullableTime" }

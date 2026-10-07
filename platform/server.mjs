@@ -653,7 +653,10 @@ const RUN_SELECT = `
     CASE WHEN json_valid(r.digest) THEN json_extract(r.digest, '$.sure') END AS dg_sure,
     CASE WHEN json_valid(r.digest) THEN json_extract(r.digest, '$.ref') END AS dg_ref,
     CASE WHEN json_valid(r.digest) THEN json_extract(r.digest, '$.groups[0].line') END AS dg_line,
-    CASE WHEN json_valid(r.digest) THEN json_extract(r.digest, '$.tags') END AS dg_tags
+    CASE WHEN json_valid(r.digest) THEN json_extract(r.digest, '$.tags') END AS dg_tags,
+    CASE WHEN json_valid(r.digest) THEN json_type(r.digest, '$.usage') END AS dg_usage,
+    CASE WHEN json_valid(r.digest) THEN json_extract(r.digest, '$.usage.usd') END AS dg_usd,
+    CASE WHEN json_valid(r.digest) THEN json_extract(r.digest, '$.usage.pyannote.eur') END AS dg_eur
   FROM qa_runs r LEFT JOIN deployments d ON d.id = r.deployment_id
     LEFT JOIN slots sl ON sl.slot = r.slot LEFT JOIN deployments cur ON cur.id = sl.deployment_id
     LEFT JOIN deployments cp ON cp.id = cur.period`;
@@ -667,6 +670,7 @@ const toRun = (r) => ({
   failedStep: r.failed_step, observations: r.observations || null, period: r.period, currentPeriod: !!r.current_period,
   cause: r.cause ?? null, sure: r.dg_sure ?? null, ref: r.dg_ref ?? null, line: r.dg_line ?? null,
   tags: parseJson(r.dg_tags) ?? [], infra: !!r.infra,
+  cost: r.dg_usage === "object" ? { usd: r.dg_usd ?? null, eur: r.dg_eur ?? null } : null,
 });
 
 const QA_PAGE = 25, QA_PAGE_MAX = 100, QA_STATES = ["pass", "fail", "running", "starting", "cut", "cancelled"];

@@ -480,7 +480,29 @@ export const QaRunSure = {
   추정: '추정',
 } as const;
 
+/**
+ * 업체 요금 합(digest.usage). null 이면 아직 굳지 않았거나 사용량 기록 전 실행
+ * @nullable
+ */
+export type QaRunCost = {
+  /**
+     * Soniox + 단가 있는 LLM
+     * @nullable
+     */
+  usd?: number | null;
+  /**
+     * pyannote(유로라 따로)
+     * @nullable
+     */
+  eur?: number | null;
+} | null;
+
 export interface QaRun {
+  /**
+     * 업체 요금 합(digest.usage). null 이면 아직 굳지 않았거나 사용량 기록 전 실행
+     * @nullable
+     */
+  cost?: QaRunCost;
   id: RunId | QueueId;
   at: Time;
   endedAt: NullableTime | null;
