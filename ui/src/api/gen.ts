@@ -722,7 +722,9 @@ export type QaSoundNotesItem = {
   /** [시작ms, 끝ms, 화자|null, 본문] */
   segments: ([number, number, string | null, string])[];
   /** [시작ms, 끝ms, 화자] */
-  turns: [number, number, string][];
+  turns: [number, number, string, number][];
+  /** [시작ms, 끝ms, 화자, 세션 순번(1부터)] — Soniox 실시간 화자(번호는 세션마다 다시 매겨짐), 토큰마다(tokens 의 speaker). 옛 sound.json 에는 없다 */
+  words?: [number, number, string, number][];
 };
 
 export interface QaSound {

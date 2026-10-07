@@ -14,7 +14,7 @@ import {
 import {
   encPath, qaFile, type ComboEntry, type Deployment, type Qa, type QaFile, type QaHistory, type QaQuery, type QaRun, type QaRunDetail, type QaStep, type VendorUsage,
 } from "@/lib/api";
-import { identColor, speakerColor } from "@/lib/palette";
+import { identColor, speakerColor, sonioxColor } from "@/lib/palette";
 import type { Env } from "@/lib/lab";
 import { cn } from "@/lib/utils";
 import { replaceQuery } from "@/lib/route";
@@ -763,7 +763,7 @@ function SoundLanes({ run, test, start, T, total, playing, onSeek, events, silen
   // 줄이 비면 망가진 것처럼 안 보이게 까닭을 적습니다(측정 안 됨 ≠ 그리기 실패).
   const empty = (why: string) => <span className="absolute inset-0 pl-1 text-[11px] leading-[14px] text-white/40">{why}</span>;
   const row = (label: React.ReactNode, children: React.ReactNode, hint: string) => (
-    <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
+    <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-2">
       <span className="cursor-help text-[11px] text-white/60" data-tip={hint}>{label}</span>
       <div className="relative h-3.5 overflow-hidden rounded-[2px] bg-white/5">{children}
         <span className="pointer-events-none absolute top-0 h-full w-px bg-white" style={{ left: pct(T) }} /></div>
@@ -782,24 +782,39 @@ function SoundLanes({ run, test, start, T, total, playing, onSeek, events, silen
           style={{ left: pct(x.at), width: w(x.at, x.end) }} />)}
         {sess.every((x) => x.dur <= 0) && empty("없음 — 서버에 쌓인 소리 0초(오디오 적재 실패)")}
       </>, "서버가 실제로 받은 녹음 구간 — 막대 하나가 녹음 세션 하나, 빈칸은 중지. 이름을 누르면 소리 끔/켬")}
-      {notes.length > 0 && row("전사", <>
+      {notes.length > 0 && row("Soniox 전사", <>
         {notes.flatMap((n) => n.segments.map(([a, b, spk, text], i) => {
           const x = place(n, a), y = place(n, b);
           return <button key={`${n.id}${i}`} type="button" data-seg={x.toFixed(2)} onClick={() => onSeek(x)}
             data-tip={`${spk ?? "?"} · ${((b - a) / 1000).toFixed(1)}초 · ${text}`}
             className={cn("absolute top-0 h-full cursor-pointer rounded-[2px] border-white", b - a > 60000 ? "border-2" : "border-r")}
-            style={{ left: pct(x), width: w(x, y), background: spk ? speakerColor(spk) : "rgba(255,255,255,.3)" }} />;
+            style={{ left: pct(x), width: w(x, y), background: "rgba(255,255,255,.35)" }} />;
         }))}
         {notes.every((n) => !n.segments.length) && empty("없음 — 전사 조각 0")}
-      </>, "STT(Soniox) 전사 조각 — 막대 하나가 문장 하나, 색은 최종 배정된 화자. 60초 넘는 조각은 굵은 테두리")}
-      {notes.length > 0 && row("화자", <>
+      </>, "STT(Soniox) 전사 조각 — 막대 하나가 문장 하나. 60초 넘는 조각은 굵은 테두리")}
+      {notes.length > 0 && row("Soniox 화자", <>
+        {notes.flatMap((n) => mergeWords(n.words ?? []).flatMap(([a, b, spk, ses], i) => spans(n, a, b).map(([x, y], j) =>
+          <button key={`${n.id}${i}-${j}`} type="button" onClick={() => onSeek(x)} data-tip={`세션 ${ses} · 화자 ${spk} · ${((b - a) / 1000).toFixed(1)}초`}
+            className="absolute top-0 h-full cursor-pointer overflow-hidden rounded-[2px] text-center text-[10px] leading-[14px] text-black/70" style={{ left: pct(x), width: w(x, y), background: sonioxColor(spk) }}>{ses}·{spk}</button>)))}
+        {notes.every((n) => !(n.words ?? []).length) && empty(notes.some((n) => !n.words) ? "없음 — 이 기능 전 실행" : "없음 — 토큰에 화자가 안 옴")}
+      </>, "Soniox 실시간 화자 — 토큰마다 붙어 온 화자를 이어 붙인 구간. 막대 글자는 세션·화자. 화자 번호는 세션(녹음 이어붙임)마다 다시 매겨지므로 다른 세션의 같은 번호는 다른 사람일 수 있고, pyannote 색과도 짝이 아님")}
+      {notes.length > 0 && row("pyannote", <>
         {notes.flatMap((n) => n.turns.flatMap(([a, b, spk], i) => spans(n, a, b).map(([x, y], j) =>
           <button key={`${n.id}${i}-${j}`} type="button" onClick={() => onSeek(x)} data-tip={`${spk} · ${((b - a) / 1000).toFixed(1)}초`}
             className="absolute top-0 h-full cursor-pointer rounded-[2px]" style={{ left: pct(x), width: w(x, y), background: speakerColor(spk) }} />)))}
         {notes.every((n) => !n.turns.length) && empty("없음 — 화자 분리 결과 없음(실패·회의 미종료·삭제)")}
-      </>, "pyannote 화자 분리 구간 — 색은 pyannote 가 본 화자. 위 전사 줄과 색이 다르면 매핑이 어긋난 자리")}
+      </>, "pyannote 화자 분리 구간 — 회의 뒤에 나온 결과, 색은 pyannote 가 본 화자")}
     </div>
   );
+}
+
+/** 토큰마다의 Soniox 화자를 같은 화자끼리 이어 붙인 구간(1.5초 넘게 떨어지면 끊음). */
+function mergeWords(w: [number, number, string, number][]) {
+  return w.reduce<[number, number, string, number][]>((out, [a, b, s, ses]) => {
+    const last = out[out.length - 1];
+    if (last && last[2] === s && last[3] === ses && a - last[1] <= 1500) last[1] = b; else out.push([a, b, s, ses]);
+    return out;
+  }, []);
 }
 
 /** 영상 시작 벽시계: events.jsonl 의 `video-start`, 없으면(옛 실행) 파일 mtime − 길이. */

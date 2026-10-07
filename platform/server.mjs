@@ -902,7 +902,7 @@ async function soundData(id, slot) {
   const old = await readFile(saved, "utf8").then(JSON.parse, () => null);
   // endedAt 은 소리 자리를 맞추는 데 씁니다(09-26). 그 전에 굳힌 sound.json 은 DB 가 아직 있으면 다시 뜹니다.
   // 화자 분리는 실행이 끝난 뒤에 끝나기도 합니다(마지막 테스트 S4 — 20260926T054228Z). 화자 줄이 빈 채 굳었으면 DB 가 있는 동안 다시 뜹니다.
-  if (old && old.notes.every((n) => n.sessions.every((s) => "endedAt" in s) && (!n.sessions.length || n.turns.length))) return old;
+  if (old && old.notes.every((n) => n.sessions.every((s) => "endedAt" in s) && (!n.sessions.length || n.turns.length) && "words" in n && n.words.every((w) => w.length === 4))) return old;
   const notes = await runNotes(id);
   if (!notes.size) return { notes: [] };
   const rows = await envJson(slot, `select coalesce(json_agg(x), '[]') from (select n.id,
@@ -913,6 +913,10 @@ async function soundData(id, slot) {
                 from audio_objects a where a.transcription_session_id = s.id and a.state = 'COMMITTED')) order by s.started_at), '[]')
      from transcription_sessions s where s.note_id = n.id and s.note_offset_ms is not null and s.started_at is not null) sessions,
     (select coalesce(json_agg(json_build_array(t.started_at_ms, t.ended_at_ms, t.speaker_label, t.text) order by t.sequence), '[]') from transcript_segments t where t.note_id = n.id) segments,
+    (select coalesce(json_agg(json_build_array((e.x->>'startMs')::bigint, (e.x->>'endMs')::bigint, e.x->>'speaker',
+         (select count(*) from transcription_sessions s2 where s2.note_id = t.note_id and s2.created_at <= ts.created_at)) order by t.sequence, e.ord), '[]')
+       from transcript_segments t join transcription_sessions ts on ts.id = t.transcription_session_id, jsonb_array_elements(t.tokens::jsonb) with ordinality as e(x, ord)
+      where t.note_id = n.id and t.tokens is not null and e.x ? 'speaker' and e.x->>'text' not in ('<end>', '<fin>')) words,
     (select coalesce(json_agg(json_build_array(d.started_at_ms, d.ended_at_ms, d.speaker_label) order by d.started_at_ms), '[]') from diarization_turns d where d.note_id = n.id) turns
     from notes n where n.id in (${sqlIn([...notes.keys()])})) x`);
   if (!rows?.length && old) return old;

@@ -610,7 +610,8 @@ components:
                   required: [id, startedAt, offsetMs, samples, rate]
                   properties: { id: { type: string }, startedAt: { type: string }, endedAt: { type: [string, "null"], description: 세션이 끝난 벽시계. 소리 0초 어림(끝 − 길이)에 씁니다 }, offsetMs: { type: integer }, samples: { type: integer }, rate: { type: integer }, cap0: { type: integer, description: 첫 오디오 조각의 캡처 위치(샘플). wav 0초는 이만큼 첫 조각보다 앞섭니다 }, elapsedMs: { type: integer, description: 서버 봉인 로그 — 세션 시작→닫힘 }, headMs: { type: integer, description: 시작→첫 조각 도착 }, tailMs: { type: integer, description: 마지막 조각→닫힘 } }
               segments: { type: array, description: "[시작ms, 끝ms, 화자|null, 본문]", items: { type: array, prefixItems: [{ type: integer }, { type: integer }, { type: [string, "null"] }, { type: string }] } }
-              turns: { type: array, description: "[시작ms, 끝ms, 화자]", items: { type: array, prefixItems: [{ type: integer }, { type: integer }, { type: string }] } }
+              turns: { type: array, description: "[시작ms, 끝ms, 화자]", items: { type: array, prefixItems: [{ type: integer }, { type: integer }, { type: string }, { type: integer }] } }
+              words: { type: array, description: "[시작ms, 끝ms, 화자, 세션 순번(1부터)] — Soniox 실시간 화자(번호는 세션마다 다시 매겨짐), 토큰마다(tokens 의 speaker). 옛 sound.json 에는 없다", items: { type: array, prefixItems: [{ type: integer }, { type: integer }, { type: string }, { type: integer }] } }
     QaFile:
       type: object
       required: [path, size, where]

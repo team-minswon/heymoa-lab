@@ -55,3 +55,8 @@ export const slotColor = (slot: number) => SLOT[(slot - 1) % SLOT.length];
 
 /** 환경이 아닌 것(OS·도커·관제)이 차지한 몫. 정체가 아니라 **나머지**라 무채색입니다. */
 export const REST_COLOR = "#3b424c";
+
+/** Soniox 화자 번호(1,2,3…)의 색. pyannote 의 A·B·C 색(SPEAKER)과 겹쳐 짝으로 읽히지 않게 따로 둡니다.
+ *  validate_palette --mode dark --pairs all: CVD ΔE 10.4, 정상 시각 20.5 통과. 4번부터는 순환하므로 번호를 같이 적습니다. */
+const SONIOX = ["#f0a35e", "#4fbfb0", "#b48cf0"];
+export const sonioxColor = (spk: string) => SONIOX[((Number(spk) || 1) - 1) % SONIOX.length];
