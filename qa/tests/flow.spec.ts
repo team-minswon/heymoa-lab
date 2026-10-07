@@ -1,5 +1,6 @@
 import { test, expect, snap, note, step, waited, watch, WAIT, RUN, WS } from "./kit";
 import { resumeProblems, endedBeforeReopen, reopenState, historyProblems, type Resume } from "./resume";
+import { reviewProblems, summaryProblems, summaryState, type ConceptSummary, type ReviewItem } from "./analysis";
 import type { Page } from "@playwright/test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
@@ -10,6 +11,10 @@ const NOTE_FILE = `${RUN}/note.url`;
 const stamp = new Date().toLocaleString("sv-SE", { timeZone: "Asia/Seoul" }).slice(5, 19);
 const dock = (p: import("@playwright/test").Page) => p.getByLabel("녹음 제어");
 const topBar = (p: import("@playwright/test").Page) => p.locator('[data-slot="note-top-bar"]').first();
+const PEOPLE = ["박지훈", "이서연", "김민수"];
+const events = (): Record<string, any>[] => existsSync(`${RUN}/events.jsonl`) ? readFileSync(`${RUN}/events.jsonl`, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+// F2.5 가 검토 완료 직후 띄운 개념 요약 시계. F5 가 이어 받습니다 — F2 가 실패해 worker 가 다시 떴으면 비고, F5 가 새로 잽니다.
+let projectClock: ReturnType<typeof summaryClock> | null = null;
 
 test("F1 대표 동선 1 — 프로젝트·노트·참여자·녹음", async ({ a: page }) => {
   await step("F1.1 새 프로젝트를 만들고 사이드바에서 연다", async () => {
@@ -136,6 +141,9 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
   test.skip(!ready && !process.env.QA_NOTE_URL, "F1 을 따름 — F1 이 노트를 못 만듦");
   const path = process.env.QA_NOTE_URL || readFileSync(NOTE_FILE, "utf8").trim();
   const view = (tab: string) => page.goto(`${path}?view=full&tab=${tab}`);
+  const noteId = path.split("/").pop()!;
+  // 화면 대기(F2.3)와 따로 흐름 API 를 3초마다 봐서 회의 종료 → 분석 끝 시각을 잡습니다. F2.1·F2.2 를 도는 사이 끝나도 잡힙니다.
+  void analysisClock(page, noteId);
 
   await step("F2.1 종료 뒤 스크립트에 화자 분리 결과(화자 칸)가 들어온다", async () => {
     // 탭 클릭은 hydrate 전에 들어가면 먹지 않습니다 — 주소로 탭을 엽니다.
@@ -204,6 +212,21 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     await snap(page, "요약-검토중");
   });
 
+  await step("F2.9 검토본에 결정·할 일·이슈 · 질문이 있고, 할 일 담당이 참여자 이름이며, 요약 탭에 오류 알림이 없다", async () => {
+    const r = await page.request.get(`/v1/notes/${noteId}/meeting-review`);
+    expect(r.status(), "검토본 조회").toBe(200);
+    const items: ReviewItem[] = (await r.json()).data.items;
+    const kinds = items.filter((i) => i.included).reduce<Record<string, number>>((m, i) => ({ ...m, [i.kind]: (m[i.kind] ?? 0) + 1 }), {});
+    const problems = reviewProblems(items, PEOPLE);
+    note("review", { kinds, problems, assignees: items.filter((i) => i.kind === "ACTION_ITEM").map((i) => i.assignee?.name ?? i.assignee?.label ?? null) });
+    expect(Object.keys(kinds).length, "검토본에 포함된 항목이 없습니다").toBeGreaterThan(0);
+    expect.soft(problems, "[업체] 검토본").toEqual([]);
+    for (const name of ["결정", "할 일"])
+      await expect.soft(page.getByRole("region", { name, exact: true }).locator("[data-item-id]").first(), `요약 탭의 「${name}」 줄`).toBeVisible();
+    await expect.soft(page.getByRole("alert").filter({ hasText: /\S/ }), "요약 탭의 오류 알림").toHaveCount(0);
+    await snap(page, "검토본");
+  });
+
   if (!reviewed) await step("F2.4 요약 첫 항목을 고쳐 저장한다 — 「(QA 수정)」", async () => {
     await page.locator("[data-item-id]").first().getByRole("button").first().click();
     await page.getByRole("button", { name: "수정", exact: true }).click();
@@ -218,6 +241,10 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     await page.getByRole("button", { name: "검토 완료", exact: true }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "검토 완료" }).click();
     await expect(page.getByText("확정됨", { exact: true })).toBeVisible({ timeout: WAIT.state });
+    const at = Date.now();
+    const projectId = String((await (await page.request.get(`/v1/notes/${noteId}`)).json()).data.projectId);
+    note("approved", { projectId, at: new Date(at).toISOString() });
+    projectClock = summaryClock(projectId, at);
     await snap(page, "검토완료");
   });
 
@@ -299,8 +326,8 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
   };
 
   await step("F2.7 에이전트에게 할 일을 묻고, 이어 묻고, 새 대화에서 또 묻는다", async () => {
-    await page.getByRole("tab", { name: "내 에이전트" }).click();
-    // 탭은 워크스페이스의 가장 최근 대화를 엽니다 — 앞 실행 F4 의 대화(답 2개)가 늦게 떠 답 수가 0→3 으로 뛰고 질문도 그 대화로 갔습니다(20260926T082827Z).
+    await agentTab(page);
+    // 레일은 워크스페이스의 가장 최근 대화를 엽니다 — 앞 실행 F4 의 대화(답 2개)가 늦게 떠 답 수가 0→3 으로 뛰고 질문도 그 대화로 갔습니다(20260926T082827Z).
     const fresh = page.getByRole("button", { name: "새 대화" });
     if (await fresh.waitFor({ timeout: 5_000 }).then(() => true, () => false)) await fresh.click();
     await expect(page.getByTestId("assistant-message")).toHaveCount(0);
@@ -325,6 +352,33 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     note("chat-assignee", { q, a: a.slice(0, 1500), names, bad, verdict, ...lastScope });
     expect.soft(verdict, `[업체] 채팅 답에 담당자 이름이 없습니다 — 이름 ${names.join(",") || "없음"} · 금지어 ${bad.join(",") || "없음"}`).toBe("pass");
     await snap(page, "채팅-담당자");
+  });
+});
+
+test("F5 프로젝트 분석 — 검토 완료 뒤 개념 요약이 이 회의를 담아 끝난다", async () => {
+  const approved = events().findLast((e) => e.kind === "approved");
+  test.skip(!approved, "F2 를 따름 — 이번 실행에 검토 완료(F2.5)가 없음");
+  const r = await step("F5.1 검토 완료 뒤 개념 요약이 확정 판으로 끝난다 — 실패·요약 불가가 아님", async () => {
+    const r = await (projectClock ?? summaryClock(approved!.projectId, Date.parse(approved!.at)));
+    expect(r.error, "개념 요약 조회").toBeNull();
+    expect(r.state, `확정 판 ${r.version} 의 개념 요약 — ${r.status}${r.errorCode ? ` ${r.errorCode}` : ""} · ${Math.round(r.ms / 1000)}초`).toBe("done");
+    return r;
+  });
+  await step("F5.2 지금 판의 개념 요약이 「SUCCEEDED」·낡지 않음이고 회의 낱말(출시·결제·알림)을 담는다", async () => {
+    // F2.6 의 할 일 수정이 판을 올리면 다시 생성됩니다 — 지금 판의 결과까지 기다립니다.
+    const t = Date.now();
+    let s = await conceptSummary(r.projectId);
+    while (summaryState(s, s.approvalVersion) === "wait" && Date.now() - t < WAIT.projectSummary) {
+      await new Promise((ok) => setTimeout(ok, 3_000));
+      s = await conceptSummary(r.projectId);
+    }
+    const problems = summaryProblems(s, ["출시", "결제", "알림"]);
+    const statements = s.result?.summary.statements ?? [];
+    note("project-summary", { version: s.approvalVersion, status: s.status, stale: s.stale, waitedMs: Date.now() - t, problems,
+      text: statements.map((x) => `${x.title}: ${x.explanation}`).join(" / ").slice(0, 1500) });
+    expect(s.status, `지금 판 ${s.approvalVersion} 의 개념 요약 상태`).toBe("SUCCEEDED");
+    expect(s.stale, "개념 요약이 지금 판보다 낡음").toBe(false);
+    expect.soft(problems, "[업체] 개념 요약").toEqual([]);
   });
 });
 
@@ -609,11 +663,55 @@ async function lateSubscriber(page: Page) {
   } catch (e) { return { error: String(e).split("\n")[0] }; }
 }
 
-/** 새로 연 노트의 「내 에이전트」 탭. hydrate 전에 누른 클릭은 먹지 않아서 선택될 때까지 다시 누릅니다. */
+/** 회의 종료(F1.7 의 note.ready) → 분석 흐름이 검토 가능·확정·실패가 될 때까지. 끝나면 `analysis-time` 한 줄. 첫 조회에 이미 끝났으면 upperBound. */
+async function analysisClock(page: Page, noteId: string) {
+  const ended = events().find((e) => e.kind === "note.ready")?.at ?? null;
+  const t0 = Date.now();
+  let status = "", polls = 0;
+  try {
+    while (Date.now() - t0 < WAIT.analysisDone) {
+      status = (await (await page.request.get(`/v1/notes/${noteId}/analyses/flow`)).json())?.data?.status ?? "";
+      polls++;
+      if (["REVIEWABLE", "CONFIRMED", "ANALYSIS_FAILED"].includes(status)) break;
+      await new Promise((ok) => setTimeout(ok, 3_000));
+    }
+  } catch { return; }   // 페이지가 닫힘 — F2 가 먼저 끝났습니다
+  const at = Date.now();
+  note("analysis-time", { status, endedAt: ended, ms: ended ? at - Date.parse(ended) : null, polls, upperBound: polls === 1 });
+}
+
+// 개념 요약은 web 에 화면이 없습니다(web dev 9eece1c 까지). server 의 internal API 를 env 네트워크로 직접 묻습니다 — kit 의 mail() 과 같은 길.
+// ponytail: compose 기본 토큰(lab-internal-<env>)만 압니다. LAB_INTERNAL_TOKEN 으로 바꾼 env 면 run.sh 가 넘겨야 합니다.
+async function conceptSummary(projectId: string): Promise<ConceptSummary> {
+  const q = new URLSearchParams({ workspaceId: WS, requestedBy: "0QA00000000A1" });
+  const r = await fetch(`http://server:8080/internal/v1/projects/${projectId}/knowledge/concept-summary?${q}`,
+    { headers: { "X-Internal-Token": `lab-internal-${process.env.QA_ENV}` } });
+  if (r.status !== 200) throw new Error(`개념 요약 조회 ${r.status}`);
+  return (await r.json()).data;
+}
+
+/** 검토 완료(t0) → 확정 판의 개념 요약이 끝날 때까지 3초마다. 끝나면 `project-summary-time` 한 줄. */
+async function summaryClock(projectId: string, t0: number) {
+  let version = -1, polls = 0, state: ReturnType<typeof summaryState> = "wait", last: ConceptSummary | null = null, error: string | null = null;
+  while (Date.now() - t0 < WAIT.projectSummary) {
+    try { last = await conceptSummary(projectId); } catch (e) { error = String(e).split("\n")[0]; break; }
+    if (version < 0) version = last.approvalVersion;   // 확정이 같은 트랜잭션에서 올린 판
+    polls++;
+    if ((state = summaryState(last, version)) !== "wait") break;
+    await new Promise((ok) => setTimeout(ok, 3_000));
+  }
+  const r = { projectId, version, state, ms: Date.now() - t0, polls, error, status: last?.status ?? null, errorCode: last?.generation?.errorCode ?? null };
+  note("project-summary-time", { ...r, upperBound: polls === 1 && state !== "wait" });
+  return r;
+}
+
+/** 노트 전체 화면의 「내 에이전트」. web d37e8a7(APP-863)부터 탭이 아니라 늘 서는 레일이고, 옛 web 은 탭입니다.
+ *  접혀 있으면 엽니다. hydrate 전에 누른 클릭은 먹지 않아서 편집기가 설 때까지 다시 봅니다. */
 async function agentTab(p: Page) {
-  const tab = p.getByRole("tab", { name: "내 에이전트" });
+  const tab = p.getByRole("tab", { name: "내 에이전트" }), open = p.getByRole("button", { name: "내 에이전트 열기" });
   await expect(async () => {
-    await tab.click();
-    await expect(tab).toHaveAttribute("aria-selected", "true", { timeout: 1_000 });
+    if (await tab.isVisible()) await tab.click();
+    else if (await open.isVisible()) await open.click();
+    await expect(p.getByLabel("메시지")).toBeVisible({ timeout: 1_000 });
   }).toPass({ timeout: WAIT.state });
 }

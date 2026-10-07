@@ -1,0 +1,59 @@
+// node --test qa/analysis.test.mjs — F2.9 검토본 판정과 F5 개념 요약 판정이 빠진 것·낡은 것에 빨간지.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { reviewProblems, summaryState, summaryProblems } from "./tests/analysis.ts";
+
+const NAMES = ["박지훈", "이서연", "김민수"];
+const item = (kind, content, assignee = null, included = true) => ({ kind, content, assignee, included });
+const user = (name) => ({ type: "USER", id: "0QA00000000A1", name });
+const full = [
+  item("DECISION", "간편 결제는 목요일에 판단한다"),
+  item("ACTION_ITEM", "마케팅 팀에 알림 문구 검토 요청", user("박지훈")),
+  item("QUESTION", "간편 결제 심사가 목요일까지 끝나나"),
+];
+
+test("결정·할 일·질문이 있고 할 일 담당이 참여자 이름이면 문제 0", () => assert.deepEqual(reviewProblems(full, NAMES), []));
+test("이슈도 열린 질문으로 센다", () =>
+  assert.deepEqual(reviewProblems([...full.slice(0, 2), item("ISSUE", "환불 화면도 바뀌어야 한다")], NAMES), []));
+test("결정 없음", () => assert.match(reviewProblems(full.slice(1), NAMES).join(), /결정 없음/));
+test("할 일 없음", () => assert.match(reviewProblems([full[0], full[2]], NAMES).join(), /할 일 없음/));
+test("이슈·질문 없음", () => assert.match(reviewProblems(full.slice(0, 2), NAMES).join(), /이슈·질문 없음/));
+test("제외한 항목·빈 내용은 없는 것", () => {
+  const p = reviewProblems([item("DECISION", "결정", null, false), item("ACTION_ITEM", "  ", user("박지훈")), full[2]], NAMES).join();
+  assert.match(p, /결정 없음/);
+  assert.match(p, /할 일 없음/);
+});
+test("담당이 화자 라벨로 남은 할 일", () =>
+  assert.match(reviewProblems([...full, item("ACTION_ITEM", "부하 테스트", { type: "SPEAKER_LABEL", noteId: "n", label: "C" })], NAMES).join(), /화자 라벨 1개/));
+test("할 일 담당에 참여자 이름이 하나도 없음", () =>
+  assert.match(reviewProblems([full[0], item("ACTION_ITEM", "부하 테스트", user("모르는 사람")), full[2]], NAMES).join(), /참여자 이름 담당 없음/));
+
+const summary = (o = {}) => ({
+  approvalVersion: 3, status: "SUCCEEDED", stale: false, generation: { approvalVersion: 3, errorCode: null, unavailableReason: null },
+  result: { approvalVersion: 3, summary: { statements: [{ title: "출시 준비", explanation: "카드 결제만으로 먼저 출시한다" }], unavailableReason: null } },
+  ...o,
+});
+
+test("확정 판 이상의 결과가 있으면 done", () => assert.equal(summaryState(summary(), 3), "done"));
+test("결과가 확정 전 판이면 아직 wait", () =>
+  assert.equal(summaryState(summary({ status: "GENERATING", stale: true, result: { ...summary().result, approvalVersion: 2 } }), 3), "wait"));
+test("요청 전·생성 중은 wait", () => {
+  assert.equal(summaryState(summary({ status: "NOT_REQUESTED", generation: null, result: null }), 3), "wait");
+  assert.equal(summaryState(summary({ status: "GENERATING", result: null }), 3), "wait");
+});
+test("확정 판의 생성이 FAILED·UNAVAILABLE 로 끝나면 failed", () => {
+  assert.equal(summaryState(summary({ status: "FAILED", result: null }), 3), "failed");
+  assert.equal(summaryState(summary({ status: "UNAVAILABLE", result: null }), 3), "failed");
+});
+test("앞 판의 FAILED 는 확정 판의 실패가 아니다", () =>
+  assert.equal(summaryState(summary({ status: "FAILED", generation: { approvalVersion: 2 }, result: null }), 3), "wait"));
+test("뒤 판이 생성 중이어도 확정 판의 결과가 있으면 done", () =>
+  assert.equal(summaryState(summary({ approvalVersion: 4, status: "GENERATING", stale: true }), 3), "done"));
+
+test("회의 낱말을 담은 요약은 문제 0", () => assert.deepEqual(summaryProblems(summary(), ["출시", "결제", "알림"]), []));
+test("문장 없음", () =>
+  assert.match(summaryProblems(summary({ result: { ...summary().result, summary: { statements: [], unavailableReason: null } } }), ["출시"]).join(), /문장 없음/));
+test("요약 불가 사유", () =>
+  assert.match(summaryProblems(summary({ result: { ...summary().result, summary: { ...summary().result.summary, unavailableReason: "근거 부족" } } }), ["출시"]).join(), /요약 불가: 근거 부족/));
+test("회의 낱말이 하나도 없음", () => assert.match(summaryProblems(summary(), ["알림"]).join(), /회의 낱말\(알림\) 없음/));
+test("결과가 없음", () => assert.match(summaryProblems(summary({ result: null }), ["출시"]).join(), /결과 없음/));

@@ -45,7 +45,7 @@ aws s3 sync s3://heymoa-lab/qa/runs/<ID>/ ~/Desktop/heymoa/lab-evidence/qa-runs/
 
 | 조합 | 무엇 |
 |---|---|
-| `smoke` | 기본 흐름 — 대표 동선 1·2 (`flow.spec.ts`) |
+| `smoke` | 기본 흐름 — 대표 동선 1·2 · 회의 분석(F2.3·F2.9) · 프로젝트 분석(F5) · 채팅(F3·F4) (`flow.spec.ts`) |
 | `two-accounts` | 두 계정 충돌 — 녹음 중엔 아무도 못 끝냄 → 중지 뒤 상대가 종료 · 번갈아 녹음 (`special.spec.ts`) |
 | `all` | 전체 — 위 둘 |
 | `delete` | 노트 삭제 — L1(회의 하나 녹음·종료) → D1 분석 전 노트(녹음·중지만) 삭제 204 → D2 L1 노트의 검토본이 생기면 삭제 409 `NOTE_ANALYZED`·노트 그대로 (`lab-verify` + `note-delete.spec.ts`). server 가 APP-759(dev 12027ce6) 이상이어야 D2 가 통과 |
@@ -89,7 +89,6 @@ ref 는 테스트 `F1` · 단계 `F1.8` · 판정 `chk:transcript` · 관찰 `ob
 | `db-s1-end:S1` | 〃 | A 세션이 모두 `COMPLETED`·`end_reason` 없음(중지로 닫힘), 노트 `recording_seal=COMPLETE` |
 | `db-s4-turns:S4` | 〃 | 세션 소유가 A→B 로 교대, 시간이 겹치지 않음, `note_offset_ms` 가 늘어남 |
 | 초대 메일 `mail:I1` | `run.sh` — 발송이 켜진 실행에서 I1.2 가 초대를 만들었을 때(메일을 못 받아 I1.3 이 시간 초과여도 냅니다) | server 로그의 「초대 이메일 발송 완료」 수 ≤ ministack 이 이 실행 동안 받은 수. 많으면 어딘가 딴 데로 나간 것 |
-| `db-closed:L1` 건너뜀 | `QA_END=none` 인 lab-verify — 회의를 일부러 중지된 채 둡니다 | `skip`. 다른 테스트의 노트와 `QA_END=all` 은 그대로 판정 |
 | `db-deleted:D1` | `check.sh N 노트 D1` — 지운 노트의 흔적. 정리가 아웃박스 → ai 큐로 몇 초 걸려 60초까지 다시 봅니다 | server `note_id` 열이 있는 표 전부 + `notes` · ai 같은 표(묘비 `deleted_notes` 는 설계대로 남아 뺌) · S3 `s3://$AUDIO_S3_BUCKET/notes/{id}/` 가 모두 0. S3 를 못 읽으면(-1) 실패 |
 | `db-drain` | 실행마다 한 줄 — `check.sh N --drain <이 실행의 노트…>`. 도는 중이면 `QA_DRAIN_SEC`(기본 300)까지 10초마다 다시 봅니다 | 이 실행에서 `ENDED` 인 노트 수 = 결과(`callback_body`)가 저장된 노트 수(거절·상한 초과는 종결로 안 셈) · ministack 회의 분석 큐와 DLQ 가 보임/안보임 0/0 · `outbox_events` 의 밀린 PENDING(`next_attempt_at <= now()`) 0. 삭제가 20분 뒤로 예약한 두 번째 오디오 정리는 밀린 것이 아니라 안 셉니다. 큐·아웃박스는 환경 전체라 판 시작 때 `--drain0` 으로 잔여를 찍습니다(`drain0.txt`) — DLQ 는 이번 판에 는 만큼만 보고, 큐·아웃박스 잔여가 끝까지 안 빠지면 `skip 판정 불가 · 앞 판 잔여 N` |
 | `check-sh:<T>` | `run.sh` — check.sh 가 비0 으로 끝났거나 `CHECK` 줄을 하나도 못 냈을 때(psql 오류·`report.py checks` 예외·컨테이너 이름) | 이 줄이 있으면 늘 fail. DB 판정이 조용히 빠진 채 초록이 되지 않게 합니다. 분류는 `unknown` |
@@ -97,6 +96,13 @@ ref 는 테스트 `F1` · 단계 `F1.8` · 판정 `chk:transcript` · 관찰 `ob
 모두 `report.md` 와 `./lab db show <RUN ID>` 의 `checks` 에 한 줄씩 들어갑니다. `CHECK … fail` 이 하나라도 있으면 실행 실패입니다(`run.sh`).
 테스트가 통과해도 판정을 못 한 단계(F3.2·F3.4 `긴 답 아님` — 닫기 전에, 또는 다시 열기 전에 답이 끝남)는 report.md 의 ⚠️ 와 `why` 의 「판정 불가」로 보입니다 — 통과로 읽지 않습니다.
 대기값은 `qa/tests/kit.ts` 의 `WAIT` 한 곳(줄마다 출처)이고, 실측은 events 의 `wait` 줄입니다. 다시 잴 때는 `./lab db show <단계>` 의 초 칸을 봅니다.
+
+## 분석 시간과 개념 요약
+
+- `analysis-time` — F2 가 시작하면서 `GET /v1/notes/{id}/analyses/flow` 를 3초마다 봐서 회의 종료(F1.7 의 `note.ready`) → 흐름 `REVIEWABLE`·`CONFIRMED`·`ANALYSIS_FAILED` 까지의 `ms`.
+- `project-summary-time` — F2.5 검토 완료 직후부터 3초마다 개념 요약을 봐서, 확정이 올린 승인 판 이상의 결과가 생길 때까지의 `ms`(F5.1 이 이어 받습니다).
+- 둘 다 `upperBound: true` 면 첫 조회에 이미 끝나 있었던 것 — 실제는 그 값보다 짧습니다. events 줄이라 report.md 타임라인에 `ANALYSIS-TIME`·`PROJECT-SUMMARY-TIME` 으로 보입니다.
+- 개념 요약은 web 에 화면이 없습니다(web dev 9eece1c 기준). F5 는 env 네트워크에서 server internal API(`http://server:8080/internal/v1/projects/{id}/knowledge/concept-summary`, compose 기본 토큰 `lab-internal-<env>`)를 직접 봅니다. `LAB_INTERNAL_TOKEN` 을 바꾼 env 에선 F5 가 401 로 실패합니다.
 
 ## 함정
 

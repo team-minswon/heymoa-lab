@@ -63,6 +63,7 @@ export const WAIT = {
   state: 30_000,          // 상태 전이(기록 중·중지됨·종료됨)
   analysis: 3 * 60_000,   // 분석 자동 요청 — 그대로(실측 3–21초)
   analysisDone: 10 * 60_000,
+  projectSummary: 13 * 60_000, // F5 개념 요약: server analysis.project-summary-timeout PT12M(넘으면 읽을 때 FAILED) + 1분
   chat: 3 * 60_000,       // 채팅 답 — 그대로
   lateLine: 30_000,       // F1.9 늦게 연 탭에 새 전사 줄: 원고 한 줄이 3–9초
   tabClosed: 1_000,       // F3.3 탭을 닫은 사이 ai 가 스트림에 계속 쓰게 두는 시간(답이 끝나기 전에 돌아와야 이어받기를 봄)
