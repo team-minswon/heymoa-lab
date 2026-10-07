@@ -1,16 +1,18 @@
-import { test, expect, snap, note, step, WAIT, RUN } from "./kit";
+import { test, expect, snap, note, step, WAIT, RUN, WS } from "./kit";
 import { writeFileSync } from "node:fs";
-import { dock, endMeeting, newMeeting, status, topBar } from "./meeting";
+import { assignSpeakers, dock, endMeeting, newMeeting, speakerLabels, status, topBar } from "./meeting";
 
 // 특수 시나리오 — 두 계정(A=ADMIN, B=MEMBER)이 같은 회의를 만집니다. 각 테스트가 자기 노트를 만듭니다.
+// 녹음하는 원고 앞부분(20초 이상)에 세 목소리가 다 나오므로 참여자도 셋(newMeeting)이고, 끝에 화자 셋을 붙입니다(db-diarization).
 // 판정의 본체는 DB(qa/check.sh)이고, 화면에서는 「상대의 동작이 새로고침 없이 보이는가」를 봅니다.
 // S1.3(녹음 중 B 종료 → A 세션이 끊김)은 APP-694 로 없어진 흐름이라 번호를 비워 둡니다.
 test("S1 A 가 녹음하는 중엔 아무도 못 끝내고, A 가 중지한 뒤 B 가 끝낸다", async ({ a, b }) => {
   // A 가 보내는 오디오(이진 프레임) 시각. 종료 뒤에도 이어지면 마이크가 켜진 채입니다.
   const audioAt: number[] = [];
   a.on("websocket", (ws) => ws.on("framesent", (f) => { if (typeof f.payload !== "string") audioAt.push(Date.now()); }));
-  const path = await step("S1.1 A 가 새 회의를 만들고 B 가 같은 회의를 연다 — 「시작 전」", async () => {
-    const path = await newMeeting(a, "상대 종료");
+  const path = await step("S1.1 A 가 참여자 셋으로 새 회의를 만들고 B 가 같은 회의를 연다 — 「시작 전」", async () => {
+    // B 는 A 가 회의를 만드는 동안 워크스페이스에 들어와 있습니다(빈 화면 영상이 안 되게).
+    const [path] = await Promise.all([newMeeting(a, "상대 종료"), b.goto(`/w/${WS}`)]);
     await b.goto(`${path}?view=full&tab=transcript`);
     await status(b, "시작 전");
     return path;
@@ -69,12 +71,28 @@ test("S1 A 가 녹음하는 중엔 아무도 못 끝내고, A 가 중지한 뒤 
     expect(late, "끝난 뒤에도 A 가 오디오 프레임을 보냈습니다").toBe(0);
     expect(truncated, "「기록이 끝까지 저장되지 못했습니다」 안내").toEqual({ a: 0, b: 0 });
   });
+
+  await step("S1.7 화자 분리가 화자 셋으로 나오고 세 화자에 참여자 셋을 붙인다", async () => {
+    await threeSpeakers(a, path);
+  });
 });
 
+/** 끝낸 회의의 화자 분리 결과를 기다려 화자 셋을 보고 참여자 셋을 붙입니다. 참여자 수·DB 쪽은 check.sh 의 db-diarization. */
+async function threeSpeakers(p: import("@playwright/test").Page, path: string) {
+  const labels = await speakerLabels(p, path, WAIT.speakersReload);
+  expect(labels, "화자 분리 결과가 스크립트에 들어오지 않았습니다").not.toBeNull();
+  const { assigned, left } = await assignSpeakers(p);
+  note("speakers", { labels, assigned, left });
+  expect.soft(labels!.length, `[업체] 화자 ${labels!.join(",")} — 셋이어야 함`).toBe(3);
+  expect.soft(assigned.length, "[업체] 화자 셋에 참여자를 붙이지 못했습니다").toBe(3);
+  await snap(p, "화자지정");
+}
+
 test("S4 A·B 교대: 거부 → A 중지 → B 재개 → B 중지 → A 종료", async ({ a, b }) => {
-  await step("S4.1 A 가 새 회의를 만들고 B 가 같은 회의를 연다", async () => {
-    const path = await newMeeting(a, "교대");
+  const path = await step("S4.1 A 가 참여자 셋으로 새 회의를 만들고 B 가 같은 회의를 연다", async () => {
+    const [path] = await Promise.all([newMeeting(a, "교대"), b.goto(`/w/${WS}`)]);
     await b.goto(`${path}?view=full&tab=transcript`);
+    return path;
   });
 
   await step("S4.2 A 가 녹음을 시작한다 · A 녹음 중엔 B 가 시작할 수 없다", async () => {
@@ -127,5 +145,9 @@ test("S4 A·B 교대: 거부 → A 중지 → B 재개 → B 중지 → A 종료
     await status(b, "종료됨");
     await snap(a, "교대-A-종료");
     await snap(b, "교대-B-종료");
+  });
+
+  await step("S4.6 화자 분리가 화자 셋으로 나오고 세 화자에 참여자 셋을 붙인다", async () => {
+    await threeSpeakers(a, path);
   });
 });

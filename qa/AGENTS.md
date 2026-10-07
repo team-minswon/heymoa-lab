@@ -76,6 +76,7 @@ ref 는 테스트 `F1` · 단계 `F1.8` · 판정 `chk:transcript` · 관찰 `ob
 | 채팅 담당자 `chat-assignee` | F2.8 — 현재 회의 범위 채팅에 「누가 무슨 할 일을 맡았어? 담당자 이름으로 알려줘」 | 답에 「박지훈」이나 「이서연」이 있고 「확인되지 않」·「발화자」가 없음. `expect.soft` 라 멈추지 않고 실패로 셉니다 |
 | DB `db-closed:<T>` (F1·S1·S4) | `check.sh N 노트 <T>` 끝의 `CHECK` 줄(판정 본체는 `report.py checks`) | 회의 ENDED · 열린 세션 0 · 오디오가 있는 세션마다 COMMITTED bytes>0 |
 | `db-segments:F1` | 〃 | 전사 조각 > 0 |
+| `db-diarization:<T>` (F1·S1·S4) | 〃 — `diarization_jobs` 최신 행과 `diarization_turns` | 참여자 3 · `SUCCEEDED` · 나온 화자 3. 원고 목소리가 셋이고 참여자 수가 pyannote `maxSpeakers` 가 됩니다(server `DiarizeOptions.forMeeting`) — 참여자 둘이면 셋째 목소리가 남에게 붙습니다(20261007T125623Z S1·S4). 참여자는 `meeting.ts` 의 `PEOPLE`·`addParticipants`, 화자 지정은 `assignSpeakers` 하나로 |
 | `db-analysis-once:F1` | 〃 | `meeting_analysis_requests` requests=1·callbacks=1 (`analysis_jobs` 는 통과 실행에서도 0행이라 안 봄) |
 | `db-tasks:F1` | 〃 — F2.6 이 events 의 `tasks` 줄에 남긴 그 할 일 id | 이 프로젝트 할 일 ≥ 1, 그 할 일에 `(QA 수정)`. F2.6 기록이 없으면 `skip` |
 | `db-s1-end:S1` | 〃 | A 세션이 모두 `COMPLETED`·`end_reason` 없음(중지로 닫힘), 노트 `recording_seal=COMPLETE` |

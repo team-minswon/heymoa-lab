@@ -1,7 +1,7 @@
 import { test, expect, events, snap, note, step, waited, watch, WAIT, RUN, WS } from "./kit";
 import { resumeProblems, endedBeforeReopen, reopenState, historyProblems, type Resume } from "./resume";
 import { liveProblems, reviewProblems, summaryProblems, summaryState, summaryTextProblems, timelineCount, type ConceptSummary, type MeetingSummary, type Proposal, type ReviewItem } from "./analysis";
-import { dock, endMeeting, stamp as now, topBar } from "./meeting";
+import { PEOPLE, addParticipants, assignSpeakers, dock, endMeeting, stamp as now, topBar } from "./meeting";
 import type { Page } from "@playwright/test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
@@ -10,7 +10,6 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 // 노트 주소는 실행 폴더에 둡니다 — runs/ 에 하나를 두면 동선 1 이 실패한 실행이나 옆 실행의 노트로 동선 2 가 돕니다.
 const NOTE_FILE = `${RUN}/note.url`;
 const stamp = now();
-const PEOPLE = ["박지훈", "이서연", "김민수"];
 /** F2·F3·F4 가 쓸 F1 의 노트. F1 이 회의를 끝내지 못했으면(note.ready 없음) 실패가 아니라 「F1 을 따름」으로 건너뜁니다 — 원인 하나가 여럿으로 세어지지 않게. */
 function f1Note() {
   const ready = events().some((e) => e.kind === "note.ready");
@@ -62,12 +61,8 @@ test("F1 대표 동선 1 — 프로젝트·노트·참여자·녹음", async ({ 
     await expect(page.getByText(/참석자 1명/)).toBeVisible();
     await toggleB();
     await expect(page.getByText(/참석자 2명/)).toBeVisible();
-    // 원고의 셋째 목소리(Rocko). F2.2 가 셋째 화자에 붙입니다.
-    await page.getByRole("combobox", { name: "참여자 선택" }).click();
-    await page.getByLabel("이름이나 이메일로 참여자 검색").fill("김민수");
-    await page.getByRole("option", { name: /김민수/ }).click();
-    await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "변경 저장" }).click();
+    // 원고의 셋째 목소리(Rocko). 참여자 수가 화자 분리의 화자 상한이라 녹음 전에 셋을 채웁니다.
+    await addParticipants(page, ["김민수"]);
     await expect(page.getByText(/참석자 3명/)).toBeVisible();
     await snap(page, "참여자-수정");
   });
@@ -174,30 +169,15 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     }
     const labels = [...new Set(await speakers.allInnerTexts())];
     note("speakers", { labels });
-    // 원고는 목소리 셋(유나·리드·로코)입니다. 여기선 갈렸는지(둘 이상)만 보고, 줄마다 맞았는지는 전사 대조가 봅니다. 업체 판단이라 기록만.
-    expect.soft(labels.length, `[업체] 화자 ${labels.join(",")}`).toBeGreaterThanOrEqual(2);
+    // 원고는 목소리 셋(유나·리드·로코)이고 참여자도 셋입니다. 줄마다 맞았는지는 전사 대조가 봅니다. 업체 판단이라 기록만.
+    expect.soft(labels.length, `[업체] 화자 ${labels.join(",")} — 셋이어야 함`).toBe(3);
     await snap(page, "화자분리");
   });
 
   await step("F2.2 화자 지정 — 세 화자에 참여자를 붙인다", async () => {
-    // 사람이 하는 순서 그대로: 줄의 「화자 X 화자 지정」을 열고 참여자를 고른다. 기본 범위는 그 화자의 모든 발화다.
-    const panel = page.getByRole("tabpanel", { name: "스크립트" });
-    const unnamed = panel.getByRole("combobox", { name: /^화자 \S+ 화자 지정$/ });
-    const assigned: string[] = [];
-    // 처음 말하는 순서대로 Yuna(여자)=이서연, Reed=박지훈, Rocko=김민수 — 대본이 「서연 님」「지훈 님」「민수 님」으로 부릅니다.
-    for (const name of ["이서연", "박지훈", "김민수"]) {
-      if ((await unnamed.count()) === 0) break;
-      const before = await unnamed.count();
-      await unnamed.first().click();
-      await page.getByRole("option", { name: new RegExp(name) }).click();
-      // 개별 지정이 남은 화자면 확인을 묻는다 — 새 노트라 보통 안 뜨지만 뜨면 누른다.
-      const confirm = page.getByRole("button", { name: "모든 발화에 적용" });
-      if (await confirm.isVisible().catch(() => false)) await confirm.click();
-      await expect.poll(() => unnamed.count(), { timeout: 15_000 }).toBeLessThan(before);
-      await expect(panel.getByRole("combobox", { name: `${name} 화자 지정` }).first()).toBeVisible();
-      assigned.push(name);
-    }
-    note("speakers-assigned", { assigned, left: await unnamed.count() });
+    // 사람이 하는 순서 그대로: 줄의 「화자 X 화자 지정」을 열고 참여자를 고른다. 처음 말하는 순서대로 Yuna=이서연, Reed=박지훈, Rocko=김민수.
+    const { assigned, left } = await assignSpeakers(page);
+    note("speakers-assigned", { assigned, left });
     expect.soft(assigned.length, "[업체] 화자 셋에 참여자를 붙이지 못했습니다").toBe(3);
     await snap(page, "화자지정");
   });
@@ -273,6 +253,22 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     await snap(page, "검토완료");
   });
 
+  // 타임라인은 녹음 중 실시간 정리 원장 그대로입니다(revisionSource LIVE). 검토 완료가 원장을 지우거나 화면을 「불러오는 중」에 두면 안 됩니다.
+  await step("F2.11 검토 완료 뒤 타임라인 탭이 원장과 같은 수를 보이고, 불러오는 중·오류·다시 맞추기 알림이 없다", async () => {
+    const ps: Proposal[] = (await (await page.request.get(`/v1/notes/${noteId}/proposals`)).json())?.data?.proposals ?? [];
+    await page.getByRole("tab", { name: /^타임라인/ }).click();
+    const chip = page.getByRole("button", { name: /^전체 \d+$/ });
+    await expect(chip, "타임라인 「전체 N」").toBeVisible({ timeout: WAIT.state });
+    const shown = Number((await chip.getAttribute("aria-label") ?? (await chip.innerText())).replace(/\D+/g, ""));
+    const kinds = ps.reduce<Record<string, number>>((m, p) => ({ ...m, [p.kind]: (m[p.kind] ?? 0) + 1 }), {});
+    note("timeline", { ledger: ps.length, counted: timelineCount(ps), shown, kinds });
+    expect(shown, "타임라인 「전체」 수 = 원장 후보 수(안건 뺌)").toBe(timelineCount(ps));
+    await expect(page.getByLabel("타임라인을 불러오는 중"), "불러오는 중으로 남음").toHaveCount(0);
+    await expect(page.getByText("타임라인을 불러오지 못했습니다"), "타임라인 오류").toHaveCount(0);
+    await expect.soft(page.getByText("놓친 변경이 있어 타임라인을 다시 맞추는 중입니다"), "다시 맞추기 알림").toHaveCount(0);
+    await snap(page, "타임라인-확정뒤");
+  });
+
   await step("F2.6 할 일 목록에서 이 회의 할 일·담당자를 보고 하나를 고친다", async () => {
     const back = page.url();
     // 이번 회의의 프로젝트만 봅니다. 워크스페이스 전체의 첫 할 일은 앞 실행이 남긴 것일 수 있습니다(025638Z 거짓 통과).
@@ -292,7 +288,8 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     const labeled = await page.getByRole("combobox", { name: /^담당 화자 \S+ 바꾸기$/ }).count();
     note("tasks", { project, open: items.length, items, named, labeled });
     expect(items.length, `이번 회의 프로젝트 「${project}」에 할 일이 없습니다`).toBeGreaterThan(0);
-    expect(named, "이번 회의의 할 일에 참여자 이름(박지훈·이서연·김민수) 담당이 하나도 없습니다").toBeGreaterThan(0);
+    // soft: 담당이 비어도(20261007T125623Z — 검토본 담당 4/4 없음) 뒤의 수정·채팅은 계속 봅니다.
+    expect.soft(named, "이번 회의의 할 일에 참여자 이름(박지훈·이서연·김민수) 담당이 하나도 없습니다").toBeGreaterThan(0);
     expect.soft(labeled, `[업체] 담당이 화자 라벨(화자 A·B)로 남은 할 일 ${labeled}개`).toBe(0);
     // 20260926T070421Z: 중지→재개 직후 실시간 분석이 앞 제안을 못 알아보고 같은 할 일을 새 제안으로 다시 냄 — 한 회의에서 할 일 4쌍이 글자까지 같음.
     const twice = [...new Set(items.filter((c, i) => items.indexOf(c) !== i))];
@@ -316,22 +313,6 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     await expect(sheet.getByRole("button", { name: "완료로 표시" })).toBeVisible();
     await snap(page, "할일-수정");
     await page.goto(back);
-  });
-
-  // 타임라인은 녹음 중 실시간 정리 원장 그대로입니다(revisionSource LIVE). 검토 완료가 원장을 지우거나 화면을 「불러오는 중」에 두면 안 됩니다.
-  await step("F2.11 검토 완료 뒤 타임라인 탭이 원장과 같은 수를 보이고, 불러오는 중·오류·다시 맞추기 알림이 없다", async () => {
-    const ps: Proposal[] = (await (await page.request.get(`/v1/notes/${noteId}/proposals`)).json())?.data?.proposals ?? [];
-    await page.getByRole("tab", { name: /^타임라인/ }).click();
-    const chip = page.getByRole("button", { name: /^전체 \d+$/ });
-    await expect(chip, "타임라인 「전체 N」").toBeVisible({ timeout: WAIT.state });
-    const shown = Number((await chip.getAttribute("aria-label") ?? (await chip.innerText())).replace(/\D+/g, ""));
-    const kinds = ps.reduce<Record<string, number>>((m, p) => ({ ...m, [p.kind]: (m[p.kind] ?? 0) + 1 }), {});
-    note("timeline", { ledger: ps.length, counted: timelineCount(ps), shown, kinds });
-    expect(shown, "타임라인 「전체」 수 = 원장 후보 수(안건 뺌)").toBe(timelineCount(ps));
-    await expect(page.getByLabel("타임라인을 불러오는 중"), "불러오는 중으로 남음").toHaveCount(0);
-    await expect(page.getByText("타임라인을 불러오지 못했습니다"), "타임라인 오류").toHaveCount(0);
-    await expect.soft(page.getByText("놓친 변경이 있어 타임라인을 다시 맞추는 중입니다"), "다시 맞추기 알림").toHaveCount(0);
-    await snap(page, "타임라인-확정뒤");
   });
 
   // 질문 하나를 보내고 답을 읽어 판정합니다. 입력은 파일 아래 ask() — 칩을 지우지 않고 캐럿을 끝에 둡니다(qa/AGENTS.md 「채팅 입력」).
@@ -370,7 +351,7 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     await page.getByRole("button", { name: "새 대화" }).click();
     const q = "누가 무슨 할 일을 맡았어? 담당자 이름으로 알려줘";
     const a = await askRead(q);
-    const names = ["박지훈", "이서연", "김민수"].filter((n) => a.includes(n));
+    const names = PEOPLE.filter((n) => a.includes(n));
     const bad = ["확인되지 않", "발화자"].filter((w) => a.includes(w));
     const verdict = names.length && !bad.length ? "pass" : "fail";
     note("chat-assignee", { q, a: a.slice(0, 1500), names, bad, verdict, ...lastScope });

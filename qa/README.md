@@ -58,6 +58,7 @@ aws s3 sync s3://heymoa-lab/qa/runs/<RUN ID>/ ~/Desktop/heymoa/lab-evidence/qa-r
 **특수** `tests/special.spec.ts` — 두 계정이 같은 회의를 만집니다.
 - A 녹음 중엔 B 의 「회의 종료」가 잠기고(툴팁) API 도 409 `MEETING_RECORDING` → A 중지 → B 종료. A 세션은 중지로 닫힘(`COMPLETED`·`end_reason` 없음·seal `COMPLETE`·오디오 정산), 두 화면에 「기록이 끝까지 저장되지 못했습니다」 없음 (APP-694·695)
 - A·B 교대 — A 녹음 중 B 시작 불가 → A 중지 → B 재개 → B 중지 → A 종료. 상대 화면이 새로고침 없이 따라오는가
+- 둘 다 참여자 셋(박지훈·이서연·김민수)으로 만들고, 끝에 화자 분리가 화자 셋으로 나오는지 보고 셋을 붙입니다(S1.7·S4.6, `db-diarization`)
 - 판정은 DB(`check.sh` 의 `CHECK db-*`)와 화면 둘입니다. S1 은 B 가 녹음 중에 못 끝내는지, 종료 뒤 A 에 「네트워크가 불안정」 알림이 없고 오디오 프레임이 멈췄는지, S4.2 는 B 가 A 녹음 중에 시작하지 못하는지
 
 **노트 삭제** `tests/note-delete.spec.ts` — 조합 `delete`. APP-711.

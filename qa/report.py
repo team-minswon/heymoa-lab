@@ -882,6 +882,15 @@ def db_checks(text: str, test: str) -> list:
     need = [r[0] for r in ses if len(r) > 5 and float(r[5] or 0) > 0]
     check("db-closed", note[0] == "ENDED" and not open_ and all(i in audio for i in need),
           f"{note[0] or '노트 없음'} · 열린 세션 {len(open_)} · 오디오 {sum(i in audio for i in need)}/{len(need)}")
+    if test in ("F1", "S1", "S4"):
+        # 원고는 목소리 셋. 참여자 수가 pyannote maxSpeakers 가 됩니다(server DiarizeOptions.forMeeting) — 둘이면 셋째 목소리가 남에게 붙습니다.
+        d = (t.get("화자 분리") or [[]])[0]
+        pc, oc, spk = (d + ["", "", ""])[:3]
+        if "== 화자 분리" not in text:
+            out.append((f"db-diarization:{test}", "skip", "화자 분리 표 없음(옛 check.sh)"))
+        else:
+            check("db-diarization", (pc, oc, spk) == ("3", "SUCCEEDED", "3"),
+                  f"참여자 {pc or '?'} · {oc or '잡 없음'} · 화자 {spk or '?'} (원고 목소리 3)")
     if test == "F1":
         seg = int(((t.get("전사 구간") or [["0"]])[0][0]) or 0)
         check("db-segments", seg > 0, f"전사 조각 {seg}")

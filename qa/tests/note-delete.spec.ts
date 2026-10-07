@@ -8,7 +8,7 @@ import { dock, newMeeting, status } from "./meeting";
 const idOf = (url: string) => new URL(url, "http://x").pathname.split("/").pop()!;
 
 test("D1 분석 전 노트를 지운다 — 204 (server·S3·ai 0 은 db-deleted:D1)", async ({ a }) => {
-  const id = await step("D1.1 회의를 만들어 녹음하고 중지한다 — 종료하지 않아 분석 요청이 없다", async () => {
+  const id = await step("D1.1 회의를 만들어 몇 초만 녹음하고 중지한다 — 종료하지 않아 화자 분리·분석 요청이 없다", async () => {
     const path = await newMeeting(a, "삭제");
     await a.goto(`${path}?view=full&tab=transcript`);
     await status(a, "시작 전");

@@ -78,6 +78,8 @@ select count(*) segments from transcript_segments t join transcription_sessions 
 \echo '== 분석 요청 (영역별 한 번이어야 합니다)'
 select count(*) requests, count(callback_body) callbacks, min(created_at) first_at from meeting_analysis_requests where note_id='$NOTE';
 select status, error_code, retried_by_watchdog, count(*) from analysis_jobs where note_id='$NOTE' group by 1,2,3;
+\echo '== 화자 분리 (참여자 수 = pyannote maxSpeakers · 나온 화자 수)'
+select participant_count, outcome, (select count(distinct speaker_label) from diarization_turns d where d.note_id='$NOTE') speakers from diarization_jobs where note_id='$NOTE' order by created_at desc limit 1;
 \echo '== 화자'
 select speaker_label, participant_id, edited_by_user_id from speaker_assignments where note_id='$NOTE' order by 1;
 \echo '== 검토'

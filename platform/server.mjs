@@ -583,7 +583,7 @@ async function transcriptRule() {
   if (v("MIN_HEARD_SHARE")) parts.push(`들은 줄 ≥ ${Math.round(v("MIN_HEARD_SHARE") * 100)}%`);
   if (v("MIN_MEAN")) parts.push(`평균 닮음 ≥ ${v("MIN_MEAN")}`);
   if (v("MAX_MISASSIGNED_SHARE")) parts.push(`화자 틀린 줄 ≤ ${Math.round(v("MAX_MISASSIGNED_SHARE") * 100)}%`);
-  parts.push("두 목소리가 다른 화자");
+  parts.push("목소리마다 다른 화자");
   return parts.join(" · ");
 }
 
@@ -653,8 +653,7 @@ const RUN_SELECT = `
     CASE WHEN json_valid(r.digest) THEN json_extract(r.digest, '$.sure') END AS dg_sure,
     CASE WHEN json_valid(r.digest) THEN json_extract(r.digest, '$.ref') END AS dg_ref,
     CASE WHEN json_valid(r.digest) THEN json_extract(r.digest, '$.groups[0].line') END AS dg_line,
-    CASE WHEN json_valid(r.digest) THEN json_extract(r.digest, '$.tags') END AS dg_tags,
-    CASE WHEN json_valid(r.digest) THEN json_extract(r.digest, '$.usage') END AS dg_usage
+    CASE WHEN json_valid(r.digest) THEN json_extract(r.digest, '$.tags') END AS dg_tags
   FROM qa_runs r LEFT JOIN deployments d ON d.id = r.deployment_id
     LEFT JOIN slots sl ON sl.slot = r.slot LEFT JOIN deployments cur ON cur.id = sl.deployment_id
     LEFT JOIN deployments cp ON cp.id = cur.period`;
@@ -668,7 +667,6 @@ const toRun = (r) => ({
   failedStep: r.failed_step, observations: r.observations || null, period: r.period, currentPeriod: !!r.current_period,
   cause: r.cause ?? null, sure: r.dg_sure ?? null, ref: r.dg_ref ?? null, line: r.dg_line ?? null,
   tags: parseJson(r.dg_tags) ?? [], infra: !!r.infra,
-  cost: parseJson(r.dg_usage) ?? null,
 });
 
 const QA_PAGE = 25, QA_PAGE_MAX = 100, QA_STATES = ["pass", "fail", "running", "starting", "cut", "cancelled"];

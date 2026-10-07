@@ -298,6 +298,15 @@ def checks(text, test):
     return {ln.split()[1]: ln.split()[2] for ln in p.stdout.splitlines() if ln.startswith("CHECK ")}
 
 F1DB = (FIX / "20260923T233858Z" / "db.txt").read_text().split("######## ")[1]
+# 화자 분리 — 원고는 목소리 셋. 참여자 수가 pyannote maxSpeakers 가 되므로(server forMeeting) 참여자 셋 · 성공 · 화자 셋이어야 합니다(20261007T125623Z S1·S4 는 2·2).
+DIA = lambda pc, outcome, spk: f"== 화자 분리\n participant_count | outcome | speakers\n-------------------+---------+----------\n {pc} | {outcome} | {spk}\n(1 row)\n"
+for t in ("F1", "S1", "S4"):
+    assert checks(DIA(3, "SUCCEEDED", 3), t)[f"db-diarization:{t}"] == "pass", t
+assert checks(DIA(2, "SUCCEEDED", 2), "S1")["db-diarization:S1"] == "fail"
+assert checks(DIA(3, "SUCCEEDED", 2), "S4")["db-diarization:S4"] == "fail"
+assert checks(DIA(3, "FAILED", 0), "F1")["db-diarization:F1"] == "fail"
+assert checks("== 화자 분리 (x)\n participant_count | outcome | speakers\n-------------------+---------+----------\n(0 rows)\n", "S1")["db-diarization:S1"] == "fail"   # 잡이 없으면 통과가 아님
+assert checks("", "S1")["db-diarization:S1"] == "skip"          # 표가 없는 옛 check.sh 출력은 판정 불가
 EDITED = """
 == F2.6 이 고친 할 일
       id       |                     content
@@ -306,6 +315,7 @@ EDITED = """
 (1 row)
 """
 got = checks(F1DB + EDITED, "F1")
+assert got.pop("db-diarization:F1") == "skip"   # 09-23 db.txt 에는 화자 분리 표가 없음(그 판정 전)
 assert got == {"db-closed:F1": "pass", "db-segments:F1": "pass", "db-analysis-once:F1": "pass", "db-tasks:F1": "pass"}, got
 assert checks(F1DB.replace("        1 |         1 | 2026-09-23 23:42:16", "        2 |         1 | 2026-09-23 23:42:16") + EDITED, "F1")["db-analysis-once:F1"] == "fail"
 assert checks(F1DB + EDITED.replace(" (QA 수정)", ""), "F1")["db-tasks:F1"] == "fail"       # 고친 내용이 DB 에 안 들어감
@@ -351,12 +361,12 @@ S4DB = """== 노트
  0RQHX296HK4ZD | COMMITTED |       1 | 682880
 (2 rows)
 """
-assert checks(S1DB, "S1") == {"db-closed:S1": "pass", "db-s1-end:S1": "pass"}, checks(S1DB, "S1")
+assert checks(S1DB, "S1") == {"db-closed:S1": "pass", "db-s1-end:S1": "pass", "db-diarization:S1": "skip"}, checks(S1DB, "S1")
 # APP-694: 녹음 중엔 종료가 막혀 A 가 중지로 끝냅니다 — 세션 COMPLETED·end_reason 없음·seal COMPLETE.
 assert checks(S1DB.replace("COMPLETE       |", "TRUNCATED      |"), "S1")["db-s1-end:S1"] == "fail"          # 끝까지 못 받음
 assert checks(S1DB.replace("COMPLETED |            |", "INTERRUPTED | MEETING_ENDED |"), "S1")["db-s1-end:S1"] == "fail"  # 녹음 중 종료가 통과됨(옛 흐름)
 assert checks(S1DB.replace("0QA00000000A1 | COMPLETED", "0QA00000000B1 | COMPLETED"), "S1")["db-s1-end:S1"] == "fail"  # A 세션 없음
-assert checks(S4DB, "S4") == {"db-closed:S4": "pass", "db-s4-turns:S4": "pass"}, checks(S4DB, "S4")
+assert checks(S4DB, "S4") == {"db-closed:S4": "pass", "db-s4-turns:S4": "pass", "db-diarization:S4": "skip"}, checks(S4DB, "S4")
 assert checks(S4DB.replace("0QA00000000B1", "0QA00000000A1"), "S4")["db-s4-turns:S4"] == "fail"             # 교대 없음
 assert checks(S4DB.replace("15:57:53.609525", "15:57:40.000000"), "S4")["db-s4-turns:S4"] == "fail"         # 시간이 겹침
 assert checks(S4DB.replace("          26171 |", "              0 |"), "S4")["db-s4-turns:S4"] == "fail"    # 오프셋이 안 늘어남
