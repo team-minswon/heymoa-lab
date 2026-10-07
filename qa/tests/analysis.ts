@@ -35,8 +35,26 @@ export function reviewProblems(items: ReviewItem[], names: string[]): string[] {
   if (!has("ISSUE", "QUESTION")) out.push("이슈·질문 없음");
   if (labeled) out.push(`담당이 화자 라벨 ${labeled}개`);
   if (tasks.length && !tasks.some((i) => i.assignee?.type === "USER" && names.includes(i.assignee.name ?? ""))) out.push("참여자 이름 담당 없음");
+  const unassigned = tasks.filter((i) => !i.assignee).length;
+  if (unassigned) out.push(`담당 없는 할 일 ${unassigned}/${tasks.length}`);
+  const blank = items.filter((i) => i.included && !i.content.trim()).length;
+  if (blank) out.push(`내용 빈 항목 ${blank}`);
   return out;
 }
+
+/** GET /v1/notes/{id}/meeting-review/summary 의 data 중 판정에 쓰는 칸(요약 탭 맨 위 「요약」 문단 = lead). */
+export type MeetingSummary = { status: string; headline: { text: string } | null; lead: { text: string }[] };
+
+/** 요약이 SUCCEEDED 이고, 문장이 있고, 회의 낱말 중 하나라도 담았나. 성공인데 문장이 비면 그것도 문제입니다. */
+export function summaryTextProblems(s: MeetingSummary, words: string[]): string[] {
+  if (s.status !== "SUCCEEDED") return [`요약 상태 ${s.status}`];
+  const text = [s.headline?.text ?? "", ...s.lead.map((l) => l.text)].join(" ").trim();
+  if (!s.lead.some((l) => l.text.trim())) return ["요약 문장 없음"];
+  return words.some((w) => text.includes(w)) ? [] : [`요약에 회의 낱말(${words.join("·")}) 없음`];
+}
+
+/** 타임라인 「전체 N」이 세는 수 — 안건(AGENDA)은 머리로만 쓰고 세지 않습니다(web lib/notes/proposals/timeline.ts selectTimeline). */
+export const timelineCount = (ps: Proposal[]) => ps.filter((p) => p.kind !== "AGENDA").length;
 
 /** server /internal/v1/projects/{id}/knowledge/concept-summary 의 data. */
 export type ConceptSummary = {

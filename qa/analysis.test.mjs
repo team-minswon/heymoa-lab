@@ -1,7 +1,7 @@
-// node --test qa/analysis.test.mjs — F1.10 실시간 정리·F2.9 검토본·F5 개념 요약 판정이 빠진 것·낡은 것에 빨간지.
+// node --test qa/analysis.test.mjs — F1.10 실시간 정리·F2.9 검토본·F2.10 요약·F2.11 타임라인·F5 개념 요약 판정이 빠진 것·낡은 것에 빨간지.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { liveProblems, reviewProblems, summaryState, summaryProblems } from "./tests/analysis.ts";
+import { liveProblems, reviewProblems, summaryState, summaryProblems, summaryTextProblems, timelineCount } from "./tests/analysis.ts";
 
 const NAMES = ["박지훈", "이서연", "김민수"];
 const item = (kind, content, assignee = null, included = true) => ({ kind, content, assignee, included });
@@ -67,3 +67,22 @@ test("같은 유형·같은 내용의 열린 후보 둘은 중복(공백·문장
   assert.match(liveProblems([prop("ACTION_ITEM", "알림 문구 검토 요청"), prop("ACTION_ITEM", "알림 문구 검토 요청.")]).join(), /열린 후보 1쌍/));
 test("닫힌 후보·다른 유형은 중복이 아님", () =>
   assert.deepEqual(liveProblems([prop("ACTION_ITEM", "알림 문구 검토"), prop("ACTION_ITEM", "알림 문구 검토", "CLOSED"), prop("ISSUE", "알림 문구 검토")]), []));
+
+// F2.9 — 내용 빈 항목·담당 없는 할 일
+test("내용이 빈 포함 항목은 문제", () => assert.match(reviewProblems([...full, item("DECISION", "  ")], NAMES).join(), /내용 빈 항목 1/));
+test("담당 없는 할 일은 문제", () =>
+  assert.match(reviewProblems([...full, item("ACTION_ITEM", "환불 화면 수정")], NAMES).join(), /담당 없는 할 일 1\/2/));
+
+// F2.10 요약 — GET /v1/notes/{id}/meeting-review/summary 의 data
+const sum = (status, lead) => ({ status, headline: { text: "" }, lead: lead.map((text) => ({ text })), topics: [] });
+test("요약 성공·문장 있음·회의 낱말 있음이면 문제 0", () =>
+  assert.deepEqual(summaryTextProblems(sum("SUCCEEDED", ["다음 주 출시를 앞두고 결제 화면과 알림 문구를 점검했다."]), ["출시", "결제", "알림"]), []));
+test("요약 실패", () => assert.match(summaryTextProblems(sum("FAILED", []), ["출시"]).join(), /요약 상태 FAILED/));
+test("성공인데 문장이 비면 문제 — LLM 이 실패해도 성공으로 남던 자리(20261007T120103Z)", () =>
+  assert.match(summaryTextProblems(sum("SUCCEEDED", []), ["출시"]).join(), /요약 문장 없음/));
+test("회의 낱말이 하나도 없으면 문제", () =>
+  assert.match(summaryTextProblems(sum("SUCCEEDED", ["점심 이야기를 했다."]), ["출시", "결제"]).join(), /회의 낱말/));
+
+// F2.11 타임라인 — 「전체 N」은 안건(AGENDA)을 세지 않음(web selectTimeline)
+test("타임라인 수는 안건을 뺀 후보 수", () =>
+  assert.equal(timelineCount([prop("AGENDA", "출시 준비"), prop("DECISION", "a"), prop("ACTION_ITEM", "b", "CLOSED")]), 2));

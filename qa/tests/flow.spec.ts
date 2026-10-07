@@ -1,6 +1,6 @@
 import { test, expect, events, snap, note, step, waited, watch, WAIT, RUN, WS } from "./kit";
 import { resumeProblems, endedBeforeReopen, reopenState, historyProblems, type Resume } from "./resume";
-import { liveProblems, reviewProblems, summaryProblems, summaryState, type ConceptSummary, type Proposal, type ReviewItem } from "./analysis";
+import { liveProblems, reviewProblems, summaryProblems, summaryState, summaryTextProblems, timelineCount, type ConceptSummary, type MeetingSummary, type Proposal, type ReviewItem } from "./analysis";
 import { dock, endMeeting, stamp as now, topBar } from "./meeting";
 import type { Page } from "@playwright/test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -145,7 +145,7 @@ test("F1 대표 동선 1 — 프로젝트·노트·참여자·녹음", async ({ 
     expect.soft(problems, "[업체] 실시간 정리").toEqual([]);
     await page.getByRole("tab", { name: /^타임라인/ }).click();
     // 「전체」는 안건(AGENDA)을 머리로만 쓰고 세지 않습니다(web lib/notes/proposals/timeline.ts selectTimeline).
-    const items = ps.filter((p) => p.kind !== "AGENDA").length;
+    const items = timelineCount(ps);
     await expect.soft(page.getByRole("button", { name: /^전체 \d+$/ }), "타임라인 「전체」 수 = 원장 후보 수(안건 뺌)").toHaveAccessibleName(`전체 ${items}`, { timeout: WAIT.state });
     await snap(page, "타임라인");
   });
@@ -241,6 +241,17 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     await snap(page, "검토본");
   });
 
+  await step("F2.10 요약 탭 맨 위 요약 문장이 있고 회의 낱말(출시·결제·알림)을 담는다", async () => {
+    const r = await page.request.get(`/v1/notes/${noteId}/meeting-review/summary`);
+    expect(r.status(), "요약 조회").toBe(200);
+    const s: MeetingSummary = (await r.json()).data;
+    const problems = summaryTextProblems(s, ["출시", "결제", "알림"]);
+    note("meeting-summary", { status: s.status, text: s.lead.map((l) => l.text).join(" ").slice(0, 600), problems });
+    expect(s.status, "요약 상태").toBe("SUCCEEDED");
+    expect.soft(problems, "[업체] 요약").toEqual([]);
+    await expect.soft(page.getByRole("region", { name: "요약", exact: true }).first(), "요약 탭의 「요약」 문단").toContainText(s.lead[0]?.text.slice(0, 15) ?? "(없음)");
+  });
+
   if (!reviewed) await step("F2.4 요약 첫 항목을 고쳐 저장한다 — 「(QA 수정)」", async () => {
     await page.locator("[data-item-id]").first().getByRole("button").first().click();
     await page.getByRole("button", { name: "수정", exact: true }).click();
@@ -305,6 +316,22 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     await expect(sheet.getByRole("button", { name: "완료로 표시" })).toBeVisible();
     await snap(page, "할일-수정");
     await page.goto(back);
+  });
+
+  // 타임라인은 녹음 중 실시간 정리 원장 그대로입니다(revisionSource LIVE). 검토 완료가 원장을 지우거나 화면을 「불러오는 중」에 두면 안 됩니다.
+  await step("F2.11 검토 완료 뒤 타임라인 탭이 원장과 같은 수를 보이고, 불러오는 중·오류·다시 맞추기 알림이 없다", async () => {
+    const ps: Proposal[] = (await (await page.request.get(`/v1/notes/${noteId}/proposals`)).json())?.data?.proposals ?? [];
+    await page.getByRole("tab", { name: /^타임라인/ }).click();
+    const chip = page.getByRole("button", { name: /^전체 \d+$/ });
+    await expect(chip, "타임라인 「전체 N」").toBeVisible({ timeout: WAIT.state });
+    const shown = Number((await chip.getAttribute("aria-label") ?? (await chip.innerText())).replace(/\D+/g, ""));
+    const kinds = ps.reduce<Record<string, number>>((m, p) => ({ ...m, [p.kind]: (m[p.kind] ?? 0) + 1 }), {});
+    note("timeline", { ledger: ps.length, counted: timelineCount(ps), shown, kinds });
+    expect(shown, "타임라인 「전체」 수 = 원장 후보 수(안건 뺌)").toBe(timelineCount(ps));
+    await expect(page.getByLabel("타임라인을 불러오는 중"), "불러오는 중으로 남음").toHaveCount(0);
+    await expect(page.getByText("타임라인을 불러오지 못했습니다"), "타임라인 오류").toHaveCount(0);
+    await expect.soft(page.getByText("놓친 변경이 있어 타임라인을 다시 맞추는 중입니다"), "다시 맞추기 알림").toHaveCount(0);
+    await snap(page, "타임라인-확정뒤");
   });
 
   // 질문 하나를 보내고 답을 읽어 판정합니다. 입력은 파일 아래 ask() — 칩을 지우지 않고 캐럿을 끝에 둡니다(qa/AGENTS.md 「채팅 입력」).
