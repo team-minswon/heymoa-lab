@@ -53,4 +53,6 @@ assert e["llm"]["models"] == [] and "ai 로그" in e["llm"]["why"], e
 assert e["usd"] is None, e
 # 모르는 pyannote 모델은 사용량만
 assert r.vendor_usage(SRV, "", P, "precision-9")["pyannote"]["eur"] is None
+# why 의 ref 로 받는다 — `./lab qa why <RUN>#usage`(20261007T120103Z 에서 「식별자 모양이 아닙니다」)
+assert r.ADDR.match("20261007T120103Z#usage") and r.ADDR.match("20261007T120103Z#usage").group(2) == "usage"
 print("ok")
