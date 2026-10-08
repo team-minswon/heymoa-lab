@@ -288,8 +288,7 @@ test("F2 대표 동선 2 — 분석 이후", async ({ a: page }) => {
     const labeled = await page.getByRole("combobox", { name: /^담당 화자 \S+ 바꾸기$/ }).count();
     note("tasks", { project, open: items.length, items, named, labeled });
     expect(items.length, `이번 회의 프로젝트 「${project}」에 할 일이 없습니다`).toBeGreaterThan(0);
-    // soft: 담당이 비어도(20261007T125623Z — 검토본 담당 4/4 없음) 뒤의 수정·채팅은 계속 봅니다.
-    expect.soft(named, "이번 회의의 할 일에 참여자 이름(박지훈·이서연·김민수) 담당이 하나도 없습니다").toBeGreaterThan(0);
+    expect(named, "이번 회의의 할 일에 참여자 이름(박지훈·이서연·김민수) 담당이 하나도 없습니다").toBeGreaterThan(0);
     expect.soft(labeled, `[업체] 담당이 화자 라벨(화자 A·B)로 남은 할 일 ${labeled}개`).toBe(0);
     // 20260926T070421Z: 중지→재개 직후 실시간 분석이 앞 제안을 못 알아보고 같은 할 일을 새 제안으로 다시 냄 — 한 회의에서 할 일 4쌍이 글자까지 같음.
     const twice = [...new Set(items.filter((c, i) => items.indexOf(c) !== i))];
