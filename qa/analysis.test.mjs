@@ -17,7 +17,8 @@ test("이슈도 열린 질문으로 센다", () =>
   assert.deepEqual(reviewProblems([...full.slice(0, 2), item("ISSUE", "환불 화면도 바뀌어야 한다")], NAMES), []));
 test("결정 없음", () => assert.match(reviewProblems(full.slice(1), NAMES).join(), /결정 없음/));
 test("할 일 없음", () => assert.match(reviewProblems([full[0], full[2]], NAMES).join(), /할 일 없음/));
-test("이슈·질문 없음", () => assert.match(reviewProblems(full.slice(0, 2), NAMES).join(), /이슈·질문 없음/));
+// 열린 질문이 없는 회의도 있다 — 20261008T084419Z 등 F2.9 가 이것 하나로 다섯 번 실패했다. 실패가 아니라 kinds 기록으로만 남긴다
+test("이슈·질문이 없어도 문제가 아니다", () => assert.doesNotMatch(reviewProblems(full.slice(0, 2), NAMES).join(), /이슈·질문/));
 test("제외한 항목·빈 내용은 없는 것", () => {
   const p = reviewProblems([item("DECISION", "결정", null, false), item("ACTION_ITEM", "  ", user("박지훈")), full[2]], NAMES).join();
   assert.match(p, /결정 없음/);

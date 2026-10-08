@@ -23,7 +23,7 @@ export type ReviewItem = {
   assignee: { type: string; name?: string; label?: string } | null;
 };
 
-/** 검토본에 결정·할 일·이슈/질문이 하나씩은 있고, 할 일 담당이 화자 라벨이 아니라 참여자 이름인가. */
+/** 검토본에 결정·할 일이 하나씩은 있고, 할 일 담당이 화자 라벨이 아니라 참여자 이름인가. 이슈·질문은 회의마다 없을 수 있어 보지 않는다(kinds 로 기록). */
 export function reviewProblems(items: ReviewItem[], names: string[]): string[] {
   const live = items.filter((i) => i.included && i.content.trim());
   const has = (...kinds: string[]) => live.some((i) => kinds.includes(i.kind));
@@ -32,7 +32,6 @@ export function reviewProblems(items: ReviewItem[], names: string[]): string[] {
   const out: string[] = [];
   if (!has("DECISION")) out.push("결정 없음");
   if (!tasks.length) out.push("할 일 없음");
-  if (!has("ISSUE", "QUESTION")) out.push("이슈·질문 없음");
   if (labeled) out.push(`담당이 화자 라벨 ${labeled}개`);
   if (tasks.length && !tasks.some((i) => i.assignee?.type === "USER" && names.includes(i.assignee.name ?? ""))) out.push("참여자 이름 담당 없음");
   const unassigned = tasks.filter((i) => !i.assignee).length;
