@@ -295,6 +295,9 @@ services:
       #    2026-09-15 에 짧은 이름을 쓰려고 yml 에 `${}` 를 넣었다가 되돌렸습니다 --
       #    **환경변수는 yml 을 원래 이깁니다. 제품 코드를 고칠 이유가 없었습니다.**
       TRANSCRIPTION_SONIOX_ENDPOINT: "${SONIOX_ENDPOINT:-wss://stt-rt.soniox.com/transcribe-websocket}"
+      # 운영과 같은 값을 server 버전과 무관하게 고정합니다(APP-1012: 실시간 화자 분리 끔, 끝점 최대 지연 1.5초). ./lab set N 로 바꿀 수 있습니다
+      SONIOX_ENABLE_SPEAKER_DIARIZATION: "${SONIOX_ENABLE_SPEAKER_DIARIZATION:-false}"
+      SONIOX_MAX_ENDPOINT_DELAY: "${SONIOX_MAX_ENDPOINT_DELAY:-1500ms}"
       # SES. 끄면 LoggingInvitationEmailSender 가 대신 로그만 찍습니다 —
       # 저장소가 이미 갖고 있는 「대역을 프로퍼티로 갈아끼우는」 선례입니다.
       INVITATION_EMAIL_ENABLED: "${INVITATION_EMAIL_ENABLED:-false}"
