@@ -895,7 +895,13 @@ def db_checks(text: str, test: str) -> list:
         seg = int(((t.get("전사 구간") or [["0"]])[0][0]) or 0)
         check("db-segments", seg > 0, f"전사 조각 {seg}")
         req = (t.get("분석 요청") or [["0", "0"]])[0]
-        check("db-analysis-once", req[:2] == ["1", "1"], f"requests={req[0]} callbacks={req[1]}")
+        # two-phase(ANALYSIS_TWO_PHASE=true, 운영 모양)는 요청 A(SUMMARY_FIRST)·B(ITEM_ENRICHMENT) 두 건이 각각 콜백 한 번. 꺼짐은 한 건. check.sh 가 TWO_PHASE= 줄로 환경 값을 찍는다(줄이 없는 옛 db.txt 는 꺼짐).
+        tp = (re.search(r"^TWO_PHASE=(\S*)$", text, re.M) or [None, "false"])[1].lower()
+        want = ["2", "2"] if tp == "true" else ["1", "1"]
+        if tp not in ("true", "false", ""):
+            out.append(("db-analysis-once:F1", "skip", f"ANALYSIS_TWO_PHASE 를 못 읽음 · requests={req[0]} callbacks={req[1]}"))
+        else:
+            check("db-analysis-once", req[:2] == want, f"requests={req[0]} callbacks={req[1]} (기대 {want[0]} · two-phase {'켬' if tp == 'true' else '꺼짐'})")
         tasks, edited = t.get("이 프로젝트의 할 일", []), t.get("F2.6 이 고친 할 일")
         if edited is None:
             out.append(("db-tasks:F1", "skip", "F2.6 기록 없음"))

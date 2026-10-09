@@ -318,6 +318,12 @@ got = checks(F1DB + EDITED, "F1")
 assert got.pop("db-diarization:F1") == "skip"   # 09-23 db.txt 에는 화자 분리 표가 없음(그 판정 전)
 assert got == {"db-closed:F1": "pass", "db-segments:F1": "pass", "db-analysis-once:F1": "pass", "db-tasks:F1": "pass"}, got
 assert checks(F1DB.replace("        1 |         1 | 2026-09-23 23:42:16", "        2 |         1 | 2026-09-23 23:42:16") + EDITED, "F1")["db-analysis-once:F1"] == "fail"
+TWO = F1DB.replace("        1 |         1 | 2026-09-23 23:42:16", "        2 |         2 | 2026-09-23 23:42:16")
+assert checks(TWO + "TWO_PHASE=true\n", "F1")["db-analysis-once:F1"] == "pass"       # two-phase: A·B 두 건
+assert checks(F1DB + "TWO_PHASE=true\n", "F1")["db-analysis-once:F1"] == "fail"        # two-phase 인데 한 건이면 B 가 없음
+assert checks(TWO + "TWO_PHASE=false\n", "F1")["db-analysis-once:F1"] == "fail"       # 꺼짐인데 두 건이면 중복
+assert checks(F1DB + "TWO_PHASE=\n", "F1")["db-analysis-once:F1"] == "pass"
+assert checks(TWO + "TWO_PHASE=?\n", "F1")["db-analysis-once:F1"] == "skip"
 assert checks(F1DB + EDITED.replace(" (QA 수정)", ""), "F1")["db-tasks:F1"] == "fail"       # 고친 내용이 DB 에 안 들어감
 assert checks(F1DB, "F1")["db-tasks:F1"] == "skip"                                          # F2.6 기록 없음
 assert checks(F1DB.replace("COMMITTED |       4 | 3592960", "PENDING   |       4 | 3592960") + EDITED, "F1")["db-closed:F1"] == "fail"

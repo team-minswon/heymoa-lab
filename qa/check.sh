@@ -77,6 +77,7 @@ select s.id session, a.state, count(*) objects, sum(a.bytes) bytes from audio_ob
 select count(*) segments from transcript_segments t join transcription_sessions s on s.id=t.transcription_session_id where s.note_id='$NOTE';
 \echo '== 분석 요청 (영역별 한 번이어야 합니다)'
 select count(*) requests, count(callback_body) callbacks, min(created_at) first_at from meeting_analysis_requests where note_id='$NOTE';
+\echo 'TWO_PHASE=$(docker exec "$C-server-1" printenv ANALYSIS_TWO_PHASE 2>/dev/null || echo ?)'
 select status, error_code, retried_by_watchdog, count(*) from analysis_jobs where note_id='$NOTE' group by 1,2,3;
 \echo '== 화자 분리 (참여자 수 = pyannote maxSpeakers · 나온 화자 수)'
 select participant_count, outcome, (select count(distinct speaker_label) from diarization_turns d where d.note_id='$NOTE') speakers from diarization_jobs where note_id='$NOTE' order by created_at desc limit 1;
